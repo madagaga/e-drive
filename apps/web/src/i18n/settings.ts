@@ -64,6 +64,8 @@ export const t = defineMessages(
     'about.version': 'Version',
     'about.unavailable': 'unavailable',
     'about.instance': 'Instance',
+    'about.license': 'Free software under the GNU AGPL v3.',
+    'about.thirdParty': 'Third-party licences',
 
     // ---- Account tab ----
     'account.profileTitle': 'Profile',
@@ -404,6 +406,8 @@ export const t = defineMessages(
     'about.version': 'Version',
     'about.unavailable': 'indisponible',
     'about.instance': 'Instance',
+    'about.license': 'Logiciel libre sous licence GNU AGPL v3.',
+    'about.thirdParty': 'Licences tierces',
 
     // ---- Account tab ----
     'account.profileTitle': 'Profil',

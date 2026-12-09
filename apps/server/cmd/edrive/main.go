@@ -17,6 +17,7 @@ import (
 	"e-drive/internal/app"
 	"e-drive/internal/config"
 	"e-drive/internal/domain"
+	"e-drive/internal/licenses"
 )
 
 // version is injectable: -ldflags "-X main.version=1.0.0".
@@ -48,6 +49,9 @@ func run(args []string) int {
 		return runAuth(args[1:])
 	case "restore":
 		return runRestore(args[1:])
+	case "licenses":
+		fmt.Print(licenses.Text())
+		return 0
 	case "version":
 		fmt.Println(version)
 		return 0
@@ -58,7 +62,7 @@ func run(args []string) int {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: edrive <serve|scan <space>[:/path] [--recursive] [--force]|spaces|auth reset --yes|restore <list|system|space>|version>")
+	fmt.Fprintln(os.Stderr, "usage: edrive <serve|scan <space>[:/path] [--recursive] [--force]|spaces|auth reset --yes|restore <list|system|space>|licenses|version>")
 }
 
 // runCLI opens the state (offline, no HTTP server) and runs fn.
