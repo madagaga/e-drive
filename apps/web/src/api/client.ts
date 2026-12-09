@@ -1,6 +1,8 @@
 // TODO: generate the types and operations from api/openapi.yaml (the API source of truth).
 // Until then this layer is hand-written: see types.ts, auth.ts and spaces.ts.
 
+import { t } from '../i18n/shell'
+
 export class ApiError extends Error {
   readonly status: number
   readonly body: unknown
@@ -117,44 +119,43 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   return parsed as T
 }
 
-/** Human-readable message for any error thrown by the API layer. */
+/** Human-readable message for any error thrown by the API layer (in the language of the interface). */
 export function describeError(e: unknown): string {
-  if (e instanceof NetworkError) return 'The server is unreachable. Check your connection and try again.'
+  if (e instanceof NetworkError) return t('error.network')
   if (e instanceof ApiError) {
     switch (e.code) {
       case 'offline':
-        return 'The space is offline. Reconnect the disk and try again.'
+        return t('error.offline')
       case 'suspended':
-        return 'The space is suspended after a scan found many missing files. Run a full rescan to confirm.'
+        return t('error.suspended')
       case 'scan_running':
-        return 'A scan or another change is running on this space. Try again in a moment.'
+        return t('error.scanRunning')
       case 'case_collision':
-        return 'An item whose name differs only by upper/lower case already exists here.'
+        return t('error.caseCollision')
       case 'cross_space_not_supported':
-        return 'Moving items to another space is not supported yet.'
+        return t('error.crossSpace')
     }
     switch (e.status) {
       case 400:
-        return 'The request was rejected as invalid.'
+        return t('error.400')
       case 401:
-        return 'Your session has expired. Sign in again.'
+        return t('error.401')
       case 403:
-        return 'The request was refused by the server.'
+        return t('error.403')
       case 404:
-        return 'The item no longer exists.'
+        return t('error.404')
       case 409:
-        return 'An item with that name already exists.'
+        return t('error.409')
       case 413:
-        return 'The file is larger than the server allows.'
+        return t('error.413')
       case 429:
-        return 'Too many attempts. Try again later.'
+        return t('error.429')
     }
-    return `The server reported an error (HTTP ${e.status}).`
+    return t('error.http', { status: e.status })
   }
   if (e instanceof Error) return e.message
-  return 'Something went wrong.'
+  return t('error.unknown')
 }
-
 export function getVersion(signal?: AbortSignal) {
   return request<import('./types').VersionInfo>('/api/version', signal ? { signal } : {})
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { t } from '../i18n/shell'
 import Icon from './Icon.vue'
 
 // Modal dialog on top of the native <dialog> element: focus trap, Escape and inert
@@ -38,7 +39,7 @@ function onBackdropClick(e: MouseEvent): void {
     <div class="box">
       <header class="head">
         <h2 :id="titleId">{{ title }}</h2>
-        <button type="button" class="icon-btn" aria-label="Close" @click="emit('close')">
+        <button type="button" class="icon-btn" :aria-label="t('dialog.close')" @click="emit('close')">
           <Icon name="x" />
         </button>
       </header>

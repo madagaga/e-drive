@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import { describeError } from '../api/client'
 import { getProfile, listSettings, putSetting, updateProfile, type Setting } from '../api/settings'
 import { createSpace, listMounts, type Mount } from '../api/spaces'
+import { t } from '../i18n/auth'
+import { t as ts } from '../i18n/shell'
 import { importUrl, settingsUrl } from '../router/routes'
 import Icon from './Icon.vue'
 
@@ -88,7 +90,7 @@ async function addSpaces(): Promise<void> {
   }
   busy.value = false
   if (failed.length > 0) {
-    error.value = `Some folders could not be added (${failed.join('; ')}). Skip this step to add them later.`
+    error.value = t('wizard.failed', { details: failed.join('; ') })
     return
   }
   await goBasics()
@@ -113,29 +115,27 @@ async function saveBasics(): Promise<void> {
   }
 }
 
-const links = [
-  { to: '/', icon: 'folder', label: 'Drive', text: 'Browse and upload your files' },
-  { to: '/photos', icon: 'photos', label: 'Photos', text: 'The timeline of your pictures and videos' },
-  { to: importUrl(), icon: 'download', label: 'Import', text: 'Bring in files from a link, a drive or a Google Takeout' },
-  { to: settingsUrl(), icon: 'settings', label: 'Settings', text: 'Spaces, security, backup and the rest' },
-] as const
+const links = computed(() => [
+  { to: '/', icon: 'folder', label: ts('nav.drive'), text: t('wizard.linkDrive') },
+  { to: '/photos', icon: 'photos', label: ts('nav.photos'), text: t('wizard.linkPhotos') },
+  { to: importUrl(), icon: 'download', label: ts('nav.import'), text: t('wizard.linkImport') },
+  { to: settingsUrl(), icon: 'settings', label: ts('nav.settings'), text: t('wizard.linkSettings') },
+] as const)
 </script>
 
 <template>
   <div v-if="step === 'spaces'" class="form">
     <div class="head">
-      <h1>Add your folders</h1>
-      <span class="sub">
-        Step 4 of 6 · each folder of the data directory can become a space. Nothing is moved or written in it.
-      </span>
+      <h1>{{ t('wizard.foldersTitle') }}</h1>
+      <span class="sub">{{ t('wizard.step4') }}</span>
     </div>
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
       <span>{{ error }}</span>
     </div>
-    <p v-if="mounts === null" class="note">Looking for folders…</p>
+    <p v-if="mounts === null" class="note">{{ t('wizard.looking') }}</p>
     <p v-else-if="mounts.length === 0" class="note">
-      No folder found in the data directory. Mount a disk or a share there, then add it from Settings › Spaces.
+      {{ t('wizard.noFolders') }}
     </p>
     <ul v-else class="list">
       <li v-for="m in mounts" :key="m.name">
@@ -148,7 +148,7 @@ const links = [
           />
           <span class="mname">{{ m.name }}</span>
           <span class="mpath" :title="m.path">{{ m.path }}</span>
-          <span v-if="m.space_id !== null || added.includes(m.name)" class="chip">Added</span>
+          <span v-if="m.space_id !== null || added.includes(m.name)" class="chip">{{ t('wizard.added') }}</span>
         </label>
       </li>
     </ul>
@@ -159,50 +159,47 @@ const links = [
       :disabled="busy || picked.size === 0"
       @click="addSpaces"
     >
-      {{ busy ? 'Adding…' : 'Add selected folders' }}
+      {{ busy ? t('wizard.adding') : t('wizard.addSelected') }}
     </button>
     <button type="button" class="link muted start" :disabled="busy" @click="goBasics">
-      {{ free.length > 0 ? 'Skip for now →' : 'Continue →' }}
+      {{ free.length > 0 ? t('wizard.skip') : t('wizard.continue') }}
     </button>
   </div>
 
   <form v-else-if="step === 'basics'" class="form" novalidate @submit.prevent="saveBasics">
     <div class="head">
-      <h1>A few basics</h1>
-      <span class="sub">Step 5 of 6 · all of this can be changed later in Settings.</span>
+      <h1>{{ t('wizard.basicsTitle') }}</h1>
+      <span class="sub">{{ t('wizard.step5') }}</span>
     </div>
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
       <span>{{ error }}</span>
     </div>
     <div class="field">
-      <label for="dn">Your name</label>
+      <label for="dn">{{ t('wizard.yourName') }}</label>
       <input id="dn" v-model="displayName" class="input" type="text" maxlength="100" autocomplete="name" />
-      <span class="hint">Shown in the sidebar.</span>
+      <span class="hint">{{ t('wizard.nameHint') }}</span>
     </div>
     <label v-if="updateSetting" class="check">
       <input v-model="updateCheck" type="checkbox" :disabled="updateSetting.locked" />
       <span>
-        Check for new versions
+        {{ t('wizard.updateCheck') }}
         <span class="hint block">
-          {{ updateSetting.locked ? `Set by ${updateSetting.env}.` : 'At most once a day, from the GitHub releases.' }}
+          {{ updateSetting.locked ? t('wizard.lockedBy', { env: updateSetting.env }) : t('wizard.updateHint') }}
         </span>
       </span>
     </label>
-    <button type="submit" class="btn btn-primary cta" :disabled="busy">{{ busy ? 'Saving…' : 'Continue' }}</button>
-    <button type="button" class="link muted start" :disabled="busy" @click="step = 'done'">Skip for now →</button>
+    <button type="submit" class="btn btn-primary cta" :disabled="busy">{{ busy ? t('wizard.saving') : t('auth.continue') }}</button>
+    <button type="button" class="link muted start" :disabled="busy" @click="step = 'done'">{{ t('wizard.skip') }}</button>
   </form>
 
   <div v-else class="form">
     <div class="head">
-      <h1>You're all set</h1>
+      <h1>{{ t('wizard.doneTitle') }}</h1>
       <span class="sub">
-        Step 6 of 6 ·
-        <template v-if="added.length > 0">
-          {{ added.length === 1 ? '1 space was' : `${added.length} spaces were` }} added and
-          {{ added.length === 1 ? 'is' : 'are' }} being scanned.
-        </template>
-        <template v-else>No space yet: add one from Settings › Spaces when you are ready.</template>
+        {{ t('wizard.step6') }} ·
+        <template v-if="added.length > 0">{{ t('wizard.spacesAdded', { count: added.length }) }}</template>
+        <template v-else>{{ t('wizard.noSpace') }}</template>
       </span>
     </div>
     <ul class="links">
@@ -214,7 +211,7 @@ const links = [
         </a>
       </li>
     </ul>
-    <button type="button" class="btn btn-primary cta" @click="emit('done', '/')">Open e-drive</button>
+    <button type="button" class="btn btn-primary cta" @click="emit('done', '/')">{{ t('wizard.open') }}</button>
   </div>
 </template>
 

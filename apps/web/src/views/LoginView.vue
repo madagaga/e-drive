@@ -5,6 +5,7 @@ import { ApiError, describeError } from '../api/client'
 import AuthLayout from '../components/AuthLayout.vue'
 import CodeInput from '../components/CodeInput.vue'
 import Icon from '../components/Icon.vue'
+import { t } from '../i18n/auth'
 import { markAuthenticated, takeReturnTo } from '../composables/useAuth'
 import { useCountdown } from '../composables/useCountdown'
 import { formatCountdown } from '../lib/format'
@@ -60,7 +61,7 @@ async function submit(): Promise<void> {
       countdown.start(e.retryAfter ?? 60)
       error.value = null
     } else if (e instanceof ApiError && e.status === 401) {
-      error.value = 'Incorrect password or code. Check both and try again.'
+      error.value = t('login.badCredentials')
     } else {
       error.value = describeError(e)
     }
@@ -75,15 +76,15 @@ async function submit(): Promise<void> {
   <AuthLayout>
     <form v-if="step === 'password'" class="form" novalidate @submit.prevent="toCode">
       <div class="head">
-        <h1>Sign in</h1>
-        <span class="sub">Step 1 of 2 · password</span>
+        <h1>{{ t('login.title') }}</h1>
+        <span class="sub">{{ t('login.step1') }}</span>
       </div>
       <div v-if="locked" class="alert alert-warn" role="alert">
         <Icon name="clock" />
-        <span><strong>Too many attempts.</strong> Sign-in is paused. Try again in {{ formatCountdown(countdown.remaining.value) }}.</span>
+        <span><strong>{{ t('auth.tooMany') }}</strong> {{ t('auth.paused', { time: formatCountdown(countdown.remaining.value) }) }}</span>
       </div>
       <div class="field">
-        <label for="pw">Password</label>
+        <label for="pw">{{ t('auth.password') }}</label>
         <div class="pw">
           <input
             id="pw"
@@ -97,7 +98,7 @@ async function submit(): Promise<void> {
           <button
             type="button"
             class="icon-btn reveal"
-            :aria-label="showPassword ? 'Hide password' : 'Show password'"
+            :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
             :aria-pressed="showPassword"
             @click="showPassword = !showPassword"
           >
@@ -105,23 +106,21 @@ async function submit(): Promise<void> {
           </button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary cta" :disabled="!canContinue">Continue</button>
+      <button type="submit" class="btn btn-primary cta" :disabled="!canContinue">{{ t('auth.continue') }}</button>
       <p class="note">
-        Forgot your password? On a personal instance it is reset from the server:
+        {{ t('login.forgot') }}
         <code>edrive auth reset --yes</code>
       </p>
     </form>
 
     <form v-else-if="step === 'code'" class="form" novalidate @submit.prevent="submit">
       <div class="head">
-        <h1>Verification code</h1>
-        <span class="sub">
-          Step 2 of 2 · open your authenticator app and enter the 6-digit code for <strong>e-drive</strong>.
-        </span>
+        <h1>{{ t('login.codeTitle') }}</h1>
+        <span class="sub">{{ t('login.step2') }}</span>
       </div>
       <div v-if="locked" class="alert alert-warn" role="alert">
         <Icon name="clock" />
-        <span><strong>Too many attempts.</strong> Sign-in is paused. Try again in {{ formatCountdown(countdown.remaining.value) }}.</span>
+        <span><strong>{{ t('auth.tooMany') }}</strong> {{ t('auth.paused', { time: formatCountdown(countdown.remaining.value) }) }}</span>
       </div>
       <div v-else-if="error" class="alert alert-error" role="alert">
         <Icon name="alert" />
@@ -129,31 +128,29 @@ async function submit(): Promise<void> {
       </div>
       <CodeInput ref="codeInput" v-model="code" :invalid="error !== null" :disabled="busy" />
       <button type="submit" class="btn btn-primary cta" :disabled="!canVerify">
-        {{ busy ? 'Verifying…' : 'Verify and sign in' }}
+        {{ busy ? t('auth.verifying') : t('login.verifySignIn') }}
       </button>
       <div class="links">
-        <button type="button" class="link muted" @click="go('password')">← Back</button>
-        <button type="button" class="link" @click="go('recovery')">Use a recovery code</button>
+        <button type="button" class="link muted" @click="go('password')">{{ t('auth.back') }}</button>
+        <button type="button" class="link" @click="go('recovery')">{{ t('login.useRecovery') }}</button>
       </div>
     </form>
 
     <form v-else class="form" novalidate @submit.prevent="submit">
       <div class="head">
-        <h1>Recovery code</h1>
-        <span class="sub">
-          Enter one of the codes you saved when two-factor authentication was set up. Each code works once.
-        </span>
+        <h1>{{ t('login.recoveryTitle') }}</h1>
+        <span class="sub">{{ t('login.recoveryHelp') }}</span>
       </div>
       <div v-if="locked" class="alert alert-warn" role="alert">
         <Icon name="clock" />
-        <span><strong>Too many attempts.</strong> Sign-in is paused. Try again in {{ formatCountdown(countdown.remaining.value) }}.</span>
+        <span><strong>{{ t('auth.tooMany') }}</strong> {{ t('auth.paused', { time: formatCountdown(countdown.remaining.value) }) }}</span>
       </div>
       <div v-else-if="error" class="alert alert-error" role="alert">
         <Icon name="alert" />
         <span>{{ error }}</span>
       </div>
       <div class="field">
-        <label for="rc">Recovery code</label>
+        <label for="rc">{{ t('login.recoveryLabel') }}</label>
         <input
           id="rc"
           ref="recoveryEl"
@@ -168,10 +165,10 @@ async function submit(): Promise<void> {
         />
       </div>
       <button type="submit" class="btn btn-primary cta" :disabled="!canUseRecovery">
-        {{ busy ? 'Verifying…' : 'Sign in' }}
+        {{ busy ? t('auth.verifying') : t('login.signIn') }}
       </button>
-      <p class="note">After signing in, remember to generate new recovery codes.</p>
-      <button type="button" class="link muted start" @click="go('code')">← Back to the app code</button>
+      <p class="note">{{ t('login.regenerate') }}</p>
+      <button type="button" class="link muted start" @click="go('code')">{{ t('login.backToApp') }}</button>
     </form>
   </AuthLayout>
 </template>

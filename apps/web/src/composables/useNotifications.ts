@@ -6,6 +6,7 @@ import {
   markNotificationRead,
   type AppNotification,
 } from '../api/notifications'
+import { t } from '../i18n/shell'
 import { findArrivals, isAppLink, withoutNotification } from '../lib/notifications'
 import { navigate } from '../router/useRoute'
 import { pushToast } from './useToasts'
@@ -33,12 +34,12 @@ function announce(list: readonly AppNotification[]): void {
   const r = findArrivals(list, seen)
   seen = r.seen
   const shown = r.arrivals.slice(-MAX_TOASTS)
-  if (r.arrivals.length > MAX_TOASTS) pushToast(`${r.arrivals.length - MAX_TOASTS} more notifications`)
+  if (r.arrivals.length > MAX_TOASTS) pushToast(t('notif.more', { count: r.arrivals.length - MAX_TOASTS }))
   for (const n of shown) {
     const link = n.link
     pushToast(n.body ? `${n.title}. ${n.body}` : n.title, {
       kind: n.severity === 'error' ? 'error' : 'info',
-      ...(isAppLink(link) ? { action: { label: 'View', run: () => void openNotification(n) } } : {}),
+      ...(isAppLink(link) ? { action: { label: t('notif.view'), run: () => void openNotification(n) } } : {}),
     })
   }
 }

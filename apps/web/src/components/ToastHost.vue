@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n/shell'
 import { useToasts } from '../composables/useToasts'
 import Icon from './Icon.vue'
 
@@ -12,12 +13,12 @@ async function runAction(id: number, fn: () => void | Promise<void>): Promise<vo
 
 <template>
   <div class="host" role="status" aria-live="polite" aria-atomic="false">
-    <div v-for="t in toasts" :key="t.id" class="toast" :class="`k-${t.kind}`">
-      <span class="msg">{{ t.message }}</span>
-      <button v-if="t.action" type="button" class="act" @click="runAction(t.id, t.action.run)">
-        {{ t.action.label }}
+    <div v-for="toast in toasts" :key="toast.id" class="toast" :class="`k-${toast.kind}`">
+      <span class="msg">{{ toast.message }}</span>
+      <button v-if="toast.action" type="button" class="act" @click="runAction(toast.id, toast.action.run)">
+        {{ toast.action.label }}
       </button>
-      <button type="button" class="x" aria-label="Dismiss" @click="dismissToast(t.id)">
+      <button type="button" class="x" :aria-label="t('toast.dismiss')" @click="dismissToast(toast.id)">
         <Icon name="x" :size="16" />
       </button>
     </div>
