@@ -49,6 +49,7 @@ type Deps struct {
 	Admin    AdminService        // optional: enables /api/system, /api/storage, /api/alerts and the space diagnostics
 	Backup   BackupService       // optional: enables /api/backup
 	Import   ImportService       // optional: enables /api/imports
+	Update   UpdateService       // optional: enables /api/admin/updates
 }
 
 // UploadsPath is where the tus upload handler is mounted.
@@ -98,6 +99,9 @@ func NewHandler(d Deps) nethttp.Handler {
 	}
 	if d.Import != nil {
 		d.registerImports(mux)
+	}
+	if d.Update != nil {
+		d.registerUpdates(mux)
 	}
 	if d.Admin != nil {
 		d.registerAdmin(mux)

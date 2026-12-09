@@ -34,6 +34,7 @@ import (
 	"e-drive/internal/storage/local"
 	"e-drive/internal/store/sqlite"
 	"e-drive/internal/sysinfo"
+	"e-drive/internal/update"
 	"e-drive/internal/upload"
 	"e-drive/internal/web"
 )
@@ -61,6 +62,9 @@ type Core struct {
 	Backup *backup.Service
 	// Import imports a Google Takeout from an import folder or a public address.
 	Import *importer.Service
+	// Update checks for releases and replaces the binary of an image install.
+	Update *update.Service
+	stop   context.CancelFunc // stops Serve gracefully (set by Serve)
 	nodes  *sqlite.SpaceDBs
 	cfg    config.Config
 	log    *slog.Logger
@@ -72,7 +76,17 @@ type options struct {
 	media media.Config
 	text  doctext.Config
 	dedup dedup.Config
+	// version is the version of the running binary.
+	version string
+	// update adjusts the update service (tests point it at a fake release server).
+	update func(*update.Config)
 }
+
+// WithVersion sets the version of the running binary, shown by the update service.
+func WithVersion(v string) Option { return func(o *options) { o.version = v } }
+
+// WithUpdateConfig adjusts the update service (tests inject the release server, the platform and the shutdown).
+func WithUpdateConfig(f func(*update.Config)) Option { return func(o *options) { o.update = f } }
 
 // WithDedupConfig adjusts the duplicates service (tests shorten the debounce and lower the minimum size).
 func WithDedupConfig(f func(*dedup.Config)) Option { return func(o *options) { f(&o.dedup) } }
@@ -139,6 +153,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Defaults: settings.Values{
 			MaxUploadSize: cfg.MaxUploadSize, MiniScan: cfg.MiniScan, ScanInterval: cfg.ScanInterval,
 			ScanStableAfter: cfg.ScanStableAfter, LinkMaxDays: cfg.LinkMaxDays, AuditRetention: cfg.AuditRetention,
+			UpdateCheck: cfg.UpdateCheck,
 		},
 	})
 	if err != nil {
@@ -194,6 +209,22 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 			MaxDaysFn: set.LinkMaxDays,
 		}),
 	}
+	uc := update.Config{
+		Version: o.version, ImageVersion: cfg.ImageVersion, StateDir: cfg.StateDir, Override: cfg.BinaryOverride,
+		Enabled: set.UpdateCheck, Log: log, Now: o.space.Now,
+		Shutdown: func() {
+			if core.stop != nil {
+				core.stop()
+			}
+		},
+	}
+	if uc.Version == "" {
+		uc.Version = "dev"
+	}
+	if o.update != nil {
+		o.update(&uc)
+	}
+	core.Update = update.New(uc)
 	tools := &sysinfo.ToolDetector{}
 	core.Backup = backup.New(backup.Deps{
 		Store: st, Settings: st, Spaces: spaceSvc, Writer: spaceWriter{spaceSvc}, StateDir: cfg.StateDir, Tools: tools,
@@ -215,6 +246,9 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 			var out []admin.Alert
 			for _, a := range core.Backup.Alerts(ctx) {
 				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "backup"})
+			}
+			for _, a := range core.Update.Alerts() {
+				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "system"})
 			}
 			for _, a := range core.Import.Alerts(ctx) {
 				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "import"})
@@ -316,17 +350,20 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
 		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup,
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
-		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import,
+		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update,
 	}), nil
 }
 
 // Serve starts the server and blocks until ctx is canceled.
 func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Logger) error {
-	core, err := Open(ctx, cfg, log)
+	core, err := Open(ctx, cfg, log, WithVersion(version))
 	if err != nil {
 		return err
 	}
 	defer core.Close()
+	// The update service stops the server through this context (exit code 0: the container restarts it).
+	ctx, core.stop = context.WithCancel(ctx)
+	defer core.stop()
 
 	inst, err := core.Store.Instance(ctx)
 	if err != nil {
@@ -409,6 +446,8 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 			log.Warn("backup did not stop in time")
 		}
 	}()
+	// The daily check for new releases, and the reset of the start failure counter of an updated binary.
+	go core.Update.Run(ctx)
 	p := core.Auth.Calibrate(auth.DefaultHashTarget)
 	log.Info("password hashing calibrated", "algorithm", "argon2id", "memory_kib", p.Memory, "iterations", p.Time, "parallelism", p.Parallelism)
 	if _, required, err := core.Auth.EnsureSetupToken(ctx); err != nil { // logs the one-time token at WARN

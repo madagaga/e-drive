@@ -50,6 +50,8 @@ services:
       EDRIVE_TRUSTED_PROXIES: ${EDRIVE_TRUSTED_PROXIES:-}
       EDRIVE_LINK_MAX_DAYS: ${EDRIVE_LINK_MAX_DAYS:-90}
       EDRIVE_AUDIT_RETENTION: ${EDRIVE_AUDIT_RETENTION:-8760h}
+      # Daily check for new releases (Settings > System > Updates); false turns it off.
+      EDRIVE_UPDATE_CHECK: ${EDRIVE_UPDATE_CHECK:-}
       # Google Takeout import (Settings > Import). Set EDRIVE_IMPORT_DIR=/import in .env when you mount the folder below.
       EDRIVE_IMPORT_DIR: ${EDRIVE_IMPORT_DIR:-}
       EDRIVE_IMPORT_ALLOW_HTTP: ${EDRIVE_IMPORT_ALLOW_HTTP:-}

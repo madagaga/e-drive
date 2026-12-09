@@ -93,3 +93,17 @@ func TestEnvSetNamesTheVariablesThatWereSet(t *testing.T) {
 		t.Errorf("blank or unset variables must not lock anything: %v", c.EnvSet)
 	}
 }
+
+func TestUpdateSettings(t *testing.T) {
+	c, err := Load(env(nil))
+	if err != nil || !c.UpdateCheck || c.ImageVersion != "" || c.BinaryOverride || c.EnvSet["EDRIVE_UPDATE_CHECK"] {
+		t.Fatalf("defaults: %+v, %v", c, err)
+	}
+	c, err = Load(env(map[string]string{"EDRIVE_UPDATE_CHECK": "false", "EDRIVE_IMAGE_VERSION": "1.2.3", "EDRIVE_BINARY_OVERRIDE": "1"}))
+	if err != nil || c.UpdateCheck || c.ImageVersion != "1.2.3" || !c.BinaryOverride || !c.EnvSet["EDRIVE_UPDATE_CHECK"] {
+		t.Fatalf("custom: %+v, %v", c, err)
+	}
+	if _, err := Load(env(map[string]string{"EDRIVE_UPDATE_CHECK": "maybe"})); err == nil {
+		t.Error("EDRIVE_UPDATE_CHECK=maybe accepted")
+	}
+}

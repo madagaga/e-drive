@@ -45,7 +45,7 @@ func (l *lenv) params() map[string]paramView {
 func TestSettingsEditAppliesLiveAndIsAudited(t *testing.T) {
 	l := newLinkEnv(t)
 	p := l.params()
-	if len(p) != 6 || p["link_max_days"].Value != "90" || p["link_max_days"].Source != "default" || p["miniscan"].Kind != "bool" {
+	if len(p) != 7 || p["link_max_days"].Value != "90" || p["link_max_days"].Source != "default" || p["miniscan"].Kind != "bool" {
 		t.Fatalf("params = %+v", p)
 	}
 

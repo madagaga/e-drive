@@ -24,6 +24,7 @@ const (
 	KeyScanStableAfter = "scan_stable_after"
 	KeyLinkMaxDays     = "link_max_days"
 	KeyAuditRetention  = "audit_retention"
+	KeyUpdateCheck     = "update_check"
 )
 
 // Kinds of values, which tell the client how to present them.
@@ -68,6 +69,7 @@ type Values struct {
 	ScanStableAfter time.Duration
 	LinkMaxDays     int
 	AuditRetention  time.Duration
+	UpdateCheck     bool
 }
 
 // def describes one setting.
@@ -91,6 +93,8 @@ var defs = []def{
 		label: "Longest link validity", desc: "A public link cannot be valid for more than this many days."},
 	{key: KeyAuditRetention, env: "EDRIVE_AUDIT_RETENTION", kind: KindSeconds, min: minRetention, max: maxRetention, zeroOK: true,
 		label: "Activity retention", desc: "How long activity events are kept; 0 keeps them forever."},
+	{key: KeyUpdateCheck, env: "EDRIVE_UPDATE_CHECK", kind: KindBool,
+		label: "Check for updates", desc: "Ask GitHub once a day whether a new release exists. Only the request itself is sent. The Check now button works either way."},
 }
 
 func find(key string) (def, bool) {
@@ -192,6 +196,8 @@ func (s *Service) defaultOf(d def) string {
 		return strconv.Itoa(v.LinkMaxDays)
 	case KeyAuditRetention:
 		return strconv.FormatInt(int64(v.AuditRetention/time.Second), 10)
+	case KeyUpdateCheck:
+		return strconv.FormatBool(v.UpdateCheck)
 	}
 	return ""
 }
@@ -223,6 +229,13 @@ func (s *Service) MaxUploadSize() int64 { return s.intOf(KeyMaxUploadSize) }
 // MiniScan reports whether a folder is reconciled with the disk when it is opened.
 func (s *Service) MiniScan() bool {
 	d, _ := find(KeyMiniScan)
+	v, _ := s.effective(d)
+	return v == "true"
+}
+
+// UpdateCheck reports whether the daily check for new releases is on.
+func (s *Service) UpdateCheck() bool {
+	d, _ := find(KeyUpdateCheck)
 	v, _ := s.effective(d)
 	return v == "true"
 }

@@ -179,6 +179,10 @@ jobs:
             type=edge,branch=main
             type=ref,event=tag
             type=sha
+      # v1.2.3 -> 1.2.3 (the version the server compares); a branch build keeps its name and counts as unversioned.
+      - name: Image version
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Build and push multi-platform
         id: build
         uses: docker/build-push-action@v6
@@ -190,7 +194,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ steps.ver.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Trivy scan (HIGH/CRITICAL blocking)
@@ -210,3 +214,63 @@ jobs:
           format: spdx-json
           artifact-name: edrive-sbom.spdx.json
           upload-artifact: true
+
+  # Publishes the binaries the servers of an image install download to update themselves (see deploy/README.md,
+  # "Updates"): edrive-linux-arm64, edrive-linux-amd64 and release.json, in a GitHub release named after the tag.
+  # It runs after the image, because min_image may name the image of the same release.
+  release:
+    needs: [image]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - uses: oven-sh/setup-bun@v2
+      # The front end is embedded in the binary (same order as deploy/app/Dockerfile); Vite writes to internal/web/dist.
+      - name: Build the front end
+        working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Build the binaries
+        run: |
+          VERSION="${TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "tag $TAG is not vX.Y.Z" >&2
+            exit 1
+          fi
+          mkdir dist
+          for arch in arm64 amd64; do
+            (cd apps/server && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "../../dist/edrive-linux-${arch}" ./cmd/edrive)
+          done
+          # The runner is amd64: the binary must report the version that release.json announces.
+          test "$(./dist/edrive-linux-amd64 version)" = "$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Write release.json
+        run: |
+          # min_image: oldest image the new binary runs on; min_app: oldest mobile app the server still serves;
+          # api: the integer in api/VERSION, raised on each breaking change of the HTTP API.
+          MIN_IMAGE="$(tr -d '[:space:]' < deploy/min-image-version)"
+          MIN_APP=0.0.0
+          if [ -f apps/mobile/min-app-version ]; then MIN_APP="$(tr -d '[:space:]' < apps/mobile/min-app-version)"; fi
+          API="$(tr -d '[:space:]' < api/VERSION)"
+          ARM="$(sha256sum dist/edrive-linux-arm64 | cut -d' ' -f1)"
+          AMD="$(sha256sum dist/edrive-linux-amd64 | cut -d' ' -f1)"
+          jq -n --arg version "$VERSION" --arg arm "$ARM" --arg amd "$AMD" \
+            --arg min_image "$MIN_IMAGE" --arg min_app "$MIN_APP" --argjson api "$API" \
+            '{version: $version, binary: {"linux-arm64": {sha256: $arm}, "linux-amd64": {sha256: $amd}}, min_image: $min_image, min_app: $min_app, api: $api}' \
+            > dist/release.json
+          cat dist/release.json
+      - name: Create the release
+        run: |
+          gh release create "$TAG" dist/edrive-linux-arm64 dist/edrive-linux-amd64 dist/release.json \
+            --title "$TAG" --generate-notes --verify-tag

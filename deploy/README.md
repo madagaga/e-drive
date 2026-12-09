@@ -217,6 +217,41 @@ docker compose build app
 docker compose up -d app
 ```
 
+### Updates: three channels
+
+A release (`vX.Y.Z`) updates three things, each in its own way. **Settings > System > Updates** shows the state of each.
+
+| Channel | What | How |
+| --- | --- | --- |
+| Binary | the `edrive` server program | one click in Settings > System > Updates ("Update the binary") |
+| Image | the OS layer, helper tools (ffmpeg, vips...) and the entrypoint | `docker compose pull && docker compose up -d` |
+| Mobile app | the Android app | its store; the release tells the oldest app version it works with |
+
+**Binary-only update.** The server asks GitHub (once a day, and when you press "Check now") for the latest release of
+`madagaga/e-drive`: only that request is sent, over https. When a newer version exists and the image is recent
+enough (`min_image` of the release, see `deploy/min-image-version`), "Update the binary" downloads
+`edrive-linux-<arch>` to `bin/edrive.new` in the state volume, checks its sha256 against `release.json`, runs it once
+to check its version, moves it to `bin/edrive` and restarts. The container restart policy (`restart: unless-stopped`)
+brings it back, and the entrypoint runs the binary of the state volume instead of the one of the image **as long as it
+is newer than the image**: after `docker compose pull` brings an image with the same or a newer version, the stored
+binary is ignored and removed. If the release needs a newer image, the page says "Image update required" and nothing is
+installed. It only works from the published image (not for a local build, and not on another platform than
+linux/arm64 or linux/amd64).
+
+**If the new binary does not start.** The entrypoint counts the starts of `edrive serve` in `bin/failures` and the server
+deletes that file after a minute of healthy running. After three starts that never got there, the image binary runs
+again, the file `bin/reverted` is left, and the page and the alerts say so. The updated binary is tried again only after
+a new update.
+
+**Going back by hand.** "Back to the image's binary" removes `bin/edrive*` and restarts. Without the page:
+`docker compose exec app sh -c 'rm -f /var/lib/edrive/bin/edrive*'` then `docker compose restart app`.
+
+**Turning the check off.** Set `EDRIVE_UPDATE_CHECK=false` in `.env` (it locks the setting), or switch off "Check for
+updates" in Settings > Parameters. The server then never contacts GitHub by itself; "Check now" still works when you
+press it.
+
+The `api` number of `release.json` comes from `api/VERSION`; raise it on each breaking change of the HTTP API.
+
 ## 7. Thumbnails (images and videos) and document text
 
 The app extracts the metadata of photos and videos (pure Go) and generates their grid thumbnails with two
