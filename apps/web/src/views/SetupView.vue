@@ -7,6 +7,7 @@ import AuthLayout from '../components/AuthLayout.vue'
 import CodeInput from '../components/CodeInput.vue'
 import Icon from '../components/Icon.vue'
 import RecoveryCodes from '../components/RecoveryCodes.vue'
+import SetupWizard from '../components/SetupWizard.vue'
 import { markAuthenticated } from '../composables/useAuth'
 import { useCountdown } from '../composables/useCountdown'
 import { formatCountdown } from '../lib/format'
@@ -15,7 +16,7 @@ import { navigate } from '../router/useRoute'
 // Loaded on demand: the QR encoder is only needed during the one-time setup.
 const QrCode = defineAsyncComponent(() => import('../components/QrCode.vue'))
 
-type Step = 'account' | 'enroll' | 'recovery'
+type Step = 'account' | 'enroll' | 'recovery' | 'wizard'
 const MIN_PASSWORD = 10
 
 const step = ref<Step>('account')
@@ -98,10 +99,15 @@ async function finish(): Promise<void> {
   }
 }
 
-function enter(): void {
+// The account exists and the session cookie is set: the optional steps run before the app opens.
+function next(): void {
   recoveryCodes.value = []
+  step.value = 'wizard'
+}
+
+function enter(to: string): void {
   markAuthenticated()
-  navigate('/', { replace: true })
+  navigate(to, { replace: true })
 }
 </script>
 
@@ -110,7 +116,7 @@ function enter(): void {
     <form v-if="step === 'account'" class="form" novalidate @submit.prevent="start">
       <div class="head">
         <h1>Set up e-drive</h1>
-        <span class="sub">Step 1 of 3 · setup token and password</span>
+        <span class="sub">Step 1 of 6 · setup token and password</span>
       </div>
       <p class="note">
         The one-time setup token is printed in the server log when it starts (valid for 24 hours).
@@ -171,7 +177,7 @@ function enter(): void {
       <div class="head">
         <h1>Two-factor authentication</h1>
         <span class="sub">
-          Step 2 of 3 · scan the QR code with an authenticator app, then enter the 6-digit code it shows.
+          Step 2 of 6 · scan the QR code with an authenticator app, then enter the 6-digit code it shows.
         </span>
       </div>
       <div class="qr-wrap">
@@ -192,11 +198,11 @@ function enter(): void {
       <button type="button" class="link muted start" @click="step = 'account'">← Back</button>
     </form>
 
-    <div v-else class="form">
+    <div v-else-if="step === 'recovery'" class="form">
       <div class="head">
         <h1>Save your recovery codes</h1>
         <span class="sub">
-          Step 3 of 3 · these 10 codes let you sign in if you lose your authenticator. Each works once.
+          Step 3 of 6 · these 10 codes let you sign in if you lose your authenticator. Each works once.
           They are shown only now.
         </span>
       </div>
@@ -205,8 +211,10 @@ function enter(): void {
         <input v-model="saved" type="checkbox" />
         I have saved these codes somewhere safe
       </label>
-      <button type="button" class="btn btn-primary cta" :disabled="!saved" @click="enter">Open e-drive</button>
+      <button type="button" class="btn btn-primary cta" :disabled="!saved" @click="next">Continue</button>
     </div>
+
+    <SetupWizard v-else @done="enter" />
   </AuthLayout>
 </template>
 
