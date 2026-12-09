@@ -12,4 +12,5 @@ const (
 	qSpaceScan   = `UPDATE spaces SET last_scan_at = ? WHERE id = ?`
 	qSpaceIntvl  = `UPDATE spaces SET scan_interval = ? WHERE id = ?`
 	qSpaceFsID   = `UPDATE spaces SET fs_id = ? WHERE id = ?`
+	qSpaceDBPath = `UPDATE spaces SET db_path = ? WHERE id = ?`
 )
