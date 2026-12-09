@@ -267,7 +267,7 @@ The security controls and how each one is verified are listed in [`docs/security
 
 ## 9. Import from Google (Takeout)
 
-**Settings → Instance → Import** brings in your Google Photos (with their dates, places and albums) and your Google Drive
+The **Import** page (sidebar) brings in files from a link, a drive or the import folder; with a Google Takeout it also brings in your Google Photos (with their dates, places and albums) and your Google Drive
 files from a [Google Takeout](https://takeout.google.com). Nothing is ever deleted at Google, and e-drive never asks for
 your Google password or session. Google Drive files can also be copied with `rclone` into a mounted folder and adopted as
 a space; the Takeout is the only complete way to get Google Photos out.
@@ -284,12 +284,13 @@ a space; the Takeout is the only complete way to get Google Photos out.
 the `/import` line of `docker-compose.yml` and set `EDRIVE_IMPORT_DIR=/import` in `.env`.
 
 ```yaml
-      - /mnt/takeout:/import:ro      # drop ":ro" to let e-drive delete the archives after the import
+      - /mnt/import:/import:ro      # drop ":ro" to let e-drive delete the archives after the import
 ```
 
-The folder can be a share of your NAS. An already **extracted** Takeout also works: pick its folder in the Import tab
-(the import folder, or any folder under `/data`). Links inside the folder are never followed, and nothing outside it is
-read. The archives are read **where they are**, one entry at a time, never extracted to disk: you need room for the
+The folder can be a share of your NAS. An already **extracted** Takeout also works: pick its folder in the Import tab.
+e-drive recognizes a Takeout by its layout (a top `Takeout/` folder, `Google Photos/` or `Google Drive/` folders, or the
+`archive_browser.html` page), archive by archive; anything else is imported as plain files (see section 10). Links inside
+the folder are never followed, and nothing outside it is read. The data folder (`/data`) is not an import source. The archives are read **where they are**, one entry at a time, never extracted to disk: you need room for the
 photos in the destination space, not for a second copy.
 
 **A public link (mode C).** Paste the address of an archive that downloads straight away: your own web server, a Dropbox
@@ -343,3 +344,30 @@ What the import does:
 
 On a small machine: a simulation reads and hashes everything, so it takes as long as the import minus the writes; a `.tgz`
 has to be decompressed twice (once to read the JSON files, once to import), prefer `.zip`; the memory used grows with the number of files (a few hundred bytes for each photo, for the JSON index).
+
+
+## 10. Importing from a USB drive
+
+The Import tab is not only for Google: it brings in the files, folders and archives of the **import folder**, or the file
+behind a direct download link, always from outside e-drive. A drive plugged into the host is the typical case.
+
+1. Mount the drives of the host into the container: in `docker-compose.yml`, uncomment
+
+   ```yaml
+         - /media:/import:ro,rslave
+   ```
+
+   and set `EDRIVE_IMPORT_DIR=/import` in `.env`. `/media` is where desktop Linux mounts removable drives
+   (`/media/<user>/<label>`; on some systems `/run/media/<user>`: use that path). `rslave` makes drives plugged in
+   later show up without restarting the container. Without a mounting service on the host, mount the drive by hand
+   (`mount /dev/sdb1 /mnt/usb`) and use `/mnt/usb:/import:ro`.
+2. Open **Import**, choose **Import folder or drive**: each mounted drive is shown as a card with its size. Tick the
+   drive, a folder, files or archives, pick the destination space and folder, run the check, then import.
+
+A folder is imported **with its structure** under the destination folder; a single file is imported as it is; system
+files (`Thumbs.db`, `.DS_Store`, the recycle bin) are skipped. Only archives that look like a Google Takeout get the
+Google treatment (dates and places from the JSON files, albums). Dates are, in this order, the EXIF date of the file,
+the Takeout JSON date, then the modification time. A file already in the destination (same content) is skipped.
+
+The `:ro` mount protects the drive: e-drive never writes there. The option to delete archives after an import is only
+offered when the import folder is writable (mount it without `:ro`).

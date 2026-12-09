@@ -1,7 +1,8 @@
-// Package importer imports a Google Takeout: Google Photos with its JSON sidecars and Google Drive,
-// from archives in an import folder, from an extracted tree, or downloaded from a public address. Archives are read
-// without being extracted to disk, every file enters the spaces through their normal write path, and a job can be
-// simulated, cancelled and resumed.
+// Package importer brings files from outside e-drive into a space: archives, folders and plain files of an import
+// folder (where the host mounts its drives), or files downloaded from a public address. A Google Takeout (Google
+// Photos with its JSON sidecars, Google Drive) is recognized by its layout and gets its own treatment; anything else
+// keeps its folders. Archives are read without being extracted to disk, every file enters the spaces through their
+// normal write path, and a job can be simulated, cancelled and resumed.
 //
 // Google Drive over OAuth (mode A) is not implemented: ArchiveSource is the extension point a connector would fill.
 package importer
@@ -79,9 +80,8 @@ type Config struct {
 	Audit  *audit.Log
 	// StateDir holds the temporary files: <state>/tmp/import.
 	StateDir string
-	// ImportDir is the import folder (EDRIVE_IMPORT_DIR), "" when there is none. DataDir is the data folder.
+	// ImportDir is the import folder (EDRIVE_IMPORT_DIR), "" when there is none.
 	ImportDir string
-	DataDir   string
 	// AllowHTTP accepts http addresses for the downloads (https only by default).
 	AllowHTTP bool
 	// MaxDownload bounds one downloaded archive (DefaultMaxDownload when zero).
@@ -180,7 +180,9 @@ func newID() string {
 
 // Settings describes what the import is configured to do, for the Import tab.
 type Settings struct {
-	ImportDir   string
+	ImportDir string
+	// Writable is true when e-drive can write in the import folder, which archives need to be deleted after an import.
+	Writable    bool
 	AllowHTTP   bool
 	MaxDownload int64
 	// DriveAvailable is false: the Google Drive connector is not implemented.
@@ -189,7 +191,10 @@ type Settings struct {
 
 // Settings returns the configuration of the importer.
 func (s *Service) Settings() Settings {
-	return Settings{ImportDir: s.cfg.ImportDir, AllowHTTP: s.cfg.AllowHTTP, MaxDownload: s.cfg.MaxDownload}
+	return Settings{
+		ImportDir: s.cfg.ImportDir, Writable: s.cfg.ImportDir != "" && dirWritable(s.cfg.ImportDir),
+		AllowHTTP: s.cfg.AllowHTTP, MaxDownload: s.cfg.MaxDownload,
+	}
 }
 
 // Running returns the progress of the running job, nil when idle.
@@ -215,7 +220,7 @@ func (s *Service) Cancel() bool {
 	return true
 }
 
-// List lists the archives and folders of a folder of the server.
+// List lists the archives, folders and files of a folder of the import folder.
 func (s *Service) List(root, rel string) (Listing, error) {
 	dir, err := s.rootDir(root)
 	if err != nil {
@@ -225,16 +230,13 @@ func (s *Service) List(root, rel string) (Listing, error) {
 }
 
 func (s *Service) rootDir(root string) (string, error) {
-	switch root {
-	case RootImport:
-		if s.cfg.ImportDir == "" {
-			return "", fmt.Errorf("no import folder is configured (EDRIVE_IMPORT_DIR): %w", domain.ErrNotFound)
-		}
-		return s.cfg.ImportDir, nil
-	case RootData:
-		return s.cfg.DataDir, nil
+	if root != "" && root != RootImport {
+		return "", fmt.Errorf("root must be %q: %w", RootImport, domain.ErrInvalid)
 	}
-	return "", fmt.Errorf("root must be %q or %q: %w", RootImport, RootData, domain.ErrInvalid)
+	if s.cfg.ImportDir == "" {
+		return "", fmt.Errorf("no import folder is configured (EDRIVE_IMPORT_DIR): %w", domain.ErrNotFound)
+	}
+	return s.cfg.ImportDir, nil
 }
 
 // JobView is a job with its report.
@@ -310,13 +312,14 @@ func (s *Service) validate(ctx context.Context, req *Request) error {
 		return ErrDriveUnavailable
 	case domain.ImportModeFolder:
 		if len(src.Paths) == 0 || len(src.Paths) > maxSources {
-			return fmt.Errorf("choose between 1 and %d archives or folders: %w", maxSources, domain.ErrInvalid)
+			return fmt.Errorf("choose between 1 and %d files, folders or archives: %w", maxSources, domain.ErrInvalid)
 		}
 		dir, err := s.rootDir(src.Root)
 		if err != nil {
 			return err
 		}
-		allArchives := true
+		src.Root = RootImport
+		archiveDirs := map[string]bool{} // the folders that hold the chosen archives
 		for _, p := range src.Paths {
 			full, err := resolveUnder(dir, p)
 			if err != nil {
@@ -326,14 +329,23 @@ func (s *Service) validate(ctx context.Context, req *Request) error {
 			if err != nil {
 				return fmt.Errorf("%q: %w", p, domain.ErrNotFound)
 			}
-			if fi.IsDir() {
-				allArchives = false
-			} else if !IsArchiveName(fi.Name()) {
-				return fmt.Errorf("%q is not a zip or tgz archive: %w", p, domain.ErrInvalid)
+			switch {
+			case fi.IsDir():
+			case !fi.Mode().IsRegular():
+				return fmt.Errorf("%q is not a file or a folder: %w", p, domain.ErrInvalid)
+			case IsArchiveName(fi.Name()):
+				archiveDirs[filepath.Dir(full)] = true
 			}
 		}
-		if req.Rules.DeleteArchives && (src.Root != RootImport || !allArchives) {
-			return fmt.Errorf("archives can only be deleted from the import folder, and not folders: %w", domain.ErrInvalid)
+		if req.Rules.DeleteArchives {
+			if len(archiveDirs) == 0 {
+				return fmt.Errorf("none of the chosen items is an archive that can be deleted: %w", domain.ErrInvalid)
+			}
+			for d := range archiveDirs {
+				if !dirWritable(d) {
+					return fmt.Errorf("the import folder is read-only: the archives cannot be deleted: %w", domain.ErrInvalid)
+				}
+			}
 		}
 		src.URLs = nil
 	case domain.ImportModeURL:
@@ -346,7 +358,7 @@ func (s *Service) validate(ctx context.Context, req *Request) error {
 			}
 		}
 		if req.Rules.DeleteArchives {
-			return fmt.Errorf("downloaded archives are removed by e-drive itself: %w", domain.ErrInvalid)
+			return fmt.Errorf("downloaded files are removed by e-drive itself: %w", domain.ErrInvalid)
 		}
 		src.Root, src.Paths = "", nil
 	default:
@@ -395,6 +407,9 @@ func (s *Service) Resume(ctx context.Context, id string) (domain.ImportJob, erro
 	}
 	v := s.view(j)
 	req := Request{Source: v.Source, Rules: v.Rules}
+	if req.Rules.DeleteArchives && v.Source.Kind == domain.ImportModeFolder && !dirWritable(s.cfg.ImportDir) {
+		req.Rules.DeleteArchives = false // the import folder became read-only: the archives stay
+	}
 	if err := s.validate(ctx, &req); err != nil {
 		return domain.ImportJob{}, err
 	}

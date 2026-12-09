@@ -11,19 +11,23 @@ import (
 	"e-drive/internal/domain"
 )
 
-// LocalArchive is an archive (or an extracted tree) that an ArchiveSource made available on the disk of the server.
+// LocalArchive is an archive, a folder or a plain file that an ArchiveSource made available on the disk of the server.
 type LocalArchive struct {
-	// Name identifies the archive in the job: it is the key of the progress that makes a job resumable, so a source
-	// must give the same name to the same archive every time.
+	// Name identifies the item in the job: it is the key of the progress that makes a job resumable, so a source
+	// must give the same name to the same item every time.
 	Name string
 	Path string
-	// Tree is true for an extracted Takeout folder.
+	// Tree is true for a folder.
 	Tree bool
-	// Deletable is true when the archive may be deleted after a successful import (a file of the import folder).
+	// File is set when Path is a plain file, not an archive: the name it is imported under.
+	File string
+	// ModTime is the modification time of a plain file when the source knows a better one than the file's own.
+	ModTime time.Time
+	// Deletable is true when the archive may be deleted after a successful import (an archive of the import folder).
 	Deletable bool
 }
 
-// ArchiveSource is the extension point for the ways of getting the archives of a Takeout. The import folder (mode B)
+// ArchiveSource is the extension point for the ways of getting the items of an import. The import folder (mode B)
 // and the public address (mode C) are implemented here; Google Drive over OAuth (mode A) would be a third one,
 // registered under domain.ImportModeDrive, that downloads the archives of the Takeout folder of the Drive.
 type ArchiveSource interface {
@@ -34,7 +38,7 @@ type ArchiveSource interface {
 	Release(archives []LocalArchive)
 }
 
-// folderSource reads archives and trees from the import folder or the data folder.
+// folderSource reads archives, folders and files from the import folder.
 type folderSource struct {
 	roots func(root string) (string, error)
 }
@@ -54,9 +58,15 @@ func (f folderSource) Acquire(_ context.Context, spec SourceSpec, _ func(string,
 		if err != nil {
 			return nil, fmt.Errorf("%q: %w", p, domain.ErrNotFound)
 		}
-		out = append(out, LocalArchive{
-			Name: filepath.ToSlash(filepath.Clean(p)), Path: full, Tree: fi.IsDir(), Deletable: spec.Root == RootImport && !fi.IsDir(),
-		})
+		la := LocalArchive{Name: filepath.ToSlash(filepath.Clean(p)), Path: full, Tree: fi.IsDir()}
+		if !fi.IsDir() {
+			if IsArchiveName(fi.Name()) {
+				la.Deletable = true
+			} else {
+				la.File, la.ModTime = fi.Name(), fi.ModTime()
+			}
+		}
+		out = append(out, la)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -90,7 +100,11 @@ func (u urlSource) Acquire(ctx context.Context, spec SourceSpec, progress func(s
 			name = fmt.Sprintf("%d-%s", n+1, name)
 		}
 		seen[d.Name]++
-		out = append(out, LocalArchive{Name: name, Path: d.Path})
+		la := LocalArchive{Name: name, Path: d.Path}
+		if !isArchiveDownload(d) {
+			la.File, la.ModTime = d.Name, d.ModTime
+		}
+		out = append(out, la)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

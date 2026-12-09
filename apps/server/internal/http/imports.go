@@ -12,7 +12,7 @@ import (
 	"e-drive/internal/importer"
 )
 
-// ImportService is the Google Takeout import.
+// ImportService is the import of files from outside e-drive: a link, or the import folder.
 type ImportService interface {
 	Settings() importer.Settings
 	Running() *importer.Progress
@@ -97,7 +97,7 @@ func (d Deps) getImports(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	writeJSON(w, nethttp.StatusOK, map[string]any{
 		"settings": map[string]any{
-			"import_dir": dir, "allow_http": st.AllowHTTP, "max_download": st.MaxDownload, "drive_available": st.DriveAvailable,
+			"import_dir": dir, "writable": st.Writable, "allow_http": st.AllowHTTP, "max_download": st.MaxDownload, "drive_available": st.DriveAvailable,
 		},
 		"running": running,
 		"jobs":    out,
@@ -139,11 +139,27 @@ func (d Deps) listImportArchives(w nethttp.ResponseWriter, r *nethttp.Request) {
 		}
 		groups = append(groups, gj)
 	}
-	folders := l.Folders
-	if folders == nil {
-		folders = []string{}
+	type folderJSON struct {
+		Name       string `json:"name"`
+		Mount      bool   `json:"mount"`
+		TotalBytes int64  `json:"total_bytes"`
+		FreeBytes  int64  `json:"free_bytes"`
 	}
-	writeJSON(w, nethttp.StatusOK, map[string]any{"root": l.Root, "path": l.Path, "groups": groups, "folders": folders})
+	type fileJSON struct {
+		Name       string `json:"name"`
+		Path       string `json:"path"`
+		Size       int64  `json:"size"`
+		ModifiedAt string `json:"modified_at"`
+	}
+	folders := make([]folderJSON, 0, len(l.Folders))
+	for _, f := range l.Folders {
+		folders = append(folders, folderJSON{Name: f.Name, Mount: f.Mount, TotalBytes: f.TotalBytes, FreeBytes: f.FreeBytes})
+	}
+	files := make([]fileJSON, 0, len(l.Files))
+	for _, f := range l.Files {
+		files = append(files, fileJSON{Name: f.Name, Path: f.Path, Size: f.Size, ModifiedAt: f.ModTime.UTC().Format(time.RFC3339)})
+	}
+	writeJSON(w, nethttp.StatusOK, map[string]any{"root": l.Root, "path": l.Path, "groups": groups, "folders": folders, "files": files})
 }
 
 func (d Deps) startImport(w nethttp.ResponseWriter, r *nethttp.Request) {

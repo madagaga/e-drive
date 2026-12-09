@@ -432,26 +432,184 @@ func TestDeleteArchivesOnlyWhenEverythingWorked(t *testing.T) {
 		t.Error("no warning explains why the archive was kept")
 	}
 
-	// Deleting is refused outside the import folder, and for folders.
-	tree := filepath.Join(e.dataDir, "mytakeout")
+	// Deleting needs an archive among the chosen items; folders and files are never deleted.
+	tree := filepath.Join(e.importDir, "mytakeout")
 	if err := os.MkdirAll(filepath.Join(tree, "Takeout", "Drive"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(tree, "Takeout", "Drive", "t.txt"), []byte("T"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := e.svc.Start(context.Background(), Request{Source: SourceSpec{Kind: domain.ImportModeFolder, Root: RootData, Paths: []string{"mytakeout"}}, Rules: rules})
+	_, err := e.svc.Start(context.Background(), folderReq([]string{"mytakeout"}, rules, false))
 	if !errors.Is(err, domain.ErrInvalid) {
-		t.Errorf("delete-after-import on the data folder: err = %v", err)
+		t.Errorf("delete-after-import of a folder: err = %v", err)
 	}
 	// An extracted tree can be imported (nothing is deleted).
 	rules.DeleteArchives = false
-	v = e.run(Request{Source: SourceSpec{Kind: domain.ImportModeFolder, Root: RootData, Paths: []string{"mytakeout"}}, Rules: rules})
+	v = e.run(folderReq([]string{"mytakeout"}, rules, false))
 	if v.Report == nil || v.Report.Imported != 1 || e.spaces.file("d", "t.txt") == nil {
 		t.Errorf("tree import: %+v", v.Report)
 	}
 	if _, err := os.Stat(filepath.Join(tree, "Takeout", "Drive", "t.txt")); err != nil {
 		t.Error("a file of the tree was removed")
+	}
+}
+
+func TestDeleteArchivesNeedsAWritableImportFolder(t *testing.T) {
+	e := newTestEnv(t)
+	a := e.zip("a.zip", zentry{name: "Takeout/Drive/a.txt", data: "A"})
+	if !e.svc.Settings().Writable {
+		t.Fatal("the import folder of the test is not writable")
+	}
+	// A folder that cannot be written to cannot be faked portably: a folder that is gone fails every write the same way.
+	rules := Rules{DriveSpace: "d", DeleteArchives: true}
+	if err := os.RemoveAll(e.importDir); err != nil {
+		t.Fatal(err)
+	}
+	if e.svc.Settings().Writable {
+		t.Error("a missing import folder is reported as writable")
+	}
+	if _, err := e.svc.Start(context.Background(), folderReq([]string{a}, rules, false)); err == nil {
+		t.Error("an import of a missing folder was started")
+	}
+}
+
+func TestPlainFileFromTheImportFolder(t *testing.T) {
+	e := newTestEnv(t)
+	modTime := time.Date(2019, 7, 4, 10, 0, 0, 0, time.UTC)
+	p := filepath.Join(e.importDir, "report.pdf")
+	if err := os.WriteFile(p, []byte("%PDF-1.4 hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, modTime, modTime); err != nil {
+		t.Fatal(err)
+	}
+	// The data folder is not a source, and neither is a root that does not exist.
+	for _, root := range []string{"data", "etc"} {
+		req := folderReq([]string{"report.pdf"}, Rules{DriveSpace: "d"}, false)
+		req.Source.Root = root
+		if _, err := e.svc.Start(context.Background(), req); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("root %q: err = %v", root, err)
+		}
+		if _, err := e.svc.List(root, ""); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("listing root %q: err = %v", root, err)
+		}
+	}
+	v := e.run(folderReq([]string{"report.pdf"}, Rules{DriveSpace: "d", DriveFolder: "Inbox"}, false))
+	if v.Job.Status != domain.ImportDone || v.Report.Imported != 1 || v.Report.Errors != 0 {
+		t.Fatalf("report = %+v", v.Report)
+	}
+	f := e.spaces.file("d", "Inbox/report.pdf")
+	if f == nil || string(f.data) != "%PDF-1.4 hello" || !f.mod.Equal(modTime) {
+		t.Fatalf("stored = %+v (all: %v)", f, e.spaces.paths("d"))
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Error("the source file was removed")
+	}
+	// A plain file is not an archive: deleting archives refuses it.
+	if _, err := e.svc.Start(context.Background(), folderReq([]string{"report.pdf"}, Rules{DriveSpace: "d", DeleteArchives: true}, false)); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("delete of a plain file: %v", err)
+	}
+}
+
+func TestPlainFolderKeepsItsStructure(t *testing.T) {
+	e := newTestEnv(t)
+	root := filepath.Join(e.importDir, "usb")
+	files := map[string]string{
+		"holidays/2020/IMG_1.jpg":                            "pic1",
+		"holidays/2020/IMG_1.jpg.supplemental-metadata.json": sidecarText("IMG_1.jpg", t2020.Unix(), 48.85, 2.35, "must stay a file"),
+		"holidays/Trip/IMG_2.jpg":                            "pic2",
+		"docs/Takeout-notes.txt":                             "notes",
+		"top.txt":                                            "top",
+		"System Volume Information/tracking.log":             "junk",
+		".Trash-1000/files/old.txt":                          "junk",
+		"docs/Thumbs.db":                                     "junk",
+	}
+	for name, data := range files {
+		full := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Both destinations are set (as the wizard does): a plain folder goes through the one of the files, under its own name.
+	rules := Rules{PhotosSpace: "p", PhotosFolder: "Dest", DriveSpace: "p", DriveFolder: "Dest", Albums: true}
+	v := e.run(folderReq([]string{"usb"}, rules, false))
+	if v.Job.Status != domain.ImportDone || v.Report.Errors != 0 {
+		t.Fatalf("report = %+v", v.Report)
+	}
+	want := []string{
+		"Dest/usb/docs/Takeout-notes.txt", "Dest/usb/holidays/2020/IMG_1.jpg",
+		"Dest/usb/holidays/2020/IMG_1.jpg.supplemental-metadata.json", "Dest/usb/holidays/Trip/IMG_2.jpg", "Dest/usb/top.txt",
+	}
+	if got := e.spaces.paths("p"); !reflect.DeepEqual(got, want) {
+		t.Errorf("stored:\n got %v\nwant %v", got, want)
+	}
+	if len(e.spaces.sidecars) != 0 || len(e.albums.byName) != 0 || v.Report.MetadataFiles != 0 || len(v.Report.Albums) != 0 {
+		t.Errorf("a plain folder got Google processing: %d sidecars, %d albums, %d metadata files", len(e.spaces.sidecars), len(e.albums.byName), v.Report.MetadataFiles)
+	}
+	if v.Report.UnsupportedBy["System files"] != 3 {
+		t.Errorf("unsupported = %v", v.Report.UnsupportedBy)
+	}
+	// The date of the file is its modification time: there is no sidecar to read.
+	if f := e.spaces.file("p", "Dest/usb/holidays/2020/IMG_1.jpg"); f == nil || f.mod.IsZero() {
+		t.Errorf("file = %+v", f)
+	}
+}
+
+func TestDetectsATakeoutPerArchive(t *testing.T) {
+	e := newTestEnv(t)
+	a := e.zip("takeout.zip",
+		zentry{name: "Takeout/Google Photos/Trip/IMG_1.jpg", data: "pic1"},
+		zentry{name: "Takeout/Google Photos/Trip/IMG_1.jpg.json", data: sidecarText("IMG_1.jpg", t2020.Unix(), 0, 0, "")},
+	)
+	b := e.zip("plain.zip",
+		zentry{name: "Trip/IMG_9.jpg", data: "pic9"},
+		zentry{name: "Trip/IMG_9.jpg.json", data: sidecarText("IMG_9.jpg", t2020.Unix(), 0, 0, "")},
+	)
+	rules := Rules{PhotosSpace: "p", PhotosFolder: "Photos", DriveSpace: "p", DriveFolder: "Photos", Albums: true}
+	v := e.run(folderReq([]string{a, b}, rules, false))
+	if v.Job.Status != domain.ImportDone || v.Report.Errors != 0 {
+		t.Fatalf("report = %+v", v.Report)
+	}
+	// The Takeout: its sidecar is metadata and its folder an album. The plain archive keeps all its files.
+	want := []string{"Photos/Trip/IMG_1.jpg", "Photos/Trip/IMG_9.jpg", "Photos/Trip/IMG_9.jpg.json"}
+	if got := e.spaces.paths("p"); !reflect.DeepEqual(got, want) {
+		t.Errorf("stored:\n got %v\nwant %v", got, want)
+	}
+	if v.Report.MetadataFiles != 1 || len(v.Report.Albums) != 1 || v.Report.Albums[0].Name != "Trip" {
+		t.Errorf("metadata %d, albums %+v", v.Report.MetadataFiles, v.Report.Albums)
+	}
+}
+
+func TestLooksTakeout(t *testing.T) {
+	for p, want := range map[string]string{
+		"Takeout/Google Photos/a.jpg":  "strong",
+		"takeout/Drive/a.txt":          "strong",
+		"Takeout/Gmail/x.mbox":         "strong",
+		"Google Photos/Trip/a.jpg":     "strong",
+		"Google Fotos/Trip/a.jpg":      "strong",
+		"Google Drive/a.txt":           "strong",
+		"Takeout/archive_browser.html": "index",
+		"archive_browser.html":         "index",
+		"Takeout/notes.txt":            "",
+		"Drive/a.txt":                  "",
+		"holidays/Google Photos/a.jpg": "",
+		"Google Photos":                "",
+		"photos/a.jpg":                 "",
+	} {
+		strong, index := looksTakeout(p)
+		got := ""
+		if strong {
+			got = "strong"
+		} else if index {
+			got = "index"
+		}
+		if got != want {
+			t.Errorf("looksTakeout(%q) = %q, want %q", p, got, want)
+		}
 	}
 }
 
@@ -596,7 +754,9 @@ func TestListFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(l.Groups) != 1 || len(l.Groups[0].Parts) != 2 || !reflect.DeepEqual(l.Groups[0].Missing, []int{2}) || !reflect.DeepEqual(l.Folders, []string{"extracted"}) {
+	if len(l.Groups) != 1 || len(l.Groups[0].Parts) != 2 || !reflect.DeepEqual(l.Groups[0].Missing, []int{2}) ||
+		len(l.Folders) != 1 || l.Folders[0].Name != "extracted" || l.Folders[0].Mount ||
+		len(l.Files) != 1 || l.Files[0].Name != "notes.txt" || l.Files[0].Size != 1 || l.Files[0].Path != "notes.txt" {
 		t.Errorf("listing = %+v", l)
 	}
 	for _, bad := range []string{"../", "extracted/../../..", "nope"} {
@@ -607,11 +767,47 @@ func TestListFolder(t *testing.T) {
 	if _, err := e.svc.List("elsewhere", ""); !errors.Is(err, domain.ErrInvalid) {
 		t.Errorf("unknown root: %v", err)
 	}
+	if l2, err := e.svc.List("", ""); err != nil || len(l2.Folders) != 1 {
+		t.Errorf("default root: %+v, %v", l2, err)
+	}
 	// A symlink inside the import folder that points outside is not followed.
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(e.importDir, "escape")); err == nil {
 		if _, err := e.svc.List(RootImport, "escape"); err == nil {
 			t.Error("a link leaving the import folder was followed")
 		}
+	}
+}
+
+func TestListFlagsTheDrivesMountedInTheImportFolder(t *testing.T) {
+	e := newTestEnv(t)
+	for _, d := range []string{"usb-stick/photos", "plain/sub", ".hidden"} {
+		if err := os.MkdirAll(filepath.Join(e.importDir, filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real := deviceOf
+	t.Cleanup(func() { deviceOf = real })
+	// Pretend "usb-stick" is a drive of its own, and so is everything below it.
+	deviceOf = func(p string) (uint64, bool) {
+		if strings.Contains(p, "usb-stick") {
+			return 2, true
+		}
+		return 1, true
+	}
+	l, err := e.svc.List(RootImport, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Folders) != 2 || l.Folders[0].Name != "plain" || l.Folders[0].Mount || l.Folders[1].Name != "usb-stick" || !l.Folders[1].Mount {
+		t.Fatalf("folders = %+v", l.Folders)
+	}
+	if l.Folders[0].TotalBytes != -1 || l.Folders[1].TotalBytes <= 0 || l.Folders[1].FreeBytes < 0 {
+		t.Errorf("sizes = %+v", l.Folders)
+	}
+	// Inside a drive, its folders are plain folders.
+	l, err = e.svc.List(RootImport, "usb-stick")
+	if err != nil || len(l.Folders) != 1 || l.Folders[0].Mount {
+		t.Errorf("inside the drive: %+v, %v", l, err)
 	}
 }

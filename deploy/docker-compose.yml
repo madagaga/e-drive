@@ -50,7 +50,7 @@ services:
       EDRIVE_TRUSTED_PROXIES: ${EDRIVE_TRUSTED_PROXIES:-}
       EDRIVE_LINK_MAX_DAYS: ${EDRIVE_LINK_MAX_DAYS:-90}
       EDRIVE_AUDIT_RETENTION: ${EDRIVE_AUDIT_RETENTION:-8760h}
-      # Google Takeout import (Settings > Import). Set EDRIVE_IMPORT_DIR=/import in .env when you mount the folder below.
+      # Import (Import in the sidebar). Set EDRIVE_IMPORT_DIR=/import in .env when you mount a folder or a drive below.
       EDRIVE_IMPORT_DIR: ${EDRIVE_IMPORT_DIR:-}
       EDRIVE_IMPORT_ALLOW_HTTP: ${EDRIVE_IMPORT_ALLOW_HTTP:-}
     volumes:
@@ -61,9 +61,12 @@ services:
       # Destination of the integrated backup (Settings > Backup), on ANOTHER disk or a mounted NFS/SMB share.
       # It must be writable by PUID:PGID. Then enter /backup as the folder in Settings > Backup.
       # - /mnt/backup-disk:/backup
-      # Folder where you drop the archives of a Google Takeout (Settings > Import). Read-only is enough to import;
-      # drop ":ro" only if you want e-drive to delete the archives after a successful import.
-      # - /mnt/takeout:/import:ro
+      # Import folder: files, folders and archives (e.g. a Google Takeout) to import, or the USB drives of the host.
+      # Read-only is enough to import; drop ":ro" only if you want e-drive to delete archives after an import.
+      # USB drives plugged into the host (each one a sub-folder of /media; "rslave" shows drives plugged in later):
+      # - /media:/import:ro,rslave
+      # or a plain folder:
+      # - /mnt/import:/import:ro
     # `front` provides Internet egress (import, public links); `back` is internal.
     networks: [front, back]
     # Reverse proxy on another machine (see README.md, "Remote Caddy"): publish the

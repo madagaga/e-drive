@@ -20,7 +20,7 @@ import {
 describe('tabs', () => {
   it('has the two groups and knows its ids', () => {
     expect(ACCOUNT_TABS.map((t) => t.id)).toEqual(['account', 'security', 'sessions', 'appearance'])
-    expect(INSTANCE_TABS.map((t) => t.id)).toEqual(['spaces', 'storage', 'backup', 'import', 'system', 'parameters', 'activity'])
+    expect(INSTANCE_TABS.map((t) => t.id)).toEqual(['spaces', 'storage', 'backup', 'system', 'parameters', 'activity'])
     expect(isSettingsTab('storage')).toBe(true)
     expect(isSettingsTab('admin')).toBe(false)
   })

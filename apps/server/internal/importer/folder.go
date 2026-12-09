@@ -11,13 +11,12 @@ import (
 	"time"
 
 	"e-drive/internal/domain"
+	"e-drive/internal/sysinfo"
 )
 
-// Folder roots a Takeout can be read from.
-const (
-	RootImport = "import" // the import folder (EDRIVE_IMPORT_DIR), the only one archives may be deleted from
-	RootData   = "data"   // the data folder (the mounts that hold the spaces)
-)
+// RootImport is the only folder an import reads from the server: the import folder (EDRIVE_IMPORT_DIR), where the host
+// mounts its drives. Importing is always from outside e-drive: the data folder is not a source.
+const RootImport = "import"
 
 // Group is the archives of a folder that belong together: the parts of one Takeout ("takeout-…-001.zip",
 // "takeout-…-002.zip"), or a single archive.
@@ -40,14 +39,34 @@ type Part struct {
 	Number int
 }
 
+// Folder is a sub-folder of a listing.
+type Folder struct {
+	Name string
+	// Mount is true for a first-level folder of the import folder that is a drive of its own (another device).
+	Mount bool
+	// TotalBytes and FreeBytes are the size of the drive of a mount, -1 when unknown or not a mount.
+	TotalBytes int64
+	FreeBytes  int64
+}
+
+// File is a regular file of a listing that is not an archive: it is imported as it is.
+type File struct {
+	Name    string
+	Path    string // relative to the root
+	Size    int64
+	ModTime time.Time
+}
+
 // Listing is what a folder offers to import.
 type Listing struct {
 	Root string
 	Path string
 	// Groups are the archives, one group per Takeout.
 	Groups []Group
-	// Folders are the sub-folders: an extracted Takeout, or a folder that holds archives.
-	Folders []string
+	// Folders are the sub-folders: drives, folders to import as they are, extracted Takeouts.
+	Folders []Folder
+	// Files are the other regular files.
+	Files []File
 }
 
 var partRe = regexp.MustCompile(`(?i)^(.+)-(\d{3})\.(zip|tgz|tar\.gz)$`)
@@ -138,7 +157,8 @@ func resolveUnder(root, rel string) (string, error) {
 	return full, nil
 }
 
-// listFolder lists the archives and the sub-folders of rel below root.
+// listFolder lists the archives, files and sub-folders of rel below root. The sub-folders of the root itself that are
+// mount points are flagged: they are the drives the host mounted.
 func listFolder(root, rootName, rel string) (Listing, error) {
 	full, err := resolveUnder(root, rel)
 	if err != nil {
@@ -149,7 +169,8 @@ func listFolder(root, rootName, rel string) (Listing, error) {
 		return Listing{}, fmt.Errorf("read the folder: %w", err)
 	}
 	cleanRel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+filepath.ToSlash(rel))), "/")
-	l := Listing{Root: rootName, Path: cleanRel}
+	l := Listing{Root: rootName, Path: cleanRel, Folders: []Folder{}, Files: []File{}}
+	rootDev, rootDevOK := deviceOf(full)
 	var parts []Part
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name(), ".") {
@@ -159,21 +180,47 @@ func listFolder(root, rootName, rel string) (Listing, error) {
 			continue // links are never followed
 		}
 		if e.IsDir() {
-			l.Folders = append(l.Folders, e.Name())
+			f := Folder{Name: e.Name(), TotalBytes: -1, FreeBytes: -1}
+			if cleanRel == "" && rootDevOK {
+				sub := filepath.Join(full, e.Name())
+				if dev, ok := deviceOf(sub); ok && dev != rootDev {
+					f.Mount = true
+					if d, err := sysinfo.DiskUsage(sub); err == nil {
+						f.TotalBytes, f.FreeBytes = int64(d.Total), int64(d.Free)
+					}
+				}
+			}
+			l.Folders = append(l.Folders, f)
 			continue
 		}
-		if !e.Type().IsRegular() || !IsArchiveName(e.Name()) {
+		if !e.Type().IsRegular() {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		parts = append(parts, Part{
-			Name: e.Name(), Path: strings.TrimPrefix(cleanRel+"/"+e.Name(), "/"), Size: info.Size(), ModTime: info.ModTime(),
-		})
+		p := strings.TrimPrefix(cleanRel+"/"+e.Name(), "/")
+		if IsArchiveName(e.Name()) {
+			parts = append(parts, Part{Name: e.Name(), Path: p, Size: info.Size(), ModTime: info.ModTime()})
+		} else {
+			l.Files = append(l.Files, File{Name: e.Name(), Path: p, Size: info.Size(), ModTime: info.ModTime()})
+		}
 	}
-	sort.Strings(l.Folders)
+	sort.Slice(l.Folders, func(i, j int) bool { return l.Folders[i].Name < l.Folders[j].Name })
+	sort.Slice(l.Files, func(i, j int) bool { return l.Files[i].Name < l.Files[j].Name })
 	l.Groups = GroupArchives(parts)
 	return l, nil
+}
+
+// dirWritable reports whether files can be created in dir (a read-only mount, a read-only volume: they cannot).
+func dirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".edrive-write-test-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }

@@ -22,14 +22,14 @@ import (
 	"e-drive/internal/domain"
 )
 
-// DefaultMaxDownload is the largest archive downloaded from an address (the announced and the real size).
+// DefaultMaxDownload is the largest file downloaded from an address (the announced and the real size).
 const DefaultMaxDownload int64 = 256 << 30
 
 // freeReserve is what a download leaves free on the disk of the temporary folder.
 const freeReserve int64 = 512 << 20
 
-// Downloader fetches archives from public addresses (mode C) into a cache folder, resuming an interrupted
-// transfer with an HTTP Range request.
+// Downloader fetches files (archives or any other file) from public addresses (mode C) into a cache folder,
+// resuming an interrupted transfer with an HTTP Range request.
 type Downloader struct {
 	client    *http.Client
 	dir       string
@@ -55,6 +55,28 @@ type Download struct {
 	// Name is the file name the server or the address gave.
 	Name string
 	Size int64
+	// ModTime is the Last-Modified time the server gave, zero when it gave none.
+	ModTime time.Time
+}
+
+func (m downloadMeta) modTime() time.Time {
+	t, err := http.ParseTime(m.LastModified)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// isArchiveDownload says whether a download is an archive to read (rather than a file to import as it is): its name
+// says so, or it has no extension at all and starts like a zip or a gzip stream.
+func isArchiveDownload(d Download) bool {
+	if IsArchiveName(d.Name) {
+		return true
+	}
+	if path.Ext(d.Name) != "" {
+		return false
+	}
+	return hasArchiveMagic(d.Path)
 }
 
 func cacheKey(raw string) string {
@@ -100,7 +122,7 @@ func (d *Downloader) Fetch(ctx context.Context, rawURL string, progress func(don
 	}
 	if meta.Complete {
 		if fi, err := os.Stat(final); err == nil && (meta.Size < 0 || fi.Size() == meta.Size) {
-			return Download{Path: final, Name: meta.Name, Size: fi.Size()}, nil
+			return Download{Path: final, Name: nameOrDefault(meta.Name), Size: fi.Size(), ModTime: meta.modTime()}, nil
 		}
 		meta = downloadMeta{URL: u.String(), Size: -1}
 	}
@@ -120,7 +142,7 @@ func (d *Downloader) Fetch(ctx context.Context, rawURL string, progress func(don
 	if lastErr != nil {
 		return Download{}, lastErr
 	}
-	if err := checkMagic(part); err != nil {
+	if err := checkNotWebPage(part); err != nil {
 		_ = os.Remove(part)
 		return Download{}, err
 	}
@@ -133,7 +155,14 @@ func (d *Downloader) Fetch(ctx context.Context, rawURL string, progress func(don
 	}
 	meta.Complete, meta.Size = true, fi.Size()
 	writeMeta(metaPath, meta)
-	return Download{Path: final, Name: meta.Name, Size: fi.Size()}, nil
+	return Download{Path: final, Name: nameOrDefault(meta.Name), Size: fi.Size(), ModTime: meta.modTime()}, nil
+}
+
+func nameOrDefault(n string) string {
+	if n == "" {
+		return "download"
+	}
+	return n
 }
 
 func writeMeta(p string, m downloadMeta) {
@@ -142,19 +171,31 @@ func writeMeta(p string, m downloadMeta) {
 	}
 }
 
-// checkMagic refuses what is neither a zip nor a gzip stream (typically a web page).
-func checkMagic(p string) error {
+// hasArchiveMagic reports whether the file starts like a zip or a gzip stream.
+func hasArchiveMagic(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var b [4]byte
+	n, _ := io.ReadFull(f, b[:])
+	return n >= 4 && b[0] == 'P' && b[1] == 'K' || n >= 2 && b[0] == 0x1f && b[1] == 0x8b
+}
+
+// checkNotWebPage refuses a web page (a sign-in page, an error page) that was served in place of a file.
+func checkNotWebPage(p string) error {
 	f, err := os.Open(p)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var b [4]byte
-	n, _ := io.ReadFull(f, b[:])
-	if n >= 4 && b[0] == 'P' && b[1] == 'K' || n >= 2 && b[0] == 0x1f && b[1] == 0x8b {
-		return nil
+	buf := make([]byte, 512)
+	n, _ := io.ReadFull(f, buf)
+	if strings.HasPrefix(http.DetectContentType(buf[:n]), "text/html") {
+		return fmt.Errorf("the address returned a web page, not a file (a link that needs a sign-in?): use a direct download link: %w", domain.ErrInvalid)
 	}
-	return fmt.Errorf("the address did not return a zip or tgz archive (a web page, or a link that needs a sign-in?): %w", domain.ErrInvalid)
+	return nil
 }
 
 // transfer does one request. restart is true when the partial file cannot be continued and the transfer must begin again.
@@ -203,10 +244,10 @@ func (d *Downloader) transfer(ctx context.Context, u *url.URL, meta downloadMeta
 		return meta, false, fmt.Errorf("download: the server answered %s", resp.Status)
 	}
 	if ct := strings.ToLower(resp.Header.Get("Content-Type")); strings.HasPrefix(ct, "text/html") {
-		return meta, false, fmt.Errorf("the address returned a web page, not an archive: use a direct download link: %w", domain.ErrInvalid)
+		return meta, false, fmt.Errorf("the address returned a web page, not a file: use a direct download link: %w", domain.ErrInvalid)
 	}
 	if total > d.maxBytes {
-		return meta, false, fmt.Errorf("the archive is %d bytes, over the limit of %d: %w", total, d.maxBytes, domain.ErrInvalid)
+		return meta, false, fmt.Errorf("the file is %d bytes, over the limit of %d: %w", total, d.maxBytes, domain.ErrInvalid)
 	}
 	if total >= 0 {
 		if free, err := d.free(filepath.Dir(part)); err == nil && total-offset+freeReserve > free {
@@ -315,7 +356,7 @@ func parseContentRange(h string) (start, total int64, ok bool) {
 	return s, t, true
 }
 
-// downloadName is the name of the archive: the one of Content-Disposition, else the last element of the path.
+// downloadName is the name of the file: the one of Content-Disposition, else the last element of the path.
 func downloadName(resp *http.Response, u *url.URL) string {
 	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
 		if _, params, err := mime.ParseMediaType(cd); err == nil && params["filename"] != "" {

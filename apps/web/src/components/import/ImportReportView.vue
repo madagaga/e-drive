@@ -2,6 +2,7 @@
 import type { ImportReport } from '../../api/imports'
 import { durationLabel, reportLines, spaceWarning, unsupportedLines } from '../../lib/imports'
 import { formatSize } from '../../lib/format'
+import ImportTreePreview from './ImportTreePreview.vue'
 
 defineProps<{ report: ImportReport }>()
 </script>
@@ -24,6 +25,8 @@ defineProps<{ report: ImportReport }>()
         </dd>
       </template>
     </dl>
+
+    <ImportTreePreview v-if="report.dry_run" :report="report" />
 
     <template v-if="report.unsupported > 0">
       <h4>Not imported</h4>
