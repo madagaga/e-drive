@@ -1,6 +1,6 @@
 import { request } from './client'
 
-// Google Takeout import endpoints (PLAN 4.4.7): archives of an import folder or public addresses, simulation,
+// Google Takeout import endpoints: archives of an import folder or public addresses, simulation,
 // progress, resume, report.
 
 export type ImportMode = 'folder' | 'url' | 'drive'

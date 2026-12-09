@@ -11,7 +11,7 @@ CREATE INDEX nodes_archived ON nodes (archived_at) WHERE archived_at IS NOT NULL
 -- Files of the same size are the candidates of the first (free) fingerprint step.
 CREATE INDEX nodes_file_size ON nodes (size) WHERE kind = 'file';
 
--- Progressive content fingerprints (PLAN 4.6), keyed by node uuid like media rows. A row is only made for a file whose
+-- Progressive content fingerprints, keyed by node uuid like media rows. A row is only made for a file whose
 -- size is shared with another file; content_hash (full BLAKE3) is only filled in for a file whose quick_hash is
 -- shared. size and mtime are those of the file when the row was written: a row that does not match the node any
 -- more is stale and ignored (and recomputed), so a changed file can never keep an old fingerprint. Rows of files that

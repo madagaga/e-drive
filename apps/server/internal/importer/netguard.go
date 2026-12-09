@@ -15,7 +15,7 @@ import (
 )
 
 // ErrBlockedAddress is returned when a download would reach a private, loopback, link-local or otherwise
-// non-public address (PLAN 7.10: SSRF).
+// non-public address (SSRF protection).
 var ErrBlockedAddress = fmt.Errorf("the address is not a public one: %w", domain.ErrInvalid)
 
 // Resolver looks a host name up (net.DefaultResolver when nil in Config); tests replace it.

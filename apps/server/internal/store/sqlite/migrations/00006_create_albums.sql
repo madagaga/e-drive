@@ -1,5 +1,5 @@
 -- +goose Up
--- Virtual albums (PLAN 8.3): a named, ordered selection of media from any space. Items point at files by
+-- Virtual albums: a named, ordered selection of media from any space. Items point at files by
 -- (space_id, node_uuid), without a foreign key to the per-space databases: an item whose file is gone is
 -- simply hidden when the album is read. Deleting an album deletes its items, never a file.
 CREATE TABLE albums (

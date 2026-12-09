@@ -200,7 +200,7 @@ next start when the tool exists. Extractors never write to disk (a PDF on a driv
 
 ## Duplicates: exact copies and similar pictures
 
-PLAN 4.6, package `internal/dedup`, decisions in [ADR 0003](../../docs/adr/0003-duplicate-detection.md). Nothing is ever
+Package `internal/dedup`, decisions in [ADR 0003](../../docs/adr/0003-duplicate-detection.md). Nothing is ever
 deleted or merged automatically: every decision is a button, and what is discarded goes to the trash.
 
 - **Progressive fingerprints** (table `fingerprints` of each space database, keyed by node uuid with a size and mtime

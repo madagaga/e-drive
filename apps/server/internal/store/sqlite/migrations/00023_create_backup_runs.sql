@@ -1,5 +1,5 @@
 -- +goose Up
--- History of the backup runs (PLAN D45): the nightly database copies and the integrated snapshot backup.
+-- History of the backup runs: the nightly database copies and the integrated snapshot backup.
 -- Timestamps are RFC3339 UTC with milliseconds, like the audit log.
 CREATE TABLE backup_runs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

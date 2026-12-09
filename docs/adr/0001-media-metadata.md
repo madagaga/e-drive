@@ -1,6 +1,6 @@
 # ADR 0001: Pure-Go media metadata (EXIF, XMP, MP4/MOV)
 
-Status: accepted (L2.1). Context: PLAN section 8.1 requires metadata extraction in pure Go (no `exiftool`, no CGO,
+Status: accepted (L2.1). Context: the media features require metadata extraction in pure Go (no `exiftool`, no CGO,
 single static binary, Raspberry Pi 3 as the minimum target).
 
 ## Decision

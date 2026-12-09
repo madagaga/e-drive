@@ -1,6 +1,6 @@
 # Automatic TLS (Let's Encrypt) for the domain defined in .env.
 # Remote Caddy + VPN (instance behind a NAT): see the documentation
-# (PLAN.md §7.9.1 : TLS passthrough recommended, PROXY protocol, WireGuard).
+# (TLS passthrough recommended, PROXY protocol, WireGuard).
 {$EDRIVE_DOMAIN} {
 	encode zstd gzip
 

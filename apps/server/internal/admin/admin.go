@@ -1,4 +1,4 @@
-// Package admin gathers the diagnostics of the settings page (PLAN D44): the state of each space, the disk and
+// Package admin gathers the diagnostics of the settings page: the state of each space, the disk and
 // state usage, the system facts and the background workers, and the alerts derived from them. It reads; the
 // only thing it changes is the thumbnail cache, which is safe to empty.
 package admin

@@ -1,5 +1,5 @@
 -- +goose Up
--- Public links (PLAN 6.4). A link points at a file or folder by (space_id, node_uuid), without a foreign key
+-- Public links. A link points at a file or folder by (space_id, node_uuid), without a foreign key
 -- to the per-space databases: when the node is trashed or deleted the link simply stops resolving. Only the
 -- SHA-256 of the token is stored. max_downloads = 0 means unlimited.
 CREATE TABLE links (

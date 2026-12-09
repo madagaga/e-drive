@@ -1,5 +1,5 @@
 // Package scan rebuilds and refreshes the index of a native-layout space from
-// the disk, which is the source of truth (PLAN §4.4.3). A scan covers the whole
+// the disk, which is the source of truth. A scan covers the whole
 // space or a sub-path (recursive or not), detects external renames and moves,
 // skips files that are still being written and refuses to touch the index when
 // the storage looks absent.

@@ -1,4 +1,4 @@
-// Package importer imports a Google Takeout (PLAN 4.4.7): Google Photos with its JSON sidecars and Google Drive,
+// Package importer imports a Google Takeout: Google Photos with its JSON sidecars and Google Drive,
 // from archives in an import folder, from an extracted tree, or downloaded from a public address. Archives are read
 // without being extracted to disk, every file enters the spaces through their normal write path, and a job can be
 // simulated, cancelled and resumed.

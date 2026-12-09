@@ -2021,7 +2021,7 @@ paths:
       operationId: listDuplicates
       summary: Groups of exact copies or similar pictures, biggest gain first
       description: |
-        The groups waiting for a decision, across all active spaces (PLAN 4.6). They are derived data, recomputed in
+        The groups waiting for a decision, across all active spaces. They are derived data, recomputed in
         the background after scans and every hour; a group disappears when it is decided, when fewer than two of its
         files are left, or (after "keep all") until a file that was not reviewed joins it.
 

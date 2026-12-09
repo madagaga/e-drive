@@ -18,7 +18,7 @@ import (
 // is not tombstoned itself, hence the recursion. The set is small (folders only) and computed once
 // per statement.
 //
-// TODO: per-space / per-folder exclusions configured by the user (PLAN 8.3) come on top of this.
+// TODO: per-space / per-folder exclusions configured by the user come on top of this.
 const photoHidden = `WITH RECURSIVE hidden(id) AS (
 	SELECT id FROM nodes WHERE kind = 'folder' AND parent_id IS NOT NULL AND (missing_since IS NOT NULL OR name LIKE '.%')
 	UNION

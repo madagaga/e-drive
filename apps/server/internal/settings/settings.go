@@ -1,4 +1,4 @@
-// Package settings holds the instance settings that can be edited while the server runs (PLAN D44).
+// Package settings holds the instance settings that can be edited while the server runs.
 //
 // Precedence of a value: the environment variable, when set, wins and locks the setting; else the value stored in
 // the system database; else the default. Changes apply at once: the services read the effective value through

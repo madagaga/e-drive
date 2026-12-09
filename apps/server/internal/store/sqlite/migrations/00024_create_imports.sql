@@ -1,5 +1,5 @@
 -- +goose Up
--- Google Takeout import (PLAN 4.4.7): the jobs, and the outcome of each archive entry of a job, which is what makes
+-- Google Takeout import: the jobs, and the outcome of each archive entry of a job, which is what makes
 -- an interrupted job resumable without importing a file twice. The entries of a finished job are deleted once its
 -- report is stored. Timestamps are RFC3339 UTC with milliseconds, like the audit log.
 CREATE TABLE import_jobs (
