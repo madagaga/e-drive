@@ -1,0 +1,5492 @@
+openapi: 3.1.0
+info:
+  title: e-drive API
+  version: 0.1.0
+  description: |
+    e-drive server API (skeleton).
+
+    **Authentication.** The instance has a single account (password + TOTP). A browser
+    session is an `edrive_session` cookie (HttpOnly, SameSite=Lax, Secure) obtained from
+    `POST /api/auth/login`. Every `/api` route requires it, except `GET /api/version`,
+    `GET /api/auth/me`, `POST /api/auth/login` and `POST /api/auth/setup/*`; unauthenticated
+    requests get `401 {"error":"unauthenticated"}`. `/healthz` and the web interface are public.
+
+    **CSRF.** Every `POST`, `PUT`, `PATCH` and `DELETE` request to `/api` (including login and
+    the tus upload requests) must carry the header `X-Requested-With: edrive`. When the request
+    has an `Origin` header it must match the served host. Otherwise: `403 {"error":"csrf"}`.
+
+    **Brute force.** Failed logins are throttled per client IP and per account (5 failures in
+    15 minutes lock for 1 minute, doubling up to 1 hour): `429` with a `Retry-After` header.
+
+    TLS and HSTS are the reverse proxy's job.
+servers:
+  - url: /
+security:
+  - cookieAuth: []
+    csrfHeader: []
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      security: []
+      summary: Liveness probe
+      responses:
+        "200":
+          description: The server is responding.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/version:
+    get:
+      operationId: getVersion
+      security: []
+      summary: Server version and instance identifier
+      responses:
+        "200":
+          description: Version information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+        "500":
+          description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/mounts:
+    get:
+      operationId: listMounts
+      summary: List the folders of the data directory that can be adopted as spaces
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: Folders (or links to folders) directly under the data directory.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, path, space_id]
+                      properties:
+                        name:
+                          type: string
+                          description: Folder name; can be passed as `root` when creating a space.
+                        path:
+                          type: string
+                          description: Absolute path as seen by the server.
+                        space_id:
+                          type: [string, "null"]
+                          description: Space already using this folder, null if free.
+  /api/spaces:
+    get:
+      operationId: listSpaces
+      summary: List spaces
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: All spaces.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Space"
+    post:
+      operationId: createSpace
+      summary: Create a space by adopting an existing folder
+      description: |
+        Registers an existing directory as a space (native layout, driver `local`).
+        Nothing is moved or written in the folder. The directory must exist and be
+        strictly inside the server data directory (`EDRIVE_DATA_DIR`), either as a
+        real folder or as a link (symlink, Windows junction) placed there, and must
+        not overlap another space. A relative `root` is a mount name inside the data
+        directory (see `GET /api/mounts`). The index is empty until the first scan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSpaceRequest"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "201":
+          description: The space was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes:
+    get:
+      operationId: listNodes
+      summary: List the children of a folder
+      description: |
+        When the mini-scan is enabled (`EDRIVE_MINISCAN`, default true) the direct
+        entries of the folder are first listed on the disk and reconciled with the
+        index (added, updated, removed, moved; not recursive), then the index is
+        returned. The call never waits for a running scan and never touches an
+        offline or suspended space: the index is returned as it is, and
+        `refreshed` / `space_status` tell what happened.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - name: path
+          in: query
+          description: Folder path inside the space. Defaults to the root.
+          schema:
+            type: string
+            default: /
+            examples: ["/Documents"]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: Children of the folder, ordered by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, items, space_status, refreshed]
+                properties:
+                  path:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Node"
+                  space_status:
+                    type: string
+                    enum: [active, suspended, offline]
+                    description: Status of the space after the listing was prepared.
+                  refreshed:
+                    type: boolean
+                    description: True when the folder was reconciled with the disk before listing.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    patch:
+      operationId: moveNode
+      summary: Rename and/or move a file or folder
+      description: |
+        Renames the item (`name`), moves it to another folder of the same space
+        (`parent_path`), or both. At least one of the two is required. The name
+        is stored in Unicode NFC and follows the usual name rules (no `/`, `\`,
+        control characters, `.`/`..`, 255 bytes at most).
+
+        Nothing is ever replaced and no suffix is added: a target that exists is
+        refused with 409. A name that differs from a sibling only by case is
+        refused with 409 `case_collision` unless `allow_case_collision` is true.
+        A change of capitalization alone (`a.txt` to `A.txt`) works on case-insensitive
+        filesystems too. A folder cannot be moved into itself or into one of its
+        descendants (400). The node keeps its `id`; so do the descendants of a
+        folder. Not allowed while a scan or another change is running on the space
+        (409 `scan_running`) or when the space is offline (409 `offline`).
+
+        Moving to another space is not supported yet: setting `space_id` to
+        another space fails with 400 `cross_space_not_supported`.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              additionalProperties: false
+              properties:
+                path:
+                  type: string
+                  description: Current path of the item.
+                  examples: ["/Documents/budget.xlsx"]
+                name:
+                  type: string
+                  description: New name.
+                parent_path:
+                  type: string
+                  description: Destination folder (`/` is the root of the space).
+                space_id:
+                  type: string
+                  format: uuid
+                  description: Destination space. Only the space of the path is supported for now.
+                allow_case_collision:
+                  type: boolean
+                  default: false
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The item at its new path (same `id`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Node"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: trashNode
+      summary: Move a file or folder to the trash
+      description: |
+        The item leaves the space and the index and goes to the trash of the
+        space, which lives in the instance state directory (never inside the
+        space). It can be restored until `purge_after` (30 days), then it is
+        deleted for good by a periodic job. Same restrictions as `moveNode`
+        (409 `offline`, 409 `scan_running`).
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+            examples: ["/Documents/budget.xlsx"]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The trash entry that was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrashItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/trash:
+    get:
+      operationId: listTrash
+      summary: List the trash of a space
+      description: Most recently trashed first. Works whatever the status of the space.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The trashed items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TrashItem"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: emptyTrash
+      summary: Empty the trash of a space
+      description: Permanently deletes every trashed item. Works whatever the status of the space.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: Number of items purged.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [purged]
+                properties:
+                  purged:
+                    type: integer
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/trash/{trashId}:
+    delete:
+      operationId: purgeTrashItem
+      summary: Permanently delete a trashed item
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/TrashId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: The item was deleted for good.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/trash/{trashId}/restore:
+    post:
+      operationId: restoreTrashItem
+      summary: Restore a trashed item
+      description: |
+        Puts the item back at its original path. If that name is taken now, the
+        item is restored with a ` (n)` suffix before the extension (`a (1).txt`,
+        `Folder (1)`). A parent folder that no longer exists is recreated. The
+        restored item gets back its original `id`; for a folder, the descendants
+        are re-indexed and get new ids. 409 `offline` / `scan_running` as for
+        `moveNode`.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/TrashId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The restored item, at its final path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Node"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/search:
+    get:
+      operationId: searchNodes
+      summary: Search files and folders by name, and documents by content
+      description: |
+        Searches the names of the indexed nodes of every active space (or of one space), then the
+        text extracted from the documents (PDF, docx/xlsx/pptx, odt/ods/odp, txt, md, csv, html...;
+        see `match` and `snippet` of the items). Name matches come first, then content matches
+        ranked by relevance (bm25); a node is listed once, as a name match when both apply. The text
+        of a file is extracted in the background after it is indexed, so a new document is found by
+        its name at once and by its content a little later. Only the first 20 pages of a PDF and the
+        first 1 MiB of text of a document are indexed.
+        The index is the one the listings use, so entries not scanned yet are not found;
+        tombstoned entries and everything below a tombstoned folder are never returned.
+        Matching is case- and diacritic-insensitive; names are split into words on every
+        non-alphanumeric character (`_ - . space`...). Every word of `q` is a prefix match
+        and all words must match (`rep` finds `Report.pdf`, `final docx` finds
+        `Resume_final-v2.docx`). `q` is plain text: quotes, `*`, `-`, `NEAR`, parentheses
+        etc. have no special meaning, and a query without any word returns no item.
+        Results are ordered by relevance, then by name. Spaces that are not active are
+        not queried and are listed in `skipped_spaces`.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Text to search for (1 to 256 bytes once trimmed).
+          schema:
+            type: string
+        - name: space
+          in: query
+          description: Restrict the search to this space.
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Maximum number of items (default 50, at most 200).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: kind
+          in: query
+          description: Restrict the type of the results (default any). Pictures, videos and folders are matched by name only.
+          schema:
+            type: string
+            enum: [documents, images, videos, folders]
+        - name: content
+          in: query
+          description: Set to `false` to search the names only (default `true`).
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The matching nodes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/favorites:
+    get:
+      operationId: listFavorites
+      summary: List the favourites of every space
+      description: |
+        Most recently added first. Items whose node is gone (deleted, trashed or tombstoned)
+        are not listed. Spaces that are not active are not queried and are listed in
+        `skipped_spaces`.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The favourites, with their path resolved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResult"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/photos:
+    get:
+      operationId: listPhotos
+      summary: The photo timeline of every space
+      description: |
+        The images and videos of all active spaces, newest first: ordered by capture time
+        (descending), then space id, then node id. Only files whose metadata has been extracted
+        are listed. Files below a hidden folder (any path segment starting with `.`) or a
+        tombstoned folder, and hidden files, are left out (configurable exclusions come later).
+        Spaces that are not active are not queried and are listed in `skipped_spaces`.
+
+        Paging is by an opaque cursor that names a position in the order, so media that appear
+        or disappear between two requests never cause duplicates or gaps among the others.
+
+        With `space` and `folder` the timeline is restricted to the media directly in one folder
+        of a space (a folder album, see `listFolderAlbums`); `404` when the space or the folder
+        does not exist.
+      parameters:
+        - $ref: "#/components/parameters/PhotosSpace"
+        - $ref: "#/components/parameters/PhotosFolder"
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: The `next_cursor` of the previous page. Wins over `before`.
+        - name: before
+          in: query
+          schema:
+            type: string
+            format: date-time
+          description: Start at the newest entry captured strictly before this time (jump to a date).
+        - name: archived
+          in: query
+          schema:
+            type: string
+            enum: ["1"]
+          description: |
+            `1` lists the archived pictures (see `archiveNodes`) instead of the timeline: the timeline never shows
+            them. Hidden files (see `maskNodes`) are in neither list.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: A page of the timeline.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotosPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/photos/summary:
+    get:
+      operationId: getPhotosSummary
+      summary: Entries of the timeline per month
+      description: |
+        Counts per calendar month (UTC) across the active spaces, for the scrubber and the section
+        headers, and the number of media still being processed: `indexing` (metadata not extracted yet,
+        not in the timeline) and `thumbnails_pending` (in the timeline, thumbnail still to come). The
+        same exclusions and the same `space`/`folder` filter as `listPhotos` apply.
+      parameters:
+        - $ref: "#/components/parameters/PhotosSpace"
+        - $ref: "#/components/parameters/PhotosFolder"
+        - name: tz_offset
+          in: query
+          description: |
+            Minutes east of UTC of the time zone whose calendar months are counted (a fixed offset;
+            the client sends its current one). Default 0 (UTC).
+          schema:
+            type: integer
+            minimum: -840
+            maximum: 840
+            default: 0
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotosSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/photos/{space}/{node}/similar:
+    get:
+      operationId: getSimilarPhotos
+      summary: Pictures that look like a given one
+      description: |
+        Returns the pictures of every active space whose 64-bit perceptual hash (DCT pHash of the grid
+        thumbnail) is within `max_distance` bits of the hash of the given picture, nearest first, then newest;
+        the picture itself and the videos of Live Photos are left out. Resized, recompressed or lightly edited
+        copies are at a distance of about 0 to 6; unrelated pictures at about 32. The search uses an index
+        (the hash cut into four 16-bit bands), not a scan, and is exact up to distance 11. `pending` is true
+        while the hash of the picture is not computed yet (the list is then empty): ask again shortly.
+      parameters:
+        - name: space
+          in: path
+          required: true
+          schema: { type: string }
+        - name: node
+          in: path
+          required: true
+          schema: { type: string }
+        - name: max_distance
+          in: query
+          description: Largest Hamming distance, 0 to 11. Default 6.
+          schema: { type: integer, minimum: 0, maximum: 11, default: 6 }
+        - name: limit
+          in: query
+          description: Most results, 1 to 100. Default 30.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The similar pictures.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SimilarPhotos"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/favorites/{nodeId}:
+    put:
+      operationId: addFavorite
+      summary: Mark a file or folder as favourite
+      description: |
+        Idempotent. The favourite follows the node when it is renamed or moved. It is
+        dropped when the node is deleted from the index or trashed (restoring from the
+        trash does not bring it back). Works whatever the status of the space.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: The node is a favourite.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: removeFavorite
+      summary: Remove a favourite
+      description: "Idempotent: succeeds when the node was not a favourite."
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: The node is not a favourite.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/thumb:
+    get:
+      operationId: getThumbnail
+      summary: Get the grid thumbnail or the large version of an image or a video
+      description: |
+        With `size=large` the answer is the large version of an image, for the lightbox: a WebP of 1920
+        pixels on the long side (never enlarged), generated at the first request (same queue and answers as
+        below, with the highest priority) and cached; its ETag ends with `-l`. A browser-native picture
+        (JPEG, PNG, WebP, GIF, AVIF) that is not rotated and no bigger than 1920 pixels is its own large
+        version: the original is then served inline (ETag ending with `-o`), and so is a native picture
+        whose large version cannot be made (libvips missing). Videos have no large version (`404`,
+        `unsupported`).
+
+        The rotation of the picture (see `setRotation`) is applied to both versions; each rotation has its
+        own cache entry and its own `thumb_key`, so a rotated picture gets a new URL.
+
+        Without `size`: a WebP image 400 pixels high (the width follows the aspect ratio; a picture smaller than
+        that is not enlarged), with the EXIF orientation applied, in sRGB, without metadata. For
+        a video it is a frame (at one second, or 10 % of the duration for long videos).
+
+        Thumbnails are produced in the background right after a file is uploaded or found by a
+        scan. When the requested one does not exist yet it is generated with the highest
+        priority and the answer is `202` with `Retry-After: 1`: ask again. The ETag is the content
+        key of the file, so conditional requests answer `304`. When `v` equals the `thumb_key` of
+        the node the response is `immutable`; otherwise the browser must revalidate.
+
+        A `404` with the code `unsupported` (no libvips/ffmpeg on the server, or a format that
+        cannot be thumbnailed) or `thumb_failed` means that no thumbnail will be produced for
+        this content; the code is also visible as `thumb_status` on the node.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+        - name: size
+          in: query
+          description: "`grid` (default) or `large`."
+          schema:
+            type: string
+            enum: [grid, large]
+            default: grid
+        - name: v
+          in: query
+          description: The `thumb_key` of the node; makes the response cacheable for a year.
+          schema:
+            type: string
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The thumbnail.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+              description: "`private, max-age=31536000, immutable` with a matching `v`, else `private, no-cache`."
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "202":
+          description: Being generated; ask again after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThumbnailPending"
+        "304":
+          description: Not modified (`If-None-Match`).
+        "404":
+          description: |
+            Unknown node, not an image or video, or no thumbnail can be produced (`code` is
+            `unsupported` or `thumb_failed` then).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/info:
+    get:
+      operationId: getMediaInfo
+      summary: Details of an image or a video
+      description: |
+        What the lightbox shows and the listings leave out: camera make and model, the folder, the size
+        on disk and the virtual albums that contain the file. `404` for a node that is not an image or a video.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The details.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/rotation:
+    put:
+      operationId: setRotation
+      summary: Rotate an image
+      description: |
+        The only edit of V1. The rotation (degrees clockwise: 0, 90, 180 or 270, on top of the EXIF orientation)
+        is stored in the index, never written to the file, and applied to the grid and large versions and to the
+        reported `width` and `height`. The grid version of the new rotation is generated before the answer
+        (for a few seconds at most), so that the new `thumb_key` points to a thumbnail that exists.
+        Works on a read-only space (nothing is written to it).
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [degrees]
+              additionalProperties: false
+              properties:
+                degrees:
+                  type: integer
+                  enum: [0, 90, 180, 270]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The media metadata after the rotation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Media"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums/folders:
+    get:
+      operationId: listFolderAlbums
+      summary: Folders that contain photos or videos (folder albums)
+      description: |
+        Every folder that directly contains at least one processed image or video, in any active space,
+        hidden folders (and folders below them) excluded, with the number of media, the most recent one as the
+        cover and the range of capture times. Most recently updated first. Open one with `listPhotos`
+        (`space` and `folder`).
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The folder albums.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, skipped_spaces]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FolderAlbum"
+                  skipped_spaces:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SkippedSpace"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums:
+    get:
+      operationId: listAlbums
+      summary: List the virtual albums
+      description: Most recently changed first. The cover is the chosen one, else the first readable item.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The albums.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Album"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: createAlbum
+      summary: Create a virtual album
+      description: |
+        A virtual album is a named, ordered selection of images and videos from any folder or space. Nothing
+        moves on disk. The optional first items must be media files of active spaces. (Turning an album
+        into a real folder is not implemented yet.)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                items:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/NodeRef"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "201":
+          description: The album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums/{albumId}:
+    get:
+      operationId: getAlbum
+      summary: Get an album with its items
+      description: |
+        The items in the order of the album. Items whose file has vanished (or whose space is not active) are
+        left out of `items`, not deleted from the album: they come back with the file. `album.count` is the number of
+        items stored. All the items are returned at once.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The album.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumView"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    patch:
+      operationId: updateAlbum
+      summary: Rename an album or change its cover
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                cover:
+                  $ref: "#/components/schemas/NodeRef"
+                clear_cover:
+                  type: boolean
+                  description: Return to "the first item" as the cover (wins over `cover`).
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The album (without its cover picture).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Album"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: deleteAlbum
+      summary: Delete an album
+      description: Deletes the album only; the files it referenced are never touched.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: Deleted.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums/{albumId}/items:
+    post:
+      operationId: addAlbumItems
+      summary: Add items to an album
+      description: Appends the media files in the given order; those already in the album are skipped.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlbumItemsRequest"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added]
+                properties:
+                  added:
+                    type: integer
+                    description: Number of items that were not in the album yet.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    delete:
+      operationId: removeAlbumItems
+      summary: Remove items from an album
+      description: Idempotent. The files are not touched.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlbumItemsRequest"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: Done.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums/{albumId}/items/order:
+    put:
+      operationId: reorderAlbumItems
+      summary: Reorder the items of an album
+      description: |
+        The listed items take the first positions, in the given order; the others (including those whose file
+        has vanished) keep their relative order after them. Items that are not in the album are ignored.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlbumItemsRequest"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: Done.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/versions:
+    get:
+      operationId: listVersions
+      summary: List the previous versions of a file
+      description: |
+        Newest first. Versions are created when an upload replaces the file
+        (`on_conflict=replace`) and when a version is restored; at most 10 are kept and
+        none is kept for more than 90 days. Changes made on the disk outside e-drive do not
+        create versions. A trashed file has no versions listed until it is restored.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The versions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FileVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/versions/{v}/content:
+    get:
+      operationId: downloadVersion
+      summary: Download a version of a file
+      description: |
+        Same behaviour as `downloadFile`: HTTP Range and conditional requests,
+        attachment unless `inline=1`.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+        - $ref: "#/components/parameters/VersionNo"
+        - name: inline
+          in: query
+          description: "Use `Content-Disposition: inline` when set to `1`."
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The whole version.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial content (Range request).
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          description: Range not satisfiable.
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/versions/{v}/restore:
+    post:
+      operationId: restoreVersion
+      summary: Make a version the current content of the file
+      description: |
+        The current content becomes a new version (the highest number) and the restored
+        version leaves the list. The node keeps its id. 409 `scan_running` while a scan
+        or another change of the space is running; 409 when the space is read-only,
+        offline or suspended.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+        - $ref: "#/components/parameters/VersionNo"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The file, now with the restored content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Node"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/nodes/{nodeId}/versions/{v}:
+    delete:
+      operationId: deleteVersion
+      summary: Delete a version for good
+      description: 409 `scan_running` while a scan or another change of the space is running.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+        - $ref: "#/components/parameters/VersionNo"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: The version is deleted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/inbox:
+    get:
+      operationId: listInbox
+      summary: List the files waiting to be sorted in every space
+      description: |
+        The inbox holds the files that landed directly in the root of a space and have not
+        been sorted: uploads whose target is the root, and files a scan finds there (not
+        during the very first full scan of a space, which adopts the existing content).
+        Folders never enter the inbox. A file that is trashed, deleted or moved out of the
+        root leaves it. Newest first. Spaces that are not active are not queried and are
+        listed in `skipped_spaces`.
+
+        `suggestion` is computed on each call: the folder most often used for files with the
+        same extension and a common word in their name (at least two past moves made
+        through e-drive), else a folder whose name appears in the file name. It is `null`
+        when nothing fits.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The pending items.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxResult"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/inbox/count:
+    get:
+      operationId: inboxCount
+      summary: Number of files waiting to be sorted
+      description: Cheap (no suggestions are computed); meant for a badge. Spaces that are not active count for nothing.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The number of pending items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count:
+                    type: integer
+                    minimum: 0
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/inbox/{nodeId}/accept:
+    post:
+      operationId: acceptInboxItem
+      summary: Move a file of the inbox to a folder
+      description: |
+        Moves the file like `moveNode` does, except that a taken name never fails: the file
+        gets a ` (n)` suffix and nothing is overwritten. The move is recorded in the move
+        journal with the origin `inbox`. The item becomes accepted and remembers the folder
+        it came from, so that `undoInboxItem` can move it back. Without `destination_path`
+        the suggested folder is used: 400 if there is none. 409 `scan_running` while a scan
+        or another change of the space is running; 409 when the space is read-only, offline
+        or suspended, or when the item is already decided. 404 when the item or its file is
+        gone, or no longer in the root of the space.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                destination_path:
+                  type: string
+                  description: Existing folder of the space. Defaults to the suggestion.
+                  examples: ["/Admin/Bank"]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The file, at its new path (possibly suffixed).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Node"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/inbox/{nodeId}/dismiss:
+    post:
+      operationId: dismissInboxItem
+      summary: Leave a file where it is and remove it from the inbox
+      description: Idempotent. 409 when the item was already accepted.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: The item is dismissed.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/inbox/{nodeId}/undo:
+    post:
+      operationId: undoInboxItem
+      summary: Undo the acceptance or the dismissal of an inbox item
+      description: |
+        An accepted file is moved back to the folder it came from (a taken name gets a
+        ` (n)` suffix) and its journal entry is dropped, so the undone move does not
+        influence suggestions; a dismissed file returns to the inbox. The item is pending
+        again. 409 when the item is still pending, plus the conflicts of `acceptInboxItem`.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The file, at its new path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Node"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}:
+    patch:
+      operationId: updateSpace
+      summary: Change the settings of a space
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scan_interval:
+                  type: string
+                  description: |
+                    Period of the scheduled full scan, as a Go duration (`24h`, `90m`).
+                    `0` disables it.
+                  examples: ["6h"]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The updated space.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Space"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/spaces/{id}/scan:
+    post:
+      operationId: scanSpace
+      summary: Scan a space, or a folder of it
+      description: |
+        Walks the disk (the source of truth in native layout) and updates the index:
+        new files are added, changed files (size or mtime) updated, vanished files
+        removed (see below). An empty body scans the whole space recursively; `path` and
+        `recursive` target a folder.
+
+        * An entry that disappeared and an entry that appeared in the same scan with
+          the same file identity (inode, or volume serial + file index) are a
+          **move**: the node keeps its `id`. Without file identity, same size, mtime
+          and quick hash (first + last 64 KiB) are used. Moves are not removals.
+        * Files modified less than `EDRIVE_SCAN_STABLE_AFTER` ago (default 10s) are
+          skipped and counted as `pending`; a later scan picks them up.
+        * Entries that vanished are not deleted by a scan of a sub-folder: their node is
+          tombstoned (`missing` in the stats), hidden from listings but kept with its
+          `id`. Any later scan that finds a new entry first matches it against the
+          tombstones of the whole space, so a file moved from folder A to folder B keeps
+          its `id` even if A was scanned before B. A tombstoned folder keeps its content
+          attached and brings it back when it is recognized. Only a full recursive scan
+          purges tombstones that are still found nowhere (`removed`).
+        * If a full scan would purge more than 20 % of the known nodes (at least 10 of
+          them; tombstoned nodes count when they are purged), nothing is purged, the
+          space becomes `suspended` and the call fails with 409 `suspended` unless
+          `force` is true.
+        * Before scanning, the mount is checked: root missing, filesystem identity
+          different from the one recorded at creation, or empty root while the index
+          is not. The space becomes `offline`, nothing is purged and the call fails
+          with 409 `offline`. A later successful scan sets it back to `active`;
+          `force` accepts the new filesystem or the empty root.
+        * Only one scan per space runs at a time (periodic, manual and mini-scan
+          share the lock): a second request fails at once with 409 `scan_running`.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                path:
+                  type: string
+                  default: /
+                  description: Folder to scan.
+                  examples: ["/Documents"]
+                recursive:
+                  type: boolean
+                  default: true
+                  description: Include the sub-folders. With false only the direct entries of `path` are scanned.
+                force:
+                  type: boolean
+                  default: false
+                  description: Confirm a mass disappearance, accept a changed filesystem or an empty root. Clears the suspended status only for a scan of the whole space.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: Scan statistics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanStats"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/scan/status:
+    get:
+      operationId: getScanStatus
+      summary: State of the scans of a space
+      description: "Kept in memory: it is empty again after a restart."
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: Scan status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanStatus"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/spaces/{id}/folders:
+    post:
+      operationId: createFolder
+      summary: Create a folder
+      description: |
+        The name is stored in Unicode NFC. A name that differs from an existing
+        sibling only by case (or by Unicode normalization) is refused with 409
+        `case_collision` unless `allow_case_collision` is true.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                parent_path:
+                  type: string
+                  default: /
+                name:
+                  type: string
+                allow_case_collision:
+                  type: boolean
+                  default: false
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "201":
+          description: The folder was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Node"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/spaces/{id}/files:
+    get:
+      operationId: downloadFile
+      summary: Download a file
+      description: |
+        Streams the file from the disk. Supports HTTP Range and conditional requests.
+        Served as an attachment unless `inline=1`; the original bytes are always what is sent.
+
+        With `inline=1` only an allow-list of types is shown in the browser, each with a fixed
+        `Content-Type` (never sniffed; `X-Content-Type-Options: nosniff` is always set): PDF
+        (`application/pdf`, opened in a new tab so the native viewer is used), the pictures browsers
+        decode (jpeg, png, gif, webp, avif, bmp), audio and video, and text formats (txt, md, csv, log,
+        json, yaml... and also html and xml) served as `text/plain; charset=utf-8`, so markup is shown
+        as source and never interpreted. Every other file (SVG, Office documents, archives, scripts,
+        unknown types) is still sent as an attachment, whatever `inline` says.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+            examples: ["/Documents/budget.xlsx"]
+        - name: inline
+          in: query
+          description: "Use `Content-Disposition: inline` when set to `1` and the file type may be shown inline (see above)."
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The whole file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Partial content (Range request).
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "416":
+          description: Range not satisfiable.
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/uploads/:
+    post:
+      operationId: createUpload
+      summary: Create a resumable upload (tus 1.0.0)
+      description: |
+        Entry point of the tus protocol (creation extension), implemented with tusd.
+        The follow-up requests are made on the returned `Location`:
+        `HEAD` returns `Upload-Offset`, `PATCH` appends data
+        (`Content-Type: application/offset+octet-stream`, `Upload-Offset`), and
+        `DELETE` terminates the upload. When the last byte is received the file is
+        atomically moved into the space; the final `PATCH` response carries the final
+        logical path in `X-Edrive-Path` (percent-encoded), which differs from the
+        requested name when a collision was resolved (` (1)`, ` (2)`, ...).
+        The maximum upload size is `EDRIVE_MAX_UPLOAD_SIZE` (413 when exceeded).
+      parameters:
+        - name: Tus-Resumable
+          in: header
+          required: true
+          schema:
+            type: string
+            const: 1.0.0
+        - name: Upload-Length
+          in: header
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: Upload-Metadata
+          in: header
+          required: true
+          description: |
+            tus metadata: comma-separated `key base64(value)` pairs. Required keys:
+            `space_id`, `parent_path` (an existing folder, e.g. `/Photos`), `filename`.
+            Optional: `allow_case_collision` (`true`). The file name is stored in Unicode
+            NFC. A name that differs from an existing sibling only by case or Unicode
+            normalization is refused (409, tus code `ERR_CASE_COLLISION`) unless
+            `allow_case_collision` is `true`.
+            Optional: `on_conflict` (`rename`, the default, or `replace`). With `replace`
+            and an existing file of that name, the file keeps its id (and favourite): its
+            current content is kept as a new version (see the `versions` endpoints) and
+            the upload becomes the current content. If the name is free it is created as
+            usual; if it is a folder the upload is refused (409). Any other value is
+            refused (400). The replacement happens when the last byte is received; it
+            waits up to 10 seconds for a running scan or other change of the space and
+            then fails with 409.
+          schema:
+            type: string
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "201":
+          description: Upload created.
+          headers:
+            Location:
+              description: URL of the upload resource.
+              schema:
+                type: string
+        "400":
+          description: Missing or invalid metadata.
+        "404":
+          description: Unknown space or parent folder.
+        "409":
+          description: The space is read-only, suspended or offline, or the name collides with another one by case.
+        "413":
+          description: Upload larger than the allowed maximum.
+  /api/auth/me:
+    get:
+      operationId: getAuthState
+      summary: Authentication state
+      description: |
+        Always public. `setup_required` is true while no account exists; the one-time setup
+        token is then printed in the server log (and in `edrive serve` output).
+      security: []
+      responses:
+        "200":
+          description: Current state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthState"
+  /api/auth/setup/start:
+    post:
+      operationId: startSetup
+      summary: First-run setup, step 1 (setup token and password)
+      description: |
+        Checks the one-time setup token (valid 24 hours, consumed by `finishSetup`) and the
+        password (10 to 1024 characters, no other rule), then returns a TOTP secret to enroll in an
+        authenticator app. Nothing is created yet. The front end renders `otpauth_uri` as a QR code.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupStartRequest"
+      responses:
+        "200":
+          description: Secret to enroll, and the id of the pending setup (valid 15 minutes).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupStartResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          description: Wrong or expired setup token, or the `X-Requested-With` header is missing (`csrf`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/auth/setup/finish:
+    post:
+      operationId: finishSetup
+      summary: First-run setup, step 2 (first TOTP code)
+      description: |
+        Verifies the first TOTP code, creates the account, consumes the setup token and logs the
+        user in (session cookie). The 10 one-time recovery codes are returned once and never again.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupFinishRequest"
+      responses:
+        "200":
+          description: Account created and logged in.
+          headers:
+            Set-Cookie:
+              description: The `edrive_session` cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupFinishResponse"
+        "400":
+          description: Wrong TOTP code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: The setup token expired, or the `X-Requested-With` header is missing (`csrf`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Unknown or expired setup id; start again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/auth/login:
+    post:
+      operationId: login
+      summary: Log in with the password and a second factor
+      description: |
+        Send the password and exactly one of `totp_code` (6 digits, a given code works once) or
+        `recovery_code` (single use). Any failure is a generic `401`. The session token is rotated:
+        a previous session cookie sent with the request is revoked.
+      security:
+        - csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: The `edrive_session` cookie.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authenticated]
+                properties:
+                  authenticated:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Invalid credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: End the current session
+      responses:
+        "204":
+          description: Logged out; the cookie is cleared.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/account/password:
+    post:
+      operationId: changePassword
+      summary: Change the password
+      description: |
+        Re-authenticates with the current password and exactly one of `totp_code` / `recovery_code`
+        (a TOTP code works once). The new password follows the setup rule (10 to 1024 characters).
+        On success every OTHER session is revoked; the current one stays. Failures share the login
+        rate limiter. A wrong credential is `401 {"error":"invalid credentials"}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Password changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokedSessions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Not signed in (`unauthenticated`) or wrong password / code (`invalid credentials`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/account/recovery-codes:
+    get:
+      operationId: getRecoveryCodeCount
+      summary: Number of unused recovery codes
+      responses:
+        "200":
+          description: Count.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unused]
+                properties:
+                  unused:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      operationId: regenerateRecoveryCodes
+      summary: Regenerate the recovery codes
+      description: |
+        Re-authenticates (password and one second factor), then replaces the 10 recovery codes.
+        The new codes are returned once; the old ones stop working immediately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReauthRequest"
+      responses:
+        "200":
+          description: The new codes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupFinishResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Not signed in or wrong password / code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/account/totp/start:
+    post:
+      operationId: startTotpEnrolment
+      summary: Re-enrol the authenticator, step 1
+      description: |
+        Re-authenticates, then returns a new TOTP secret. The current secret stays in force until
+        `confirmTotpEnrolment` succeeds. The enrolment is bound to the calling session and expires
+        after 10 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReauthRequest"
+      responses:
+        "200":
+          description: Secret to enrol.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpEnrolStartResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Not signed in or wrong password / code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/account/totp/confirm:
+    post:
+      operationId: confirmTotpEnrolment
+      summary: Re-enrol the authenticator, step 2
+      description: Verifies a code produced by the new secret, then switches to it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enrol_id, totp_code]
+              properties:
+                enrol_id:
+                  type: string
+                totp_code:
+                  type: string
+      responses:
+        "204":
+          description: The new secret is now in force.
+        "400":
+          description: Wrong code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          description: Unknown or expired enrolment (or started from another session); start again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/account/sessions:
+    get:
+      operationId: listSessions
+      summary: List the active sessions
+      description: Session tokens are never returned; `id` is an opaque identifier.
+      responses:
+        "200":
+          description: Active sessions, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    delete:
+      operationId: revokeOtherSessions
+      summary: Sign out every other session
+      parameters:
+        - name: others
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevokedSessions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/account/sessions/{id}:
+    delete:
+      operationId: revokeSession
+      summary: Revoke a session
+      description: Revoking the current session logs out.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/duplicates:
+    get:
+      operationId: listDuplicates
+      summary: Groups of exact copies or similar pictures, biggest gain first
+      description: |
+        The groups waiting for a decision, across all active spaces (PLAN 4.6). They are derived data, recomputed in
+        the background after scans and every hour; a group disappears when it is decided, when fewer than two of its
+        files are left, or (after "keep all") until a file that was not reviewed joins it.
+
+        - `exact`: files with the same size and the same full BLAKE3 content hash. Files under 1 KiB never form groups.
+        - `similar`: pictures whose perceptual hash is within 6 bits (see ADR 0002) and whose aspect ratios differ by
+          less than 5 %, clustered transitively. Pairs that are exact copies are not linked; the video of a Live Photo
+          is never part of a group. Hidden (masked) files are in no group.
+
+        Groups are ordered by `reclaimable_bytes` (descending), then id; the opaque cursor names a position in that
+        order. Members that have vanished since the last computation are left out, and so are the groups that no longer
+        have two members. Every group carries a `suggested` member (pre-selected in the UI) with a `reason`.
+      parameters:
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [exact, similar]
+            default: exact
+        - name: type
+          in: query
+          description: "`photos` (pictures and videos), `documents` (PDF, Office, text...) or everything."
+          schema:
+            type: string
+            enum: [all, photos, documents]
+            default: all
+        - name: space
+          in: query
+          description: Only the groups that have a file in this space.
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: A page of groups.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DuplicatesPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/duplicates/summary:
+    get:
+      operationId: duplicatesSummary
+      summary: Number of groups and the space they would free
+      description: |
+        Cheap (answered from memory); meant for the badge of the sidebar. `reclaimable_bytes` is what keeping one copy
+        of every exact group would free: the space is only freed when the trash is emptied (or purged after 30 days).
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DuplicatesSummary"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/duplicates/{groupId}/keep:
+    post:
+      operationId: keepDuplicates
+      summary: Keep the given files of a group and move the others to the trash
+      description: |
+        Never automatic and always reversible (the trash). Guard rails: at least one file must be kept, and it must
+        still be there and unchanged; every file that would be trashed is read again and must still have the content
+        hash of the group (similar groups: the size and perceptual hash of the analysis), otherwise it is refused
+        (`failed`) and left alone; a space that is read-only, offline or suspended refuses the move. Successful moves
+        are listed in `trashed` with what is needed to restore them (`POST /api/spaces/{id}/trash/{trashId}/restore`).
+
+        The answer is `200` when at least one file was trashed (`failed` may list the others). When nothing could be
+        trashed the status of the first failure is returned: `409` (`read_only`, `offline`, a file that changed...).
+      parameters:
+        - $ref: "#/components/parameters/GroupId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keep]
+              properties:
+                keep:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: "#/components/schemas/FileRef"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: What was moved to the trash.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeepResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/duplicates/{groupId}/dismiss:
+    post:
+      operationId: dismissDuplicates
+      summary: Keep every file of a group and stop reminding about it
+      description: |
+        Stores the files of the group as reviewed. The group is hidden until a file that was not part of it joins
+        (a smaller group stays hidden). Nothing is moved or deleted.
+      parameters:
+        - $ref: "#/components/parameters/GroupId"
+      responses:
+        "204":
+          description: Dismissed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/duplicates/apply-suggestions:
+    post:
+      operationId: applySuggestions
+      summary: Apply the suggested choice to the exact groups
+      description: |
+        For each exact group that matches the filters, keeps the suggested original and moves the other copies to the
+        trash, with the same checks as `keepDuplicates`. With `dry_run` nothing is touched and the answer is the
+        preview to confirm (`groups`, `files` and `bytes` that would be handled). A real run handles at most `limit`
+        groups (default 100, at most 500): call again while `remaining` is positive and files were trashed.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [all, photos, documents]
+                space:
+                  type: string
+                dry_run:
+                  type: boolean
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 500
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The preview or the outcome.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/nodes/mask:
+    post:
+      operationId: maskNodes
+      summary: Hide files from the e-drive views
+      description: |
+        Sets `masked_at` on the files: they leave the drive listing, the photo timeline, the search, the favourites and
+        the duplicate groups, but stay on the disk (and visible through SMB). It is index metadata, so it works on
+        read-only and offline spaces. A scan never changes it; trashing the file drops it. Only files can be hidden.
+      requestBody:
+        $ref: "#/components/requestBodies/FileRefs"
+      responses:
+        "200":
+          $ref: "#/components/responses/Updated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/nodes/unmask:
+    post:
+      operationId: unmaskNodes
+      summary: Show hidden files again
+      requestBody:
+        $ref: "#/components/requestBodies/FileRefs"
+      responses:
+        "200":
+          $ref: "#/components/responses/Updated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/nodes/archive:
+    post:
+      operationId: archiveNodes
+      summary: Take pictures out of the Photos timeline
+      description: |
+        Sets `archived_at`: the pictures are no longer in `GET /api/photos` (they are in `GET /api/photos?archived=1`)
+        but stay in the drive, the search and the albums.
+      requestBody:
+        $ref: "#/components/requestBodies/FileRefs"
+      responses:
+        "200":
+          $ref: "#/components/responses/Updated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/nodes/unarchive:
+    post:
+      operationId: unarchiveNodes
+      summary: Bring archived pictures back to the Photos timeline
+      requestBody:
+        $ref: "#/components/requestBodies/FileRefs"
+      responses:
+        "200":
+          $ref: "#/components/responses/Updated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/hidden:
+    get:
+      operationId: listHidden
+      summary: The files hidden from the e-drive views
+      description: Hidden files that are still on the disk, most recently hidden first (at most 1000).
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The hidden files.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HiddenItem"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/links:
+    get:
+      operationId: listLinks
+      summary: List the public links
+      description: |
+        Every link of the owner, newest first, whatever its state. The token is never returned again after
+        creation (only a hash is stored).
+      responses:
+        "200":
+          description: The links and the longest validity a link may have.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, max_days]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShareLink"
+                  max_days:
+                    type: integer
+                    description: Longest validity of a link (`EDRIVE_LINK_MAX_DAYS`).
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      operationId: createLink
+      summary: Create a public link to a file or folder
+      description: |
+        The answer carries `token` and `url` once: copy them now. The expiry is mandatory and at most
+        `max_days` away. The root of a space cannot be shared.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLinkRequest"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareLink"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/links/{linkId}:
+    parameters:
+      - $ref: "#/components/parameters/LinkId"
+    get:
+      operationId: getLink
+      summary: Get a public link
+      responses:
+        "200":
+          description: The link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareLink"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateLink
+      summary: Change the options of a link
+      description: |
+        Extend (or shorten) the expiry, change the download limit, set or remove the password
+        (`password: ""` removes it; changing it ends the grants of visitors), allow or forbid downloads.
+        An expired or exhausted link can be brought back this way; a revoked one cannot be revived.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateLinkRequest"
+      responses:
+        "200":
+          description: The updated link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareLink"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: revokeLink
+      summary: Revoke a link
+      description: Permanent and idempotent. The link stays in the list as `revoked` until it is purged.
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/links/{linkId}/token:
+    parameters:
+      - $ref: "#/components/parameters/LinkId"
+    post:
+      operationId: rotateLinkToken
+      summary: Give a link a new address
+      description: |
+        The old address stops working at once; options and download count are kept. The answer carries the
+        new `token` and `url` once. A revoked link answers 409.
+      responses:
+        "200":
+          description: The link with its new address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareLink"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/audit:
+    get:
+      operationId: listAudit
+      summary: Read the audit log
+      description: |
+        Security-relevant events, newest first. Secrets, tokens and passwords are never recorded. Page with
+        `before` set to the `next_before` of the previous page. Events are kept `EDRIVE_AUDIT_RETENTION`.
+      parameters:
+        - name: action
+          in: query
+          description: An exact action ("link.create"), or a prefix ending with a dot ("link.").
+          schema:
+            type: string
+        - name: actor
+          in: query
+          description: '"owner", "system", "anonymous" or "link:<link id>".'
+          schema:
+            type: string
+        - name: since
+          in: query
+          description: Only events at or after this instant.
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          description: Only events before this instant.
+          schema:
+            type: string
+            format: date-time
+        - name: before
+          in: query
+          description: Paging cursor.
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_before]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditEvent"
+                  next_before:
+                    type: [integer, "null"]
+                    description: Cursor of the next page; null on the last one.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/account:
+    get:
+      operationId: getAccount
+      summary: Read the profile of the account
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    patch:
+      operationId: updateAccount
+      summary: Change the display name
+      description: The change is recorded in the audit log as `account.profile_update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name:
+                  type: string
+                  maxLength: 60
+                  description: Shown next to the avatar; the empty string clears it. No control characters.
+      responses:
+        "200":
+          description: The updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/settings:
+    get:
+      operationId: listSettings
+      summary: List the instance settings
+      description: |
+        The settings that can be edited while the server runs, with their effective value, and the values that
+        only the environment can set (read-only). Precedence: an environment variable, when set, wins and locks
+        the setting; else the stored value; else the default.
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, startup]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Setting"
+                  startup:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StartupSetting"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/settings/{key}:
+    put:
+      operationId: putSetting
+      summary: Change an instance setting
+      description: |
+        Takes effect at once, without a restart. A change is recorded in the audit log as `settings.update`
+        with the `key`, the `old` and the `new` value. `409` with `code` `locked` when an environment variable
+        sets the value.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [max_upload_size, miniscan, scan_interval, scan_stable_after, link_max_days, audit_retention]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [value]
+              properties:
+                value:
+                  type: [string, "null"]
+                  description: |
+                    The new value in the unit of the setting (`kind`): an integer, or `true` or `false`.
+                    `null` or the empty string goes back to the default.
+      responses:
+        "200":
+          description: The setting after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Setting"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/alerts:
+    get:
+      operationId: listAlerts
+      summary: List what needs attention
+      description: |
+        A missing external tool, a filesystem that is 90% full or more, a space that is offline or suspended.
+        Cheap: meant for the badge of the Settings entry and the security summary.
+      responses:
+        "200":
+          description: The alerts, critical ones first (empty when all is well).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Alert"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/system:
+    get:
+      operationId: getSystem
+      summary: Version, tools, background workers and alerts
+      responses:
+        "200":
+          description: The system report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemReport"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/backup:
+    get:
+      operationId: getBackup
+      summary: State of the backups
+      description: |
+        Everything the Backup tab shows: the configuration, whether `rsync` and `ssh` are installed, the nightly
+        copies of the databases, the spaces with their selection, the public key of e-drive, the progress of a
+        running operation and the last and next run of the integrated backup.
+      responses:
+        "200":
+          description: The overview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupOverview"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/backup/config:
+    put:
+      operationId: putBackupConfig
+      summary: Change the backup configuration
+      description: |
+        Fields that are absent keep their value. Enabling needs `rsync` on this machine (and `ssh`, plus an accepted
+        host key, for an SSH destination), else `409`. Recorded in the audit log as `backup.enable`,
+        `backup.disable` or `backup.config_update`. Paths are validated strictly (absolute, no `..`; on a remote
+        machine only letters, digits and `. _ - @ % + = , : /`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupConfig"
+      responses:
+        "200":
+          description: The overview after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupOverview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/backup/run:
+    post:
+      operationId: runBackup
+      summary: Back up now
+      description: Starts the integrated backup in the background. `409` when it is off or an operation is already running.
+      responses:
+        "202":
+          description: Started; follow it in `running` of `getBackup`.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/backup/db-copy:
+    post:
+      operationId: runDatabaseCopy
+      summary: Copy the databases now
+      description: Starts a consistent copy of the system and space databases in the background (`VACUUM INTO`).
+      responses:
+        "202":
+          description: Started.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/backup/cancel:
+    post:
+      operationId: cancelBackup
+      summary: Cancel the running backup operation
+      responses:
+        "204":
+          description: Canceled, or nothing was running.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/backup/ssh-key:
+    post:
+      operationId: createBackupKey
+      summary: Generate the SSH key of e-drive
+      description: |
+        Creates the ed25519 key pair in the state directory when there is none (the private key never leaves
+        it and is excluded from the backup) and returns the public key to add to `authorized_keys` of the remote
+        machine. Idempotent.
+      responses:
+        "200":
+          description: The public key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [public_key]
+                properties:
+                  public_key:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/backup/test:
+    post:
+      operationId: testBackupDestination
+      summary: Test a destination
+      description: |
+        Takes a configuration (not necessarily the saved one). A local folder is created and written to. For SSH
+        the key presented by the host is read: when it is not the accepted one the answer carries its fingerprint
+        (`host_key.state` `unknown` or `changed`) and the owner must accept it with `acceptBackupHostKey`; once
+        accepted, a command is run on the remote machine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupConfig"
+      responses:
+        "200":
+          description: The outcome (a failure to connect is `ok` false with a message, not an HTTP error).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, message, host_key]
+                properties:
+                  ok:
+                    type: boolean
+                  message:
+                    type: string
+                  host_key:
+                    oneOf:
+                      - $ref: "#/components/schemas/BackupHostKey"
+                      - type: "null"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/backup/host-key:
+    post:
+      operationId: acceptBackupHostKey
+      summary: Accept the host key of the remote machine
+      description: |
+        The server reads the key of the host again and stores it in its known_hosts file only if its fingerprint is
+        the one given (`409` otherwise). The backup then always runs ssh with `StrictHostKeyChecking=yes`.
+        Recorded as `backup.host_key_accept`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [host, port, fingerprint]
+              properties:
+                host:
+                  type: string
+                port:
+                  type: integer
+                fingerprint:
+                  type: string
+                  description: "As returned by testBackupDestination, e.g. SHA256:abc..."
+      responses:
+        "204":
+          description: Accepted.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/backup/snapshots:
+    get:
+      operationId: listBackupSnapshots
+      summary: List the snapshots of the destination
+      description: Reads the saved destination (a remote one over SSH, which can take a few seconds). Empty when none is configured.
+      responses:
+        "200":
+          description: The complete snapshots, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BackupSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/backup/snapshots/{name}/spaces:
+    parameters:
+      - $ref: "#/components/parameters/BackupSnapshotName"
+    get:
+      operationId: listBackupSnapshotSpaces
+      summary: Spaces held by a snapshot
+      responses:
+        "200":
+          description: The spaces, with their current name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/backup/snapshots/{name}/browse:
+    parameters:
+      - $ref: "#/components/parameters/BackupSnapshotName"
+    get:
+      operationId: browseBackupSnapshot
+      summary: List a folder of a space inside a snapshot
+      description: Folders first. Symbolic links are not listed. Local destinations read the folder, SSH ones use `rsync --list-only`.
+      parameters:
+        - name: space
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          description: Folder inside the space, empty for its root. No `..`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The entries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, dir, size, modified_at]
+                      properties:
+                        name:
+                          type: string
+                        dir:
+                          type: boolean
+                        size:
+                          type: integer
+                          format: int64
+                        modified_at:
+                          type: string
+                          format: date-time
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/backup/snapshots/{name}/restore:
+    parameters:
+      - $ref: "#/components/parameters/BackupSnapshotName"
+    post:
+      operationId: restoreFromBackupSnapshot
+      summary: Restore a file or folder into its space
+      description: |
+        Copies the item into the folder `Restored <date of the snapshot>` at the root of the space, through the
+        normal write path of the space (the index stays consistent). Nothing is overwritten: an existing name gets
+        a numeric suffix. The space must be active and writable (`409` otherwise). Links are skipped. The request
+        returns when the copy is done. Recorded as `backup.restore`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [space]
+              properties:
+                space:
+                  type: string
+                path:
+                  type: string
+                  description: File or folder inside the space; empty restores the whole space.
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folder, files, bytes, skipped]
+                properties:
+                  folder:
+                    type: string
+                  files:
+                    type: integer
+                  bytes:
+                    type: integer
+                    format: int64
+                  skipped:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/imports:
+    get:
+      operationId: getImports
+      summary: State of the Google Takeout import
+      description: |
+        What the Import tab shows: the settings of the importer, the progress of the running job and the history
+        (the newest 20 jobs, each with its report, without the list of failed entries: use `getImport` for it).
+      responses:
+        "200":
+          description: The overview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportOverview"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      operationId: startImport
+      summary: Start an import, or a simulation
+      description: |
+        Imports a Google Takeout (Google Photos with its JSON sidecars, Google Drive) from archives (`.zip`, `.tgz`)
+        of the import folder, from an extracted Takeout folder, or downloaded from public https addresses. One job
+        runs at a time (`409`). Archives are read without being extracted to disk; every file enters the space through
+        the normal write path of the space; the JSON sidecars are stored in the database only. With `dry_run` the
+        whole Takeout is read and nothing is written: the report says what would be imported, skipped as duplicates
+        and refused, and the room needed. A file whose content is already in the destination space is not imported
+        again (it is counted as a duplicate, and still joins its album). Entries are recorded as they are done, so
+        an interrupted job can be resumed (`resumeImport`). Recorded as `import.start`, then `import.finish`.
+        Addresses are checked when the job connects (private, loopback and link-local addresses are refused, also
+        after a redirection): such a job ends `failed`. The mode `drive` (Google Drive over OAuth) is not available
+        yet and is refused with `400`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRequest"
+      responses:
+        "202":
+          description: Started; follow it in `running` of `getImports` or with `getImport`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/imports/archives:
+    get:
+      operationId: listImportArchives
+      summary: Archives and folders of the import folder
+      description: |
+        Lists a folder of the import folder (`root=import`, `EDRIVE_IMPORT_DIR`) or of the data folder
+        (`root=data`): the archives, grouped by Takeout (the parts `takeout-…-001.zip`, `-002.zip` are one group, with
+        the numbers of the parts that are missing from the sequence), and the sub-folders (an extracted Takeout, or a
+        folder that holds archives). Links are not followed, and nothing outside the root is listed.
+      parameters:
+        - name: root
+          in: query
+          schema:
+            type: string
+            enum: [import, data]
+            default: import
+        - name: path
+          in: query
+          description: Folder below the root; empty for the root.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The listing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportListing"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/imports/cancel:
+    post:
+      operationId: cancelImport
+      summary: Cancel the running import
+      description: The job keeps what it did and can be resumed. Recorded as `import.cancel`.
+      responses:
+        "204":
+          description: Canceled, or nothing was running.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/imports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getImport
+      summary: One import job, with its full report
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteImport
+      summary: Remove a finished job from the history
+      description: Only the record is removed; nothing that was imported is touched. `409` while the job runs.
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/imports/{id}/resume:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: resumeImport
+      summary: Resume an interrupted, canceled or failed import
+      description: |
+        Continues where the job stopped: the entries that were imported or found to be duplicates are skipped, the
+        ones that failed are tried again. `409` when the job is done, is a simulation (run it again instead) or
+        another job runs. The archives must still be where they were. Recorded as `import.start` with `resumed`.
+      responses:
+        "202":
+          description: Resumed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/imports/{id}/report:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getImportReport
+      summary: Download the report of a job
+      description: "The report as a JSON file (header `Content-Disposition` set to attachment). `404` while the job has none yet."
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportReport"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/storage:
+    get:
+      operationId: getStorage
+      summary: Disk usage of the spaces and of the state directory
+      description: |
+        The usage of the filesystem of each space, and what e-drive stores itself (databases, thumbnail cache,
+        trash, versions). The state directory is walked with a time and size cap and the result is kept for a
+        minute (`truncated` tells when the cap was hit). With `state=0` the state directory is not measured:
+        the figures of `state` are then 0 and `measured_at` is null.
+      parameters:
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: ["0"]
+      responses:
+        "200":
+          description: The storage report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageReport"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/storage/thumbnails:
+    delete:
+      operationId: clearThumbnailCache
+      summary: Empty the thumbnail cache
+      description: |
+        Safe: thumbnails are generated again when they are asked for. Recorded in the audit log as
+        `storage.clear_thumbnails`.
+      responses:
+        "200":
+          description: What was removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files, bytes]
+                properties:
+                  files:
+                    type: integer
+                  bytes:
+                    type: integer
+                    format: int64
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/diagnostics/spaces:
+    get:
+      operationId: listSpaceDiagnostics
+      summary: Diagnostic of every space
+      description: Whether the folder is mounted, read-only state, the last scan and the number of indexed entries.
+      responses:
+        "200":
+          description: One diagnostic per space.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SpaceDiagnostic"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /p/{token}:
+    parameters:
+      - $ref: "#/components/parameters/LinkToken"
+    get:
+      operationId: publicLinkPage
+      summary: Public page of a link (HTML)
+      description: |
+        Server-rendered page for visitors, no session. A file link shows the file (preview and download);
+        a folder link lists the folder (`path` is relative to it and can never leave it). A protected link
+        shows the password form until `unlock` succeeded. Unknown, malformed, expired, revoked, exhausted and
+        trashed links all answer the same 404 page. `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          description: "Folder links only: entry to show, relative to the shared folder."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The page, or the password form.
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: The link is not available (always the same page).
+          content:
+            text/html:
+              schema:
+                type: string
+  /p/{token}/unlock:
+    parameters:
+      - $ref: "#/components/parameters/LinkToken"
+    post:
+      operationId: publicLinkUnlock
+      summary: Enter the password of a link (HTML form)
+      description: |
+        `application/x-www-form-urlencoded` with a `password` field. Success sets a short-lived (2 h),
+        signed `edrive_link` cookie scoped to `/p/{token}` (`HttpOnly; SameSite=Lax; Secure`) and redirects
+        to the page. Failed attempts are rate limited per link and client address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        "303":
+          description: Unlocked; redirect to the page.
+        "401":
+          description: Wrong password (HTML form shown again).
+        "404":
+          description: The link is not available.
+        "429":
+          description: Too many wrong passwords; see `Retry-After`.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+  /p/{token}/content:
+    parameters:
+      - $ref: "#/components/parameters/LinkToken"
+    get:
+      operationId: publicLinkContent
+      summary: Download or view a file of a link
+      description: |
+        Without `inline=1` the file is an attachment: it counts against the download limit (every such GET,
+        range requests included, atomically) and is refused on a view-only link. With `inline=1` a file whose
+        type is on the inline allow-list is shown in the browser (never counted); on a view-only link pictures
+        are not served inline, they go through `thumb`. Supports `Range`.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          description: "Folder links: the file, relative to the shared folder."
+          schema:
+            type: string
+        - name: inline
+          in: query
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A range of the file.
+        "404":
+          description: The link, the password grant or the file is not available (always the same page).
+  /p/{token}/thumb:
+    parameters:
+      - $ref: "#/components/parameters/LinkToken"
+    get:
+      operationId: publicLinkThumb
+      summary: Derivative of a picture or video of a link
+      description: |
+        WebP re-encoded without EXIF or GPS data. `size=large` is only available for pictures; when the original
+        itself would stand for the large version it is served only if the link allows downloads, otherwise the
+        grid derivative is returned. 503 with `Retry-After` while the derivative is being made.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          schema:
+            type: string
+        - name: size
+          in: query
+          schema:
+            type: string
+            enum: [grid, large]
+            default: grid
+      responses:
+        "200":
+          description: The derivative.
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Not available.
+        "503":
+          description: Not ready yet.
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: edrive_session
+      description: Session cookie set by `login` or `finishSetup`.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-Requested-With
+      description: |
+        Must be `edrive` on every POST, PUT, PATCH and DELETE request (harmless on others).
+        tus clients must send it too.
+  parameters:
+    BackupSnapshotName:
+      name: name
+      in: path
+      required: true
+      description: "Snapshot name, YYYY-MM-DDTHHMMSS."
+      schema:
+        type: string
+        pattern: '^\d{4}-\d{2}-\d{2}T\d{6}$'
+    SpaceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TrashId:
+      name: trashId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    NodeId:
+      name: nodeId
+      in: path
+      required: true
+      description: The `id` of a node (stable across renames and moves).
+      schema:
+        type: string
+        format: uuid
+    AlbumId:
+      name: albumId
+      in: path
+      required: true
+      description: Id of a virtual album.
+      schema:
+        type: string
+        format: uuid
+    PhotosSpace:
+      name: space
+      in: query
+      description: Restrict the timeline to one space (id). Required with `folder`.
+      schema:
+        type: string
+        format: uuid
+    PhotosFolder:
+      name: folder
+      in: query
+      description: |
+        Path of a folder of `space` ("/" or empty for its root): only the media directly in it are
+        listed (no sub-folders).
+      schema:
+        type: string
+        examples: ["/Trips"]
+    GroupId:
+      name: groupId
+      in: path
+      required: true
+      description: Id of a group of duplicates (DuplicateGroup.id).
+      schema:
+        type: string
+    LinkId:
+      name: linkId
+      in: path
+      required: true
+      description: The `id` of a public link (not its token).
+      schema:
+        type: string
+        format: uuid
+    LinkToken:
+      name: token
+      in: path
+      required: true
+      description: The secret address of a public link (32 characters).
+      schema:
+        type: string
+        minLength: 32
+        maxLength: 32
+    VersionNo:
+      name: v
+      in: path
+      required: true
+      description: The `version_no` of a version of the file.
+      schema:
+        type: integer
+        minimum: 1
+  requestBodies:
+    FileRefs:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items]
+            properties:
+              items:
+                type: array
+                minItems: 1
+                maxItems: 1000
+                items:
+                  $ref: "#/components/schemas/FileRef"
+  responses:
+    Updated:
+      description: Number of files changed.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [updated]
+            properties:
+              updated:
+                type: integer
+    Unauthenticated:
+      description: Missing, invalid or expired session.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example: {"error": "unauthenticated"}
+    CsrfRejected:
+      description: "The `X-Requested-With: edrive` header is missing, or `Origin` does not match the host."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example: {"error": "csrf"}
+    TooManyRequests:
+      description: Too many failed attempts; wait `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds to wait.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error, retry_after_seconds]
+            properties:
+              error:
+                type: string
+              retry_after_seconds:
+                type: integer
+    BadRequest:
+      description: Invalid input.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: The space or path does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: |
+        Conflicts with the current state. `code` tells which one when it is typed:
+        `offline`, `suspended`, `scan_running` (a scan or another change is running
+        on the space), `case_collision`, `read_only` (the space is read-only, see
+        `read_only_reason` of the space; also returned when the storage rejects a write).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Internal:
+      description: Internal error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Profile:
+      type: object
+      required: [display_name, created_at, password_changed_at, totp_enrolled_at]
+      properties:
+        display_name:
+          type: string
+          description: Empty when never set.
+        created_at:
+          type: string
+          format: date-time
+        password_changed_at:
+          type: [string, "null"]
+          format: date-time
+          description: Null when unknown.
+        totp_enrolled_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the authenticator was enrolled or last replaced; null when unknown.
+    Setting:
+      type: object
+      required: [key, env, label, description, kind, value, default, source, locked, zero_ok]
+      properties:
+        key:
+          type: string
+        env:
+          type: string
+          description: The environment variable that sets, and locks, this setting.
+        label:
+          type: string
+        description:
+          type: string
+        kind:
+          type: string
+          enum: [bytes, seconds, days, bool]
+          description: The unit of `value`, `default`, `min` and `max`.
+        value:
+          type: string
+          description: The effective value, as an integer or `true` or `false`.
+        default:
+          type: string
+        source:
+          type: string
+          enum: [env, stored, default]
+        locked:
+          type: boolean
+          description: True when an environment variable sets the value, which cannot then be edited here.
+        min:
+          type: string
+          description: Absent for a bool.
+        max:
+          type: string
+        zero_ok:
+          type: boolean
+          description: True when 0 is accepted although it is under `min` (0 means disabled, or forever).
+    StartupSetting:
+      type: object
+      required: [key, env, label, value]
+      properties:
+        key:
+          type: string
+        env:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+    Alert:
+      type: object
+      required: [id, severity, message, tab]
+      properties:
+        id:
+          type: string
+          description: Stable for a given condition, for example `tool.ffmpeg`.
+        severity:
+          type: string
+          enum: [warning, critical]
+        message:
+          type: string
+        tab:
+          type: string
+          description: The settings tab that explains it (`spaces`, `storage`, `system`, `backup`, `import`).
+    SystemReport:
+      type: object
+      required: [version, started_at, uptime_seconds, go_version, os, arch, cpus, tools, workers, alerts]
+      properties:
+        version:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        uptime_seconds:
+          type: integer
+          format: int64
+        go_version:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+        cpus:
+          type: integer
+        tools:
+          type: array
+          items:
+            type: object
+            required: [name, enables, found, path, version]
+            properties:
+              name:
+                type: string
+              enables:
+                type: string
+                description: What the tool makes possible.
+              found:
+                type: boolean
+              path:
+                type: string
+              version:
+                type: string
+        workers:
+          type: array
+          items:
+            type: object
+            required: [id, label, queued, running, failed, last_error]
+            properties:
+              id:
+                type: string
+                enum: [thumbnails, documents, duplicates, scans]
+              label:
+                type: string
+              queued:
+                type: integer
+              running:
+                type: integer
+              failed:
+                type: integer
+                description: Failures since the server started.
+              last_error:
+                type: [string, "null"]
+        alerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+    DiskUsage:
+      type: object
+      required: [total, used, free]
+      properties:
+        total:
+          type: integer
+          format: int64
+        used:
+          type: integer
+          format: int64
+        free:
+          type: integer
+          format: int64
+          description: Available to the server process.
+    StorageReport:
+      type: object
+      required: [total_bytes, used_bytes, spaces, state, state_disk]
+      properties:
+        total_bytes:
+          type: integer
+          format: int64
+          description: Size of the distinct filesystems of the spaces (a filesystem shared by two spaces counts once).
+        used_bytes:
+          type: integer
+          format: int64
+        spaces:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/DiskUsage"
+              - type: object
+                required: [space_id, name, root, error, shared]
+                properties:
+                  space_id:
+                    type: string
+                  name:
+                    type: string
+                  root:
+                    type: string
+                  error:
+                    type: [string, "null"]
+                    description: Why the usage is unknown (the disk is not reachable).
+                  shared:
+                    type: boolean
+                    description: Another space is on the same filesystem.
+        state:
+          type: object
+          required: [databases, thumbnails, trash, versions, other, total, truncated, measured_at]
+          properties:
+            databases:
+              type: integer
+              format: int64
+            thumbnails:
+              type: integer
+              format: int64
+            trash:
+              type: integer
+              format: int64
+            versions:
+              type: integer
+              format: int64
+            other:
+              type: integer
+              format: int64
+            total:
+              type: integer
+              format: int64
+            truncated:
+              type: boolean
+              description: The walk hit its cap, the figures are lower bounds.
+            measured_at:
+              type: [string, "null"]
+              format: date-time
+        state_disk:
+          anyOf:
+            - $ref: "#/components/schemas/DiskUsage"
+            - type: "null"
+    SpaceDiagnostic:
+      type: object
+      required: [space_id, name, root, status, mounted, read_only, read_only_reason, last_scan_at, scan_interval, items, scan]
+      properties:
+        space_id:
+          type: string
+        name:
+          type: string
+        root:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended, offline]
+        mounted:
+          type: boolean
+          description: The folder of the space exists on disk.
+        read_only:
+          type: boolean
+        read_only_reason:
+          type: [string, "null"]
+          enum: [mount, user, null]
+        last_scan_at:
+          type: [string, "null"]
+          format: date-time
+        scan_interval:
+          type: string
+          description: A Go duration; `0s` means no periodic scan.
+        items:
+          type: [integer, "null"]
+          description: Indexed entries (files and folders); null when it could not be read.
+        scan:
+          type: object
+          required: [running, last_finished_at, last_duration_ms, last_error, pending]
+          description: In-memory scan state, lost at restart.
+          properties:
+            running:
+              type: boolean
+            last_finished_at:
+              type: [string, "null"]
+              format: date-time
+            last_duration_ms:
+              type: [integer, "null"]
+              format: int64
+            last_error:
+              type: [string, "null"]
+            pending:
+              type: integer
+              description: Entries skipped by the last scan because they were still being written.
+    ShareLink:
+      type: object
+      required: [id, space_id, node_id, kind, name, path, status, has_password, max_downloads, downloads, allow_download, expires_at, created_at, last_access_at, revoked_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        space_id:
+          type: string
+          format: uuid
+        node_id:
+          type: string
+          format: uuid
+          description: The shared node; the link follows it across renames and moves.
+        kind:
+          type: string
+          enum: [file, folder]
+        name:
+          type: string
+        path:
+          type: string
+          description: Current path of the target; empty when it is no longer in the drive.
+        status:
+          type: string
+          enum: [active, expired, revoked, exhausted, broken]
+          description: "`broken` means the target was trashed or deleted."
+        has_password:
+          type: boolean
+        max_downloads:
+          type: integer
+          minimum: 0
+          description: 0 means unlimited.
+        downloads:
+          type: integer
+        allow_download:
+          type: boolean
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        last_access_at:
+          type: [string, "null"]
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        token:
+          type: string
+          description: Only in the answers of `createLink` and `rotateLinkToken`; cannot be read again.
+        url:
+          type: string
+          description: Full address built from the host of the request; same rule as `token`.
+    CreateLinkRequest:
+      type: object
+      required: [space_id, node_id, expires_at]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        node_id:
+          type: string
+          format: uuid
+        expires_at:
+          type: string
+          format: date-time
+          description: In the future, at most `max_days` from now.
+        password:
+          type: string
+          minLength: 8
+          maxLength: 256
+        max_downloads:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        allow_download:
+          type: boolean
+          default: true
+    UpdateLinkRequest:
+      type: object
+      minProperties: 1
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+        max_downloads:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+        password:
+          type: string
+          maxLength: 256
+          description: Empty removes the password.
+        allow_download:
+          type: boolean
+    AuditEvent:
+      type: object
+      required: [id, at, actor, ip, action, space_id, node_id, path, details, result]
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+          description: '"owner", "system", "anonymous" (no session yet) or "link:<link id>".'
+        ip:
+          type: string
+          description: Full address for the owner, truncated (/24, /48) for link visitors.
+        action:
+          type: string
+          examples: ["auth.login", "link.create", "link.download", "trash.empty"]
+        space_id:
+          type: string
+        node_id:
+          type: string
+        path:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        result:
+          type: string
+          enum: [ok, denied, error]
+    ReauthRequest:
+      type: object
+      required: [password]
+      description: The current password and exactly one of `totp_code` or `recovery_code`.
+      properties:
+        password:
+          type: string
+        totp_code:
+          type: string
+        recovery_code:
+          type: string
+    ChangePasswordRequest:
+      allOf:
+        - $ref: "#/components/schemas/ReauthRequest"
+        - type: object
+          required: [new_password]
+          properties:
+            new_password:
+              type: string
+              minLength: 10
+              maxLength: 1024
+    RevokedSessions:
+      type: object
+      required: [revoked_sessions]
+      properties:
+        revoked_sessions:
+          type: integer
+    TotpEnrolStartResponse:
+      type: object
+      required: [enrol_id, totp_secret, otpauth_uri]
+      properties:
+        enrol_id:
+          type: string
+        totp_secret:
+          type: string
+        otpauth_uri:
+          type: string
+    AuthState:
+      type: object
+      required: [authenticated, setup_required]
+      properties:
+        authenticated:
+          type: boolean
+        setup_required:
+          type: boolean
+    SetupStartRequest:
+      type: object
+      required: [token, password]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          description: One-time setup token printed in the server log.
+        password:
+          type: string
+          minLength: 10
+          maxLength: 1024
+          format: password
+    SetupStartResponse:
+      type: object
+      required: [setup_id, totp_secret, otpauth_uri]
+      properties:
+        setup_id:
+          type: string
+        totp_secret:
+          type: string
+          description: Base32 secret (SHA-1, 6 digits, 30 s).
+        otpauth_uri:
+          type: string
+          description: Provisioning URI to render as a QR code.
+    SetupFinishRequest:
+      type: object
+      required: [setup_id, totp_code]
+      additionalProperties: false
+      properties:
+        setup_id:
+          type: string
+        totp_code:
+          type: string
+          pattern: "^[0-9]{6}$"
+    SetupFinishResponse:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes:
+          type: array
+          description: Shown once. Each code works once.
+          minItems: 10
+          maxItems: 10
+          items:
+            type: string
+    LoginRequest:
+      type: object
+      required: [password]
+      additionalProperties: false
+      properties:
+        password:
+          type: string
+          format: password
+        totp_code:
+          type: string
+          pattern: "^[0-9]{6}$"
+        recovery_code:
+          type: string
+          description: A recovery code (case and dashes are ignored). Exclusive with `totp_code`.
+    Session:
+      type: object
+      required: [id, label, user_agent, ip, created_at, last_seen_at, expires_at, current]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+          description: Device label derived from the User-Agent.
+        user_agent:
+          type: string
+        ip:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: Sliding expiry (30 days of inactivity); the hard limit is 90 days after `created_at`.
+        current:
+          type: boolean
+    CreateSpaceRequest:
+      type: object
+      required: [name, root]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        root:
+          type: string
+          description: Absolute path of an existing folder inside the data directory.
+    Space:
+      type: object
+      required: [id, name, driver, root, layout, read_only, read_only_reason, status, last_scan_at, created_at, scan_interval]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        driver:
+          type: string
+          enum: [local]
+        root:
+          type: string
+        layout:
+          type: string
+          enum: [native]
+        read_only:
+          type: boolean
+          description: True when changes are refused (the user's choice, or a read-only mount).
+        read_only_reason:
+          type: [string, "null"]
+          enum: [mount, user, null]
+          description: |
+            Why the space is read-only. `mount`: the disk is mounted read-only (detected
+            at each read, nothing is written, so a remount is picked up at once); `user`:
+            marked read-only by the user. `mount` wins when both apply. Null when writable.
+        status:
+          type: string
+          enum: [active, suspended, offline]
+        last_scan_at:
+          type: [string, "null"]
+          format: date-time
+          description: Completion time of the last scan of the whole space.
+        scan_interval:
+          type: string
+          description: Period of the scheduled scan as a Go duration; `0s` means disabled.
+          examples: ["24h0m0s"]
+        created_at:
+          type: string
+          format: date-time
+    Node:
+      type: object
+      required: [id, name, path, kind, size, mtime, favorite]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        path:
+          type: string
+          examples: ["/Documents/budget.xlsx"]
+        kind:
+          type: string
+          enum: [file, folder]
+        size:
+          type: integer
+          format: int64
+        mtime:
+          type: string
+          format: date-time
+        favorite:
+          type: boolean
+          description: |
+            Whether the node is a favourite. Accurate in folder listings, search results and
+            the favourites list; the responses of mutations (create folder, move, restore)
+            always report `false`.
+        media:
+          description: |
+            Media metadata and thumbnail state of an image or a video. Set only in folder
+            listings (`listNodes`); `null` for every other node and in other responses.
+          oneOf:
+            - $ref: "#/components/schemas/Media"
+            - type: "null"
+    Media:
+      type: object
+      required: [kind, mime, taken_at, taken_source, width, height, duration_ms, has_thumb, thumb_status, thumb_key, rotation]
+      properties:
+        kind:
+          type: string
+          enum: [image, video]
+        mime:
+          type: string
+          description: Judged from the file extension.
+          examples: ["image/jpeg"]
+        taken_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            Capture time: the EXIF or QuickTime date when there is one, else the modification
+            time of the file. `null` until the file has been processed in the background.
+        taken_source:
+          type: [string, "null"]
+          enum: [exif, sidecar, file, upload, null]
+          description: |
+            Where `taken_at` comes from, in order of precedence: `exif` (the metadata inside the file), `sidecar` (the JSON
+            delivered next to the file by a Google Takeout import, stored in the database), `file` (the modification
+            time), `upload` (the time the file was indexed, when it has no usable file time).
+        width:
+          type: [integer, "null"]
+          description: Displayed width in pixels (orientation and rotation applied); `null` when unknown.
+        height:
+          type: [integer, "null"]
+          description: Displayed height in pixels (orientation and rotation applied); `null` when unknown.
+        duration_ms:
+          type: [integer, "null"]
+          format: int64
+          description: Duration of a video in milliseconds; `null` for images or when unknown.
+        has_thumb:
+          type: boolean
+          description: Whether the grid thumbnail is ready (`thumb_status` is `done`).
+        thumb_status:
+          type: string
+          enum: [pending, done, failed, unsupported]
+          description: |
+            `pending`: queued or being generated (see `getThumbnail`); `unsupported`: no tool or
+            format support on this server (libvips or ffmpeg missing, raw format without a
+            usable preview); `failed`: the tool could not read the file.
+        thumb_key:
+          type: [string, "null"]
+          description: |
+            Identifies the content of the thumbnail (null until it is ready), the rotation included. Pass it
+            as `v` to `getThumbnail` to make the URL immutable.
+        rotation:
+          type: integer
+          enum: [0, 90, 180, 270]
+          description: The user's rotation in degrees clockwise (see `setRotation`).
+        live_video:
+          type: [string, "null"]
+          format: uuid
+          description: |
+            Live Photo: the node id (same space) of the short video that goes with this still, paired by
+            base name in the same folder (`IMG_0001.HEIC` + `IMG_0001.MOV`, captured within 3 s when both times
+            come from the metadata, no ambiguity). Play it with `downloadFile`. `null` for anything else. The
+            paired video is left out of `listPhotos` (it stays a normal file in the folder listing).
+        codec:
+          type: [string, "null"]
+          description: |
+            Video codec as a four-character code from the MP4 sample description (`avc1`, `hvc1`, `hev1`,
+            `av01`, `vp09`...); `null` when unknown or for images. Lets a client ask `video.canPlayType`
+            before loading the file. (There is no server-side transcoding.)
+        thumb_from_preview:
+          type: boolean
+          description: |
+            True when the thumbnail was made from a JPEG preview embedded in the file (raw formats, some HEIC)
+            instead of a full decode: a candidate for a later "regenerate in full quality".
+    ThumbnailPending:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending]
+    SearchHit:
+      type: object
+      required: [space_id, space_name, parent_path, node]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        space_name:
+          type: string
+        parent_path:
+          type: string
+          description: Path of the folder that contains the node (`/` for the root of the space).
+          examples: ["/Documents"]
+        node:
+          $ref: "#/components/schemas/Node"
+        match:
+          type: string
+          enum: [name, content]
+          description: |
+            What matched: the name of the node, or the text extracted from the document. Name matches
+            are listed before content matches. Absent on favourites.
+        snippet:
+          type: string
+          description: |
+            For a content match: a piece of the text around the matching words, which are wrapped in
+            U+0002 (start) and U+0003 (end). It is plain text, never HTML: clients must escape it and
+            only turn the two markers into highlights. The text of a document never contains these
+            control characters.
+    SkippedSpace:
+      type: object
+      required: [id, name, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          description: Status of the space (`offline`, `suspended`), or `error` if its index could not be read.
+    SearchResult:
+      type: object
+      required: [items, skipped_spaces]
+      properties:
+        query:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchHit"
+        skipped_spaces:
+          type: array
+          description: Spaces that were not queried, so their entries are missing from `items`.
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    Photo:
+      type: object
+      required: [space_id, id, name, path, kind, mime, taken_at, taken_source, width, height, duration_ms, has_thumb, thumb_key, thumb_status, favorite, rotation]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+          description: Node id of the file (use it with `getThumbnail`, `addFavorite`).
+        name:
+          type: string
+        path:
+          type: string
+          description: Path of the file in its space (for `downloadFile` and `trashNode`).
+          examples: ["/Trips/IMG_0001.jpg"]
+        kind:
+          type: string
+          enum: [image, video]
+        mime:
+          type: string
+        taken_at:
+          type: string
+          format: date-time
+          description: Capture time (UTC).
+        taken_source:
+          type: [string, "null"]
+          enum: [exif, sidecar, file, upload, null]
+        width:
+          type: [integer, "null"]
+        height:
+          type: [integer, "null"]
+        duration_ms:
+          type: [integer, "null"]
+          format: int64
+        has_thumb:
+          type: boolean
+        thumb_key:
+          type: [string, "null"]
+        thumb_status:
+          type: string
+          enum: [pending, done, failed, unsupported]
+        favorite:
+          type: boolean
+        rotation:
+          type: integer
+          enum: [0, 90, 180, 270]
+        live_video:
+          type: [string, "null"]
+          format: uuid
+          description: See `Media.live_video`.
+        codec:
+          type: [string, "null"]
+          description: See `Media.codec`.
+        thumb_from_preview:
+          type: boolean
+    SimilarPhotos:
+      type: object
+      required: [items, pending, skipped_spaces]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/Photo"
+              - type: object
+                required: [distance]
+                properties:
+                  distance:
+                    type: integer
+                    minimum: 0
+                    maximum: 11
+                    description: Hamming distance of the perceptual hashes (0 = visually identical).
+        pending:
+          type: boolean
+          description: True while the picture has no perceptual hash yet.
+        skipped_spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    PhotosPage:
+      type: object
+      required: [items, next_cursor, skipped_spaces]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Photo"
+        next_cursor:
+          type: [string, "null"]
+          description: Pass it as `cursor` to get the next page; `null` on the last page.
+        skipped_spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    PhotosSummary:
+      type: object
+      required: [months, total, indexing, thumbnails_pending, pending, skipped_spaces]
+      properties:
+        months:
+          type: array
+          description: Entries per calendar month (UTC), newest first; months without entry are absent.
+          items:
+            type: object
+            required: [year, month, count]
+            properties:
+              year:
+                type: integer
+              month:
+                type: integer
+                minimum: 1
+                maximum: 12
+              count:
+                type: integer
+        total:
+          type: integer
+          description: Number of entries of the timeline (the sum of the monthly counts).
+        indexing:
+          type: integer
+          description: Visible media whose metadata is not extracted yet (they are not in the timeline).
+        thumbnails_pending:
+          type: integer
+          description: Media of the timeline whose thumbnail is still to be generated.
+        pending:
+          type: integer
+          description: "`indexing` + `thumbnails_pending`."
+        skipped_spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    MediaDetail:
+      description: "Details of an image or a video (`getMediaInfo`): the `Media` fields plus what the listings leave out."
+      allOf:
+        - $ref: "#/components/schemas/Media"
+        - type: object
+          required: [id, space_id, space_name, name, path, folder_path, size, mtime, camera_make, camera_model, favorite, albums]
+          properties:
+            id:
+              type: string
+              format: uuid
+            space_id:
+              type: string
+              format: uuid
+            space_name:
+              type: string
+            name:
+              type: string
+            path:
+              type: string
+            folder_path:
+              type: string
+              description: Path of the folder that contains the file (`/` for the root of the space).
+            size:
+              type: integer
+              format: int64
+            mtime:
+              type: string
+              format: date-time
+            camera_make:
+              type: [string, "null"]
+            camera_model:
+              type: [string, "null"]
+            favorite:
+              type: boolean
+            albums:
+              type: array
+              description: The virtual albums that contain the file.
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+    FolderAlbum:
+      type: object
+      required: [space_id, space_name, path, name, count, first_at, last_at, cover]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        space_name:
+          type: string
+        path:
+          type: string
+          description: Path of the folder in its space (`/` for the root).
+        name:
+          type: string
+          description: Last segment of the path; the space name for a root folder.
+        count:
+          type: integer
+        first_at:
+          type: string
+          format: date-time
+          description: Oldest capture time among the media of the folder.
+        last_at:
+          type: string
+          format: date-time
+          description: Newest capture time among the media of the folder.
+        cover:
+          $ref: "#/components/schemas/Photo"
+    NodeRef:
+      type: object
+      required: [space_id, id]
+      additionalProperties: false
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+          description: Node id of an image or video.
+    AlbumItemsRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeRef"
+    Album:
+      type: object
+      required: [id, name, created_at, updated_at, count, cover]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        count:
+          type: integer
+          description: Items stored, including those whose file has vanished.
+        cover:
+          description: The cover picture; `null` for an empty album, and in the responses that do not resolve it (`createAlbum`, `updateAlbum`).
+          oneOf:
+            - $ref: "#/components/schemas/Photo"
+            - type: "null"
+    AlbumView:
+      type: object
+      required: [album, items, skipped_spaces, cover_id]
+      properties:
+        album:
+          $ref: "#/components/schemas/Album"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Photo"
+        skipped_spaces:
+          type: array
+          description: "Spaces that are not active: their items are missing from `items`."
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+        cover_id:
+          type: [string, "null"]
+          description: Node id of the chosen cover; `null` when the cover is the first item.
+    InboxSuggestion:
+      type: object
+      required: [path, reason]
+      properties:
+        path:
+          type: string
+          description: Existing folder of the space.
+          examples: ["/Admin/Bank"]
+        reason:
+          type: string
+          examples: ["3 similar files were moved to Admin/Bank"]
+    InboxItem:
+      type: object
+      required: [space_id, space_name, read_only, node, source, added_at, suggestion]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        space_name:
+          type: string
+        read_only:
+          type: boolean
+          description: The space is read-only; the item is listed but cannot be accepted (409 `read_only`).
+        node:
+          $ref: "#/components/schemas/Node"
+        source:
+          type: string
+          enum: [upload, scan]
+        added_at:
+          type: string
+          format: date-time
+        suggestion:
+          oneOf:
+            - $ref: "#/components/schemas/InboxSuggestion"
+            - type: "null"
+    InboxResult:
+      type: object
+      required: [items, count, skipped_spaces]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InboxItem"
+        count:
+          type: integer
+          minimum: 0
+        skipped_spaces:
+          type: array
+          description: Spaces that were not read, so their files are missing from `items`.
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    ScanStats:
+      type: object
+      required: [added, updated, removed, missing, moved, unchanged, pending, duration_ms]
+      properties:
+        added:
+          type: integer
+        updated:
+          type: integer
+        removed:
+          type: integer
+        moved:
+          type: integer
+          description: Entries renamed or moved outside e-drive; their node identity was kept (tombstones revived included).
+        missing:
+          type: integer
+          description: Nodes whose entry is no longer on disk, tombstoned for move detection and hidden from listings.
+        unchanged:
+          type: integer
+        pending:
+          type: integer
+          description: Files modified too recently, skipped until a later scan.
+        duration_ms:
+          type: integer
+          format: int64
+    ScanStatus:
+      type: object
+      required: [running, path, recursive, started_at, last_result, last_error]
+      properties:
+        running:
+          type: boolean
+        path:
+          type: [string, "null"]
+          description: Folder being scanned (null when idle).
+        recursive:
+          type: [boolean, "null"]
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        last_result:
+          description: Outcome of the last finished scan (null before the first one).
+          oneOf:
+            - type: "null"
+            - allOf:
+                - $ref: "#/components/schemas/ScanStats"
+                - type: object
+                  required: [path, recursive, finished_at]
+                  properties:
+                    path:
+                      type: string
+                    recursive:
+                      type: boolean
+                    finished_at:
+                      type: string
+                      format: date-time
+        last_error:
+          type: [string, "null"]
+          description: Error of the last finished scan, null if it succeeded.
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Version:
+      type: object
+      required: [version, instance_id]
+      properties:
+        version:
+          type: string
+          examples: ["1.0.0"]
+        instance_id:
+          type: string
+          format: uuid
+    TrashItem:
+      type: object
+      required: [id, node_id, original_path, name, is_dir, size, trashed_at, purge_after]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the trash entry (used to restore or purge it).
+        node_id:
+          type: string
+          format: uuid
+          description: Id the item had in the space; given back on restore.
+        original_path:
+          type: string
+          examples: ["/Documents/budget.xlsx"]
+        name:
+          type: string
+        is_dir:
+          type: boolean
+        size:
+          type: integer
+          format: int64
+          description: Bytes; for a folder, the sum of its indexed files.
+        trashed_at:
+          type: string
+          format: date-time
+        purge_after:
+          type: string
+          format: date-time
+          description: The item is deleted for good after this date.
+    FileVersion:
+      type: object
+      required: [version_no, size, created_at]
+      properties:
+        version_no:
+          type: integer
+          minimum: 1
+          description: Number of the version, unique for the file and never reused.
+        size:
+          type: integer
+          format: int64
+          description: Bytes.
+        created_at:
+          type: string
+          format: date-time
+          description: When this content stopped being the current one.
+    FileRef:
+      type: object
+      required: [space_id, node_id]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        node_id:
+          type: string
+          format: uuid
+    DuplicateMember:
+      type: object
+      required: [space_id, space_name, id, name, path, size, mtime, width, height, taken_at, camera, has_gps, media, favorite, albums, suggested, reason]
+      properties:
+        space_id:
+          type: string
+        space_name:
+          type: string
+        id:
+          type: string
+          description: Node id.
+        name:
+          type: string
+        path:
+          type: string
+          description: Path in the space, with a leading slash.
+        size:
+          type: integer
+          format: int64
+        mtime:
+          type: string
+          format: date-time
+        width:
+          type: [integer, "null"]
+          description: Displayed size of a picture in pixels, null when unknown.
+        height:
+          type: [integer, "null"]
+        taken_at:
+          type: [string, "null"]
+          format: date-time
+        camera:
+          type: [string, "null"]
+        has_gps:
+          type: boolean
+        media:
+          description: Media metadata and thumbnail state of a picture or video (the thumbnail is served by `getThumbnail`); null for other files.
+          oneOf:
+            - $ref: "#/components/schemas/Media"
+            - type: "null"
+        favorite:
+          type: boolean
+        albums:
+          type: integer
+          minimum: 0
+          description: Number of albums that contain the file.
+        suggested:
+          type: boolean
+          description: The original to keep (pre-selected).
+        reason:
+          type: [string, "null"]
+          description: |
+            Why it is suggested; only set on the suggested member. The criteria, in order: in an album or a favourite
+            (trashing would drop that link), highest resolution, most complete metadata, oldest, shortest path, path
+            order. The reason is the first criterion that sets the member apart from at least one other.
+    DuplicateGroup:
+      type: object
+      required: [id, kind, class, size, reclaimable_bytes, similarity, suggested_id, members]
+      properties:
+        id:
+          type: string
+          description: |
+            Stable while the group does not change: derived from the content hash (exact) or from the members (similar).
+        kind:
+          type: string
+          enum: [exact, similar]
+        class:
+          type: string
+          enum: [photos, documents, other]
+        size:
+          type: integer
+          format: int64
+          description: Size of every copy (exact groups), 0 for similar groups.
+        reclaimable_bytes:
+          type: integer
+          format: int64
+          description: |
+            What keeping a single file would free once the trash is emptied: size x (n-1) for an exact group; for a
+            similar group the total minus the largest file (an estimate).
+        similarity:
+          type: [integer, "null"]
+          description: Lowest similarity between two members in percent (similar groups), null otherwise.
+        suggested_id:
+          type: string
+          description: Node id of the suggested member.
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/DuplicateMember"
+    DuplicatesPage:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DuplicateGroup"
+        next_cursor:
+          type: [string, "null"]
+        total:
+          type: integer
+          description: Groups that match the filters.
+    DuplicatesSummary:
+      type: object
+      required: [groups, exact_groups, similar_groups, reclaimable_bytes, similar_bytes, pending_fingerprints, working, updated_at]
+      properties:
+        groups:
+          type: integer
+          description: exact_groups + similar_groups (the badge).
+        exact_groups:
+          type: integer
+        similar_groups:
+          type: integer
+        reclaimable_bytes:
+          type: integer
+          format: int64
+          description: Space freed (once the trash is emptied) by keeping one copy of every exact group.
+        similar_bytes:
+          type: integer
+          format: int64
+          description: The same estimate for the similar groups.
+        pending_fingerprints:
+          type: integer
+          description: Files still to be hashed in the current round.
+        working:
+          type: boolean
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the groups were last computed; null before the first round.
+    TrashedCopy:
+      type: object
+      required: [space_id, space_name, trash_id, path, size]
+      properties:
+        space_id:
+          type: string
+        space_name:
+          type: string
+        trash_id:
+          type: string
+          description: Restore it with `restoreTrashItem` (space_id, trash_id) to undo.
+        path:
+          type: string
+        size:
+          type: integer
+          format: int64
+    KeepResult:
+      type: object
+      required: [trashed, failed, freed_bytes]
+      properties:
+        trashed:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrashedCopy"
+        failed:
+          type: array
+          items:
+            type: object
+            required: [space_id, node_id, path, error]
+            properties:
+              space_id:
+                type: string
+              node_id:
+                type: string
+              path:
+                type: string
+              error:
+                type: string
+              code:
+                type: string
+        freed_bytes:
+          type: integer
+          format: int64
+          description: Size of the trashed files; the disk space is freed when the trash is emptied.
+    BatchResult:
+      type: object
+      required: [groups, files, bytes, failed, remaining, trashed]
+      properties:
+        groups:
+          type: integer
+        files:
+          type: integer
+        bytes:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+        remaining:
+          type: integer
+          description: Matching groups left after this call.
+        trashed:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrashedCopy"
+    HiddenItem:
+      type: object
+      required: [space_id, space_name, id, name, path, size, masked_at, media]
+      properties:
+        space_id:
+          type: string
+        space_name:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        size:
+          type: integer
+          format: int64
+        masked_at:
+          type: string
+          format: date-time
+        media:
+          oneOf:
+            - $ref: "#/components/schemas/Media"
+            - type: "null"
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [offline, suspended, scan_running, case_collision, read_only, cross_space_not_supported]
+          description: Present for typed conflicts.
+    BackupConfig:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        dest:
+          type: string
+          enum: ["", local, ssh]
+        path:
+          type: string
+          description: Directory of the destination (on the remote machine for `ssh`). Absolute.
+        host:
+          type: string
+        user:
+          type: string
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        excluded_spaces:
+          type: array
+          description: Ids of the spaces that are not backed up. A space created later is included.
+          items:
+            type: string
+        hour:
+          type: integer
+          minimum: 0
+          maximum: 23
+          description: Hour of the day (server local time) at which the daily backup starts.
+        keep_daily:
+          type: integer
+          minimum: 1
+          maximum: 60
+        keep_weekly:
+          type: integer
+          minimum: 0
+          maximum: 52
+        keep_monthly:
+          type: integer
+          minimum: 0
+          maximum: 60
+        db_copies:
+          type: integer
+          minimum: 1
+          maximum: 60
+          description: Number of nightly copies of the databases that are kept.
+    BackupRun:
+      type: object
+      required: [kind, started_at, finished_at, result, snapshot, bytes, error]
+      properties:
+        kind:
+          type: string
+          enum: [db, rsync]
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        result:
+          type: string
+          enum: [ok, error, canceled]
+        snapshot:
+          type: string
+        bytes:
+          type: integer
+          format: int64
+        error:
+          type: [string, "null"]
+          description: Why the run failed, or the warnings of a successful one.
+    BackupHostKey:
+      type: object
+      required: [type, fingerprint, state]
+      properties:
+        type:
+          type: string
+        fingerprint:
+          type: string
+        state:
+          type: string
+          enum: [unknown, trusted, changed]
+    BackupSnapshot:
+      type: object
+      required: [name, at, latest]
+      properties:
+        name:
+          type: string
+          description: "YYYY-MM-DDTHHMMSS, server local time."
+        at:
+          type: string
+          format: date-time
+        latest:
+          type: boolean
+    BackupOverview:
+      type: object
+      required: [config, tools, databases, public_key, host_key_accepted, spaces, running, last_run, next_run]
+      properties:
+        config:
+          $ref: "#/components/schemas/BackupConfig"
+        tools:
+          type: object
+          required: [rsync, ssh]
+          properties:
+            rsync:
+              $ref: "#/components/schemas/BackupTool"
+            ssh:
+              $ref: "#/components/schemas/BackupTool"
+        databases:
+          type: object
+          required: [count, size, last_at, last_run, next_at, copies]
+          properties:
+            count:
+              type: integer
+            size:
+              type: integer
+              format: int64
+            last_at:
+              type: [string, "null"]
+              format: date-time
+            last_run:
+              oneOf:
+                - $ref: "#/components/schemas/BackupRun"
+                - type: "null"
+            next_at:
+              type: string
+              format: date-time
+            copies:
+              type: array
+              items:
+                type: object
+                required: [name, at, size]
+                properties:
+                  name:
+                    type: string
+                  at:
+                    type: string
+                    format: date-time
+                  size:
+                    type: integer
+                    format: int64
+        public_key:
+          type: [string, "null"]
+        host_key_accepted:
+          type: boolean
+        spaces:
+          type: array
+          items:
+            type: object
+            required: [id, name, status, selected]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              status:
+                type: string
+              selected:
+                type: boolean
+        running:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [kind, phase, item, bytes, started_at]
+              properties:
+                kind:
+                  type: string
+                  enum: [db, rsync]
+                phase:
+                  type: string
+                item:
+                  type: string
+                bytes:
+                  type: integer
+                  format: int64
+                started_at:
+                  type: string
+                  format: date-time
+        last_run:
+          oneOf:
+            - $ref: "#/components/schemas/BackupRun"
+            - type: "null"
+        next_run:
+          type: [string, "null"]
+          format: date-time
+    BackupTool:
+      type: object
+      required: [found, version]
+      properties:
+        found:
+          type: boolean
+        version:
+          type: string
+    ImportSource:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [folder, url, drive]
+          description: "`folder`: archives or an extracted Takeout in a folder of the server. `url`: public https addresses. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
+        root:
+          type: string
+          enum: [import, data]
+          description: "Folder mode: the import folder or the data folder."
+        paths:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+          description: "Folder mode: archives or extracted Takeout folders, relative to the root."
+        urls:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+          description: "URL mode: addresses of archives. https only unless `EDRIVE_IMPORT_ALLOW_HTTP` is set; a Dropbox share link (`dl=0`) is turned into its direct download."
+    ImportRules:
+      type: object
+      additionalProperties: false
+      properties:
+        photos_space:
+          type: string
+          description: Space id that receives Google Photos; empty means Google Photos is not imported.
+        photos_folder:
+          type: string
+          description: Folder of that space (created when missing), e.g. `Photos/Google`.
+        drive_space:
+          type: string
+          description: Space id that receives Google Drive; empty means Google Drive is not imported.
+        drive_folder:
+          type: string
+        photos_layout:
+          type: string
+          enum: [albums, date]
+          default: albums
+          description: "`albums` keeps the folders of the Takeout (`Photos from 2020`, the albums); `date` files the photos by capture date, `YYYY/MM`."
+        albums:
+          type: boolean
+          description: Recreate the albums of Google Photos as virtual albums (an existing album of the same name is reused).
+        delete_archives:
+          type: boolean
+          description: Delete the archives of the import folder once the import ended without an error. Only for archive files of the import folder, never for a folder, the data folder or a download.
+    ImportRequest:
+      type: object
+      additionalProperties: false
+      required: [source, rules]
+      properties:
+        source:
+          $ref: "#/components/schemas/ImportSource"
+        rules:
+          $ref: "#/components/schemas/ImportRules"
+        dry_run:
+          type: boolean
+          description: Simulate. Everything is read, nothing is written.
+    ImportReportError:
+      type: object
+      required: [archive, path, reason]
+      properties:
+        archive:
+          type: string
+        path:
+          type: string
+        reason:
+          type: string
+    ImportAlbumReport:
+      type: object
+      required: [name, imported, duplicates]
+      properties:
+        name:
+          type: string
+        imported:
+          type: integer
+        duplicates:
+          type: integer
+    ImportDestination:
+      type: object
+      required: [space, space_name, folder, required_bytes, free_bytes]
+      properties:
+        space:
+          type: string
+        space_name:
+          type: string
+        folder:
+          type: string
+        required_bytes:
+          type: integer
+          format: int64
+          description: "What the import needs there (a simulation: what is really new)."
+        free_bytes:
+          type: integer
+          format: int64
+          description: Free space of the disk, -1 when unknown.
+    ImportReport:
+      type: object
+      required: [job_id, mode, dry_run, status, started_at, finished_at, duration_seconds, archives, imported, imported_bytes, duplicates, duplicate_bytes, unsupported, unsupported_by, errors, error_list, errors_truncated, metadata_files, albums, albums_created, destinations, archives_deleted, warnings, resumed]
+      properties:
+        job_id:
+          type: string
+        mode:
+          type: string
+        dry_run:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/ImportStatus"
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        duration_seconds:
+          type: integer
+          format: int64
+        archives:
+          type: array
+          items:
+            type: string
+        imported:
+          type: integer
+          description: "Files imported (for a simulation: that would be)."
+        imported_bytes:
+          type: integer
+          format: int64
+        duplicates:
+          type: integer
+          description: Files whose content was already in the destination space.
+        duplicate_bytes:
+          type: integer
+          format: int64
+        unsupported:
+          type: integer
+          description: Entries that are not imported (other Google products, the trash of Google Photos, links).
+        unsupported_by:
+          type: object
+          additionalProperties:
+            type: integer
+          description: The same, by reason.
+        errors:
+          type: integer
+        error_list:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportReportError"
+          description: The first 200 errors.
+        errors_truncated:
+          type: boolean
+        metadata_files:
+          type: integer
+          description: JSON sidecar files read.
+        albums:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportAlbumReport"
+        albums_created:
+          type: integer
+        destinations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportDestination"
+        archives_deleted:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        resumed:
+          type: boolean
+    ImportStatus:
+      type: string
+      enum: [running, done, failed, canceled, interrupted]
+      description: "`interrupted`: the server stopped while the job ran; it can be resumed."
+    ImportJob:
+      type: object
+      required: [id, mode, dry_run, status, created_at, started_at, finished_at, error, source, rules, report]
+      properties:
+        id:
+          type: string
+        mode:
+          type: string
+          enum: [folder, url, drive]
+        dry_run:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/ImportStatus"
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        error:
+          type: [string, "null"]
+        source:
+          $ref: "#/components/schemas/ImportSource"
+        rules:
+          $ref: "#/components/schemas/ImportRules"
+        report:
+          oneOf:
+            - $ref: "#/components/schemas/ImportReport"
+            - type: "null"
+    ImportProgress:
+      type: object
+      required: [job_id, dry_run, phase, item, done, total, bytes, started_at]
+      properties:
+        job_id:
+          type: string
+        dry_run:
+          type: boolean
+        phase:
+          type: string
+          description: "`Preparing`, `Downloading`, `Reading the archives`, `Importing`, `Simulating`, `Creating albums`."
+        item:
+          type: string
+          description: The archive or the entry being handled.
+        done:
+          type: integer
+          description: Files handled.
+        total:
+          type: integer
+          description: Files to handle, 0 while the archives are being read.
+        bytes:
+          type: integer
+          format: int64
+          description: Bytes handled (while downloading, bytes downloaded).
+        started_at:
+          type: string
+          format: date-time
+    ImportOverview:
+      type: object
+      required: [settings, running, jobs]
+      properties:
+        settings:
+          type: object
+          required: [import_dir, allow_http, max_download, drive_available]
+          properties:
+            import_dir:
+              type: [string, "null"]
+              description: The import folder (`EDRIVE_IMPORT_DIR`), null when none is configured.
+            allow_http:
+              type: boolean
+            max_download:
+              type: integer
+              format: int64
+              description: Largest archive a download accepts, in bytes.
+            drive_available:
+              type: boolean
+              description: Google Drive over OAuth (mode A); false, it needs an OAuth client of your own and is not implemented yet.
+        running:
+          oneOf:
+            - $ref: "#/components/schemas/ImportProgress"
+            - type: "null"
+        jobs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportJob"
+    ImportListing:
+      type: object
+      required: [root, path, groups, folders]
+      properties:
+        root:
+          type: string
+        path:
+          type: string
+        groups:
+          type: array
+          items:
+            type: object
+            required: [name, size, parts, missing]
+            properties:
+              name:
+                type: string
+              size:
+                type: integer
+                format: int64
+              parts:
+                type: array
+                items:
+                  type: object
+                  required: [name, path, size, modified_at, number]
+                  properties:
+                    name:
+                      type: string
+                    path:
+                      type: string
+                      description: "Path relative to the root: what `paths` of an import takes."
+                    size:
+                      type: integer
+                      format: int64
+                    modified_at:
+                      type: string
+                      format: date-time
+                    number:
+                      type: integer
+                      description: Part number, 0 for an archive that is not numbered.
+              missing:
+                type: array
+                items:
+                  type: integer
+                description: Numbers of the parts missing from the sequence.
+        folders:
+          type: array
+          items:
+            type: string

@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { describeError } from '../api/client'
+import { updateLink, type UpdateLinkInput } from '../api/links'
+import type { ShareLink } from '../api/types'
+import { endOfDay, localDay } from '../lib/links'
+import AppDialog from './AppDialog.vue'
+
+// Changes the options of a link: expiry (also to bring an expired link back), download limit, password,
+// and whether files can be downloaded. The address itself never changes here.
+const props = defineProps<{ link: ShareLink }>()
+const emit = defineEmits<{ close: []; saved: [link: ShareLink] }>()
+
+const day = ref(localDay(props.link.expires_at))
+const limit = ref(props.link.max_downloads > 0 ? props.link.max_downloads : null as number | null)
+const allowDownload = ref(props.link.allow_download)
+type PasswordMode = 'keep' | 'set' | 'remove'
+const passwordMode = ref<PasswordMode>('keep')
+const password = ref('')
+
+const busy = ref(false)
+const error = ref<string | null>(null)
+
+async function submit(): Promise<void> {
+  if (busy.value) return
+  const patch: UpdateLinkInput = {}
+  if (day.value !== localDay(props.link.expires_at)) {
+    const exp = endOfDay(day.value)
+    if (exp === null) {
+      error.value = 'Choose an expiry date.'
+      return
+    }
+    patch.expires_at = exp
+  }
+  const wanted = limit.value ?? 0
+  if (!Number.isInteger(wanted) || wanted < 0) {
+    error.value = 'The download limit must be a whole number, or empty for no limit.'
+    return
+  }
+  if (wanted !== props.link.max_downloads) patch.max_downloads = wanted
+  if (allowDownload.value !== props.link.allow_download) patch.allow_download = allowDownload.value
+  if (passwordMode.value === 'set') {
+    if (password.value.length < 8) {
+      error.value = 'The password must have at least 8 characters.'
+      return
+    }
+    patch.password = password.value
+  } else if (passwordMode.value === 'remove') patch.password = ''
+  if (Object.keys(patch).length === 0) {
+    emit('close')
+    return
+  }
+  busy.value = true
+  error.value = null
+  try {
+    emit('saved', await updateLink(props.link.id, patch))
+    emit('close')
+  } catch (e) {
+    error.value = describeError(e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <AppDialog :title="`Edit link to “${link.name}”`" :busy="busy" @close="emit('close')">
+    <form id="edit-link-form" class="form" novalidate @submit.prevent="submit">
+      <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
+      <div class="field">
+        <label for="edit-expiry">Expires on</label>
+        <input id="edit-expiry" v-model="day" class="input" type="date" />
+      </div>
+      <div class="field">
+        <label for="edit-limit">Download limit</label>
+        <input id="edit-limit" v-model.number="limit" class="input narrow" type="number" min="1" max="1000000" placeholder="None" />
+        <p class="hint">{{ link.downloads }} used so far. Empty means no limit.</p>
+      </div>
+      <div class="field">
+        <label class="check"><input v-model="allowDownload" type="checkbox" /> Allow downloads</label>
+      </div>
+      <fieldset class="field pw">
+        <legend class="label">Password</legend>
+        <label class="check"><input v-model="passwordMode" type="radio" value="keep" /> {{ link.has_password ? 'Keep the current password' : 'No password' }}</label>
+        <label class="check"><input v-model="passwordMode" type="radio" value="set" /> {{ link.has_password ? 'Set a new password' : 'Protect with a password' }}</label>
+        <input v-if="passwordMode === 'set'" v-model="password" class="input" type="password" autocomplete="new-password" placeholder="At least 8 characters" aria-label="New password" maxlength="256" />
+        <label v-if="link.has_password" class="check"><input v-model="passwordMode" type="radio" value="remove" /> Remove the password</label>
+      </fieldset>
+    </form>
+    <template #footer>
+      <button type="button" class="btn" @click="emit('close')">Cancel</button>
+      <button type="submit" form="edit-link-form" class="btn btn-primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
+    </template>
+  </AppDialog>
+</template>
+
+<style scoped>
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.narrow {
+  max-width: 160px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.pw {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+</style>

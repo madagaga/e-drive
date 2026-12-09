@@ -1,0 +1,13 @@
+.git
+.github
+.claude
+**/node_modules
+apps/server/internal/web/dist
+apps/mobile
+deploy/.env
+.env
+*.db
+*.db-wal
+*.db-shm
+*.md
+!apps/server/**/*.md

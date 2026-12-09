@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { activityUrl, driveUrl, parseRoute, settingsUrl, trashUrl } from './routes'
+
+describe('parseRoute', () => {
+  it('knows the top-level routes', () => {
+    expect(parseRoute('/')).toEqual({ name: 'home' })
+    expect(parseRoute('/setup')).toEqual({ name: 'setup' })
+    expect(parseRoute('/login')).toEqual({ name: 'login' })
+    expect(parseRoute('/photos')).toEqual({ name: 'photos' })
+    expect(parseRoute('/settings')).toEqual({ name: 'settings', tab: 'account' })
+    expect(parseRoute('/duplicates')).toEqual({ name: 'duplicates' })
+    expect(parseRoute('/archive')).toEqual({ name: 'archive' })
+    expect(parseRoute('/hidden')).toEqual({ name: 'hidden' })
+    expect(parseRoute('/links')).toEqual({ name: 'links' })
+    expect(parseRoute('/activity')).toEqual({ name: 'activity' })
+    expect(parseRoute('/nope')).toEqual({ name: 'notfound' })
+  })
+
+  it('addresses every settings tab', () => {
+    for (const tab of ['account', 'security', 'sessions', 'appearance', 'spaces', 'storage', 'backup', 'import', 'system', 'parameters', 'activity']) {
+      expect(parseRoute(`/settings/${tab}`)).toEqual({ name: 'settings', tab })
+      expect(parseRoute(settingsUrl(tab as never))).toEqual({ name: 'settings', tab })
+    }
+    expect(parseRoute('/settings/security/')).toEqual({ name: 'settings', tab: 'security' })
+    expect(parseRoute('/settings/nope')).toEqual({ name: 'notfound' })
+    expect(parseRoute('/settings/security/extra')).toEqual({ name: 'notfound' })
+    expect(settingsUrl()).toBe('/settings')
+    expect(activityUrl()).toBe('/settings/activity')
+  })
+
+  it('parses space folders', () => {
+    expect(parseRoute('/s/abc')).toEqual({ name: 'drive', spaceId: 'abc', path: '/' })
+    expect(parseRoute('/s/abc/Documents/My%20Files')).toEqual({
+      name: 'drive',
+      spaceId: 'abc',
+      path: '/Documents/My Files',
+    })
+  })
+
+  it('parses the trash and tells it from a folder named trash', () => {
+    expect(parseRoute('/s/abc/trash')).toEqual({ name: 'trash', spaceId: 'abc' })
+    expect(parseRoute('/s/abc/%74rash')).toEqual({ name: 'drive', spaceId: 'abc', path: '/trash' })
+    expect(parseRoute('/s/abc/docs/trash')).toEqual({ name: 'drive', spaceId: 'abc', path: '/docs/trash' })
+  })
+
+  it('rejects malformed escapes', () => {
+    expect(parseRoute('/s/abc/%E0%A4%A')).toEqual({ name: 'notfound' })
+  })
+})
+
+describe('driveUrl / trashUrl', () => {
+  it('round-trips awkward names', () => {
+    for (const p of ['/', '/a', '/a b/c#d', '/é/ü?x=1', '/trash', '/100%/a']) {
+      const url = driveUrl('sp1', p)
+      expect(parseRoute(url)).toEqual({ name: 'drive', spaceId: 'sp1', path: p })
+    }
+  })
+
+  it('does not collide with the trash route', () => {
+    expect(driveUrl('sp1', '/trash')).toBe('/s/sp1/%74rash')
+    expect(trashUrl('sp1')).toBe('/s/sp1/trash')
+  })
+})

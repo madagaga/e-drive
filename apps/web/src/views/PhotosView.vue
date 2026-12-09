@@ -1,0 +1,840 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
+import { deleteAlbum, getAlbum, removeFromAlbum, renameAlbum, reorderAlbum, setAlbumCover } from '../api/albums'
+import { describeError } from '../api/client'
+import { listPhotos, getPhotosSummary } from '../api/photos'
+import { addFavorite, removeFavorite, restoreTrashItem, trashNode } from '../api/spaces'
+import type { AlbumView, PhotoItem, PhotosSummary, SkippedSpace, TrashItem } from '../api/types'
+import AlbumPickerDialog from '../components/AlbumPickerDialog.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import Icon from '../components/Icon.vue'
+import NameDialog from '../components/NameDialog.vue'
+import PhotoTile from '../components/PhotoTile.vue'
+import { photosStateKey } from '../components/photosState'
+import PhotosAlbums from '../components/PhotosAlbums.vue'
+import PhotosScrubber from '../components/PhotosScrubber.vue'
+import PhotosSticky from '../components/PhotosSticky.vue'
+import SkippedNotice from '../components/SkippedNotice.vue'
+import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
+import { photoZoom } from '../composables/usePrefs'
+import { pushToast } from '../composables/useToasts'
+import { albumsTabUrl, dropOn, orderPayload, parsePhotosSource, refOf, sameOrder, sourceKey, timelineUrl } from '../lib/albums'
+import { parseView } from '../lib/lightbox'
+import { downloadNode } from '../lib/openNode'
+import { Pager } from '../lib/pager'
+import {
+  NARROW_WIDTH,
+  PHOTO_ZOOMS,
+  beforeParam,
+  buildLayout,
+  findBlock,
+  firstIndexInMonth,
+  itemAt,
+  photoKey,
+  rowHeightFor,
+  rowY,
+  sectionTop,
+  type PhotoZoom,
+} from '../lib/photoLayout'
+import { applyClick, clearSelection, emptySelection, type Selection } from '../lib/selection'
+import { navigate, useRoute } from '../router/useRoute'
+
+// The photo timeline of every space: justified rows grouped by day, virtualised (only the rows near the
+// viewport are in the DOM, positioned with transforms from a layout computed in lib/photoLayout), loaded page
+// by page with a cursor, with a date rail to jump around. The same layout shows the photos of a folder album
+// (also by date) and of a virtual album (in the order of the album, which can be changed by dragging); the
+// "Albums" tab lists them all. What is shown comes from the URL (lib/albums parsePhotosSource).
+
+const OVERSCAN = 600 // px rendered above and below the viewport
+const PAGE_LIMIT = 300
+const ZOOM_LABELS: Record<PhotoZoom, string> = { small: 'Small', medium: 'Medium', large: 'Large' }
+
+const { search } = useRoute()
+const source = computed(() => parsePhotosSource(search.value))
+const sKey = computed(() => sourceKey(source.value))
+const showsAlbums = computed(() => source.value.kind === 'albums')
+const isAlbum = computed(() => source.value.kind === 'album')
+const isFolder = computed(() => source.value.kind === 'folder')
+
+const scroller = ref<HTMLElement | null>(null)
+const scrollTop = ref(0)
+const viewportH = ref(800)
+const rawWidth = ref(0)
+
+const items = shallowRef<PhotoItem[]>([])
+const done = ref(false)
+const busy = ref(true) // the first page of the list is not there yet
+const jumping = ref(false)
+const loadError = ref<string | null>(null)
+const skipped = shallowRef<SkippedSpace[]>([])
+const summary = shallowRef<PhotosSummary | null>(null)
+const albumView = shallowRef<AlbumView | null>(null)
+const fromDate = ref(false) // the list starts at a date picked in the rail, not at the newest photo
+const loadedTotal = ref<number | null>(null)
+const sel = shallowRef<Selection>(emptySelection)
+const dialog = ref<'rename' | 'delete' | 'addToAlbum' | null>(null)
+const now = new Date()
+let alive = true
+
+// ---- Data ---------------------------------------------------------------------------------
+
+const pager = new Pager<PhotoItem>(
+  async (p, signal) => {
+    const s = source.value
+    if (s.kind === 'album') {
+      const res = await getAlbum(s.id, signal)
+      albumView.value = res
+      skipped.value = res.skipped_spaces
+      return { items: res.items, next_cursor: null }
+    }
+    const filter = s.kind === 'folder' ? { space: s.spaceId, folder: s.path } : {}
+    const res = await listPhotos({ ...p, ...filter, limit: PAGE_LIMIT }, signal)
+    skipped.value = res.skipped_spaces
+    return res
+  },
+  photoKey,
+  () => {
+    items.value = pager.items
+    done.value = pager.done
+    loadError.value = pager.error ? describeError(pager.error) : null
+  },
+)
+
+const tzOffset = (): number => -new Date().getTimezoneOffset()
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let reloadSeq = 0
+
+function summaryFilter() {
+  const s = source.value
+  return s.kind === 'folder' ? { space: s.spaceId, folder: s.path } : {}
+}
+
+async function loadSummary(): Promise<void> {
+  if (isAlbum.value) return
+  const key = sKey.value
+  try {
+    const res = await getPhotosSummary(tzOffset(), summaryFilter())
+    if (key === sKey.value) summary.value = res
+  } catch {
+    // keep the previous counts; the list itself reports errors
+  }
+  clearTimeout(pollTimer)
+  // While the media are being processed, keep an eye on the counts.
+  if (alive && (summary.value?.pending ?? 0) > 0) pollTimer = setTimeout(() => void loadSummary(), 4000)
+}
+
+/** (Re)loads the list from the newest photo, or from the newest one taken before `before`. */
+async function reload(before?: string): Promise<void> {
+  clearTimeout(jumpTimer)
+  const seq = ++reloadSeq
+  if (before === undefined) sel.value = clearSelection()
+  fromDate.value = before !== undefined
+  jumping.value = !busy.value
+  pager.reset(before)
+  await pager.loadNext()
+  if (seq !== reloadSeq || !alive) return // a newer reload took over
+  jumping.value = false
+  busy.value = false
+  if (scroller.value) scroller.value.scrollTop = 0
+  scrollTop.value = 0
+  if (before !== undefined && items.value.length === 0 && !loadError.value) return reload() // nothing that old
+  if (before === undefined || summary.value === null) {
+    await loadSummary()
+    if (before === undefined) loadedTotal.value = summary.value?.total ?? null
+  }
+}
+
+/** Loads what the URL says: the timeline (from a year, when asked), a folder album or a virtual album. */
+async function start(): Promise<void> {
+  const s = source.value
+  if (s.kind === 'albums') return
+  clearTimeout(pollTimer)
+  sel.value = clearSelection()
+  items.value = []
+  done.value = false
+  summary.value = null
+  albumView.value = null
+  loadedTotal.value = null
+  loadError.value = null
+  busy.value = true
+  await reload(s.kind === 'timeline' && s.year !== null ? beforeParam(s.year, 12) : undefined)
+}
+
+const stale = computed(() => summary.value !== null && loadedTotal.value !== null && summary.value.total !== loadedTotal.value)
+
+// ---- Layout and virtual window --------------------------------------------------------------
+
+const narrow = computed(() => rawWidth.value > 0 && rawWidth.value < NARROW_WIDTH)
+const pad = computed(() => (narrow.value ? 12 : 24))
+const layoutWidth = computed(() => Math.max(0, rawWidth.value - 2 * pad.value))
+const rowHeight = computed(() => rowHeightFor(photoZoom.value, narrow.value))
+const layout = computed(() => buildLayout(items.value, { width: layoutWidth.value, rowHeight: rowHeight.value, now, complete: done.value, flat: isAlbum.value }))
+// Two numbers, so that the list of rendered blocks (and the view) only changes when a row enters or leaves.
+const firstBlock = computed(() => findBlock(layout.value.blocks, scrollTop.value - OVERSCAN))
+const lastBlock = computed(() => findBlock(layout.value.blocks, scrollTop.value + viewportH.value + OVERSCAN))
+const visible = computed(() => layout.value.blocks.slice(firstBlock.value, lastBlock.value + 1))
+const canvasHeight = computed(() => layout.value.height + (done.value ? 24 : 72))
+
+provide(photosStateKey, { scrollTop, layout, items })
+
+let raf = 0
+function onScroll(): void {
+  if (raf) return
+  raf = requestAnimationFrame(() => {
+    raf = 0
+    if (scroller.value) scrollTop.value = scroller.value.scrollTop
+    maybeLoadMore()
+  })
+}
+
+function maybeLoadMore(): void {
+  if (pager.done || pager.loading || pager.error) return
+  if (layout.value.height - (scrollTop.value + viewportH.value) < viewportH.value * 2) void pager.loadNext()
+}
+
+/** Runs `change`, then puts the photo that was at the top of the viewport back at the top (the layout changed). */
+function keepAnchor(change: () => void): void {
+  const top = scrollTop.value
+  const anchor = top > 0 ? itemAt(layout.value, top) : -1
+  change()
+  if (anchor < 0) return
+  void nextTick(() => {
+    if (scroller.value) scroller.value.scrollTop = rowY(layout.value, anchor)
+  })
+}
+
+function setZoom(z: PhotoZoom): void {
+  if (z !== photoZoom.value) keepAnchor(() => (photoZoom.value = z))
+}
+
+let resizeTimer: ReturnType<typeof setTimeout> | undefined
+let observer: ResizeObserver | undefined
+function measure(): void {
+  const el = scroller.value
+  if (!el || el.clientWidth === 0) return // hidden (the Albums tab is showing): keep the layout it had
+  viewportH.value = el.clientHeight
+  if (rawWidth.value === 0) {
+    rawWidth.value = el.clientWidth
+    return
+  }
+  // The width drives the whole layout: wait until a window resize settles.
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => keepAnchor(() => (rawWidth.value = el.clientWidth)), 120)
+}
+
+// ---- Jumping ------------------------------------------------------------------------------
+
+let jumpTimer: ReturnType<typeof setTimeout> | undefined
+
+function onJump(year: number, month: number): void {
+  clearTimeout(jumpTimer)
+  const idx = firstIndexInMonth(items.value, year, month)
+  if (idx >= 0) {
+    if (scroller.value) scroller.value.scrollTop = sectionTop(layout.value, idx)
+    return
+  }
+  // Not loaded: start the list there. Dragging along the rail asks for many months: only the last one loads.
+  jumpTimer = setTimeout(() => void reload(beforeParam(year, month)), 150)
+}
+
+// ---- Selection and actions ----------------------------------------------------------------
+
+const selecting = computed(() => sel.value.ids.size > 0)
+
+function select(it: PhotoItem, e: MouseEvent | KeyboardEvent, toggle: boolean): void {
+  const mod = { ctrl: e.ctrlKey || e.metaKey || toggle, shift: e.shiftKey }
+  sel.value = applyClick(sel.value, items.value.map(photoKey), photoKey(it), mod)
+}
+
+function onActivate(it: PhotoItem, e: MouseEvent | KeyboardEvent): void {
+  const modified = e.ctrlKey || e.metaKey || e.shiftKey
+  if (modified || selecting.value) {
+    select(it, e, !modified)
+    return
+  }
+  openLightbox(it)
+}
+
+function selectDay(sec: number): void {
+  const s = layout.value.sections[sec]
+  if (!s) return
+  const ids = new Set(sel.value.ids)
+  for (let i = s.start; i < s.end; i++) ids.add(photoKey(items.value[i] as PhotoItem))
+  sel.value = { ids, anchor: photoKey(items.value[s.start] as PhotoItem), focus: null }
+}
+
+function selectedItems(): PhotoItem[] {
+  const ids = sel.value.ids
+  return items.value.filter((it) => ids.has(photoKey(it)))
+}
+
+const allFavorite = computed(() => {
+  const ids = sel.value.ids
+  if (ids.size === 0) return false
+  let n = 0
+  for (const it of items.value) {
+    if (!ids.has(photoKey(it))) continue
+    if (!it.favorite) return false
+    n++
+  }
+  return n > 0
+})
+
+async function toggleFavorite(): Promise<void> {
+  const targets = selectedItems()
+  if (targets.length === 0) return
+  const add = !targets.every((it) => it.favorite)
+  const changed = new Set<string>()
+  let firstError: unknown = null
+  for (const it of targets) {
+    if (it.favorite === add) continue
+    try {
+      if (add) await addFavorite(it.space_id, it.id)
+      else await removeFavorite(it.space_id, it.id)
+      changed.add(photoKey(it))
+    } catch (e) {
+      firstError ??= e
+    }
+  }
+  if (changed.size > 0) pager.update((all) => all.map((it) => (changed.has(photoKey(it)) ? { ...it, favorite: add } : it)))
+  if (firstError !== null) pushToast(describeError(firstError), { kind: 'error' })
+  else if (changed.size > 0) pushToast(add ? (changed.size === 1 ? 'Added to favourites' : `${changed.size} items added to favourites`) : 'Removed from favourites')
+}
+
+function downloadSelected(): void {
+  for (const it of selectedItems()) downloadNode(it.space_id, { kind: 'file', name: it.name, path: it.path })
+}
+
+async function trashSelected(): Promise<void> {
+  const targets = selectedItems()
+  if (targets.length === 0) return
+  const trashed: Array<{ spaceId: string; item: TrashItem }> = []
+  const gone = new Set<string>()
+  let firstError: unknown = null
+  for (const it of targets) {
+    try {
+      trashed.push({ spaceId: it.space_id, item: await trashNode(it.space_id, it.path) })
+      gone.add(photoKey(it))
+    } catch (e) {
+      firstError ??= e
+    }
+  }
+  sel.value = clearSelection()
+  if (gone.size > 0) pager.update((all) => all.filter((it) => !gone.has(photoKey(it))))
+  if (trashed.length > 0) {
+    pushToast(trashed.length === 1 ? `“${trashed[0]?.item.name}” moved to trash` : `${trashed.length} items moved to trash`, {
+      timeout: 10_000,
+      action: { label: 'Undo', run: () => undoTrash(trashed) },
+    })
+    void loadSummary()
+  }
+  if (firstError !== null) {
+    pushToast(`${targets.length - trashed.length} item(s) could not be moved to trash: ${describeError(firstError)}`, { kind: 'error' })
+  }
+}
+
+async function undoTrash(trashed: Array<{ spaceId: string; item: TrashItem }>): Promise<void> {
+  let restored = 0
+  let firstError: unknown = null
+  for (const t of trashed) {
+    try {
+      await restoreTrashItem(t.spaceId, t.item.id)
+      restored++
+    } catch (e) {
+      firstError ??= e
+    }
+  }
+  if (alive && restored > 0) await reload()
+  if (firstError !== null) pushToast(`Could not restore everything: ${describeError(firstError)}`, { kind: 'error' })
+  else pushToast(restored === 1 ? 'Item restored' : `${restored} items restored`, { kind: 'success' })
+}
+
+// ---- Albums -------------------------------------------------------------------------------
+
+const albumId = computed(() => (source.value.kind === 'album' ? source.value.id : ''))
+const albumName = computed(() => albumView.value?.album.name ?? '')
+const folderName = computed(() => {
+  const s = source.value
+  if (s.kind !== 'folder') return ''
+  const segs = s.path.split('/').filter(Boolean)
+  return segs[segs.length - 1] ?? 'Folder'
+})
+const title = computed(() => (isAlbum.value ? albumName.value || 'Album' : isFolder.value ? folderName.value : 'Photos'))
+const single = computed(() => (sel.value.ids.size === 1 ? (selectedItems()[0] ?? null) : null))
+
+async function removeSelectedFromAlbum(): Promise<void> {
+  const targets = selectedItems()
+  if (targets.length === 0) return
+  try {
+    await removeFromAlbum(albumId.value, targets.map(refOf))
+    const gone = new Set(targets.map(photoKey))
+    sel.value = clearSelection()
+    pager.update((all) => all.filter((it) => !gone.has(photoKey(it))))
+    pushToast(targets.length === 1 ? 'Removed from the album' : `${targets.length} items removed from the album`)
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  }
+}
+
+async function makeCover(): Promise<void> {
+  const it = single.value
+  if (!it) return
+  try {
+    await setAlbumCover(albumId.value, refOf(it))
+    if (albumView.value) albumView.value = { ...albumView.value, cover_id: it.id }
+    sel.value = clearSelection()
+    pushToast('Cover changed', { kind: 'success' })
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  }
+}
+
+async function rename(name: string): Promise<void> {
+  const a = await renameAlbum(albumId.value, name)
+  if (albumView.value) albumView.value = { ...albumView.value, album: { ...albumView.value.album, name: a.name } }
+}
+
+async function removeAlbum(): Promise<void> {
+  await deleteAlbum(albumId.value)
+  pushToast('Album deleted. Its photos were not touched.')
+  navigate(albumsTabUrl())
+}
+
+// Reordering by dragging (virtual albums): the dragged photo takes the place of the one it is dropped on.
+let dragKey: string | null = null
+const dropKey = ref<string | null>(null)
+
+function onDragStart(it: PhotoItem, e: DragEvent): void {
+  dragKey = photoKey(it)
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', it.name)
+  }
+}
+function onDragOver(it: PhotoItem, e: DragEvent): void {
+  if (dragKey === null) return
+  e.preventDefault()
+  dropKey.value = photoKey(it)
+}
+function onDragEnd(): void {
+  dragKey = null
+  dropKey.value = null
+}
+async function onDrop(it: PhotoItem, e: DragEvent): Promise<void> {
+  e.preventDefault()
+  const from = dragKey
+  onDragEnd()
+  if (from === null) return
+  const next = dropOn(items.value, photoKey, from, photoKey(it))
+  if (sameOrder(next, items.value, photoKey)) return
+  pager.update(() => next)
+  try {
+    await reorderAlbum(albumId.value, orderPayload(next))
+  } catch (err) {
+    pushToast(`Could not save the new order: ${describeError(err)}`, { kind: 'error' })
+    void reload()
+  }
+}
+
+function onKeydown(e: KeyboardEvent): void {
+  if (parseView(search.value)) return // the lightbox is open: Escape closes it
+  if (e.key === 'Escape' && selecting.value) sel.value = clearSelection()
+}
+
+// ---- Lightbox -----------------------------------------------------------------------------
+
+const lightboxToken = Symbol('photos')
+
+function onLightboxChange(e: LightboxChange): void {
+  const key = photoKey(e.item)
+  switch (e.type) {
+    case 'favorite':
+      pager.update((all) => all.map((it) => (photoKey(it) === key ? { ...it, favorite: e.value } : it)))
+      break
+    case 'rotate':
+      pager.update((all) => all.map((it) => (photoKey(it) === key ? { ...it, ...e.patch } : it)))
+      break
+    case 'trash':
+      pager.update((all) => all.filter((it) => photoKey(it) !== key))
+      void loadSummary()
+      break
+    case 'restore':
+      if (alive) void reload()
+      break
+  }
+}
+
+function syncLightbox(): void {
+  if (showsAlbums.value) return
+  setLightboxContext({ items: items.value, onChange: onLightboxChange, loadMore: () => void pager.loadNext(), hasMore: !done.value, label: title.value }, lightboxToken)
+}
+watch([items, done, showsAlbums], syncLightbox)
+
+// ---- Lifecycle ----------------------------------------------------------------------------
+
+onMounted(() => {
+  measure()
+  if (typeof ResizeObserver !== 'undefined' && scroller.value) {
+    observer = new ResizeObserver(measure)
+    observer.observe(scroller.value)
+  }
+  window.addEventListener('keydown', onKeydown)
+  syncLightbox()
+  void start()
+})
+
+watch(sKey, () => void start())
+
+onBeforeUnmount(() => {
+  alive = false
+  observer?.disconnect()
+  window.removeEventListener('keydown', onKeydown)
+  cancelAnimationFrame(raf)
+  clearTimeout(resizeTimer)
+  clearTimeout(jumpTimer)
+  clearTimeout(pollTimer)
+  pager.reset() // aborts the request in flight
+  clearLightboxContext(lightboxToken)
+})
+
+const indexing = computed(() => summary.value?.indexing ?? 0)
+const thumbsPending = computed(() => summary.value?.thumbnails_pending ?? 0)
+const empty = computed(() => {
+  if (busy.value || items.value.length > 0 || loadError.value) return false
+  return isAlbum.value ? true : summary.value !== null && summary.value.total === 0
+})
+const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
+</script>
+
+<template>
+  <section class="view" :style="{ '--photos-pad': `${pad}px` }">
+    <header class="head" :class="{ selecting }">
+      <template v-if="selecting">
+        <button type="button" class="icon-btn" aria-label="Clear selection" title="Clear selection (Esc)" @click="sel = clearSelection()">
+          <Icon name="x" />
+        </button>
+        <span class="count" role="status">{{ sel.ids.size }} selected</span>
+        <span class="grow" />
+        <button type="button" class="btn" :aria-pressed="allFavorite" @click="toggleFavorite">
+          <Icon name="star" :filled="allFavorite" />{{ allFavorite ? 'Unfavourite' : 'Favourite' }}
+        </button>
+        <button type="button" class="btn" @click="dialog = 'addToAlbum'"><Icon name="albumAdd" />Add to album…</button>
+        <button v-if="isAlbum && single" type="button" class="btn" @click="makeCover">Use as cover</button>
+        <button v-if="isAlbum" type="button" class="btn" @click="removeSelectedFromAlbum"><Icon name="x" />Remove from album</button>
+        <button type="button" class="btn" @click="downloadSelected"><Icon name="download" />Download</button>
+        <button type="button" class="btn" @click="trashSelected"><Icon name="trash" />Move to trash</button>
+      </template>
+      <template v-else>
+        <a v-if="isAlbum || isFolder" class="back" :href="albumsTabUrl()" aria-label="Back to the albums" title="Back to the albums" @click.prevent="navigate(albumsTabUrl())">
+          <Icon name="arrowLeft" />
+        </a>
+        <h1>{{ title }}</h1>
+        <div v-if="!isAlbum && !isFolder" class="tabs" role="tablist" aria-label="Photos">
+          <button type="button" role="tab" :aria-selected="!showsAlbums" @click="navigate(timelineUrl())">Timeline</button>
+          <button type="button" role="tab" :aria-selected="showsAlbums" @click="navigate(albumsTabUrl())">Albums</button>
+        </div>
+        <span v-if="!showsAlbums && items.length > 0 && indexing > 0" class="note" role="status">
+          <Icon name="refresh" :size="14" class="spin" />Indexing {{ photosLabel(indexing) }}…
+        </span>
+        <span v-else-if="!showsAlbums && items.length > 0 && thumbsPending > 0" class="note" role="status">
+          <Icon name="refresh" :size="14" class="spin" />Generating thumbnails: {{ thumbsPending }} left
+        </span>
+        <span class="grow" />
+        <template v-if="isAlbum && albumView">
+          <button type="button" class="btn" @click="dialog = 'rename'"><Icon name="pencil" />Rename</button>
+          <button type="button" class="btn" @click="dialog = 'delete'"><Icon name="trash" />Delete album</button>
+        </template>
+        <button v-if="fromDate && !showsAlbums" type="button" class="btn" @click="reload()"><Icon name="arrowUp" />Jump to newest</button>
+        <div v-if="!showsAlbums" class="zoom" role="group" aria-label="Thumbnail size">
+          <button v-for="z in PHOTO_ZOOMS" :key="z" type="button" :aria-pressed="photoZoom === z" @click="setZoom(z)">
+            {{ ZOOM_LABELS[z] }}
+          </button>
+        </div>
+      </template>
+    </header>
+
+    <PhotosAlbums v-if="showsAlbums" />
+
+    <SkippedNotice v-if="!showsAlbums" :spaces="skipped" />
+    <div v-if="stale && !showsAlbums" class="alert alert-info fresh" role="status">
+      <Icon name="photos" :size="16" />
+      <span>New photos are available.</span>
+      <button type="button" class="btn" @click="reload()">Refresh</button>
+    </div>
+
+    <div v-show="!showsAlbums" class="body">
+      <div ref="scroller" class="scroller" :class="{ dim: jumping }" @scroll.passive="onScroll">
+        <PhotosSticky v-if="!isAlbum" />
+        <div class="canvas" :style="{ height: `${canvasHeight}px`, margin: `0 ${pad}px` }">
+          <template v-for="(b, k) in visible" :key="firstBlock + k">
+            <div v-if="b.kind === 'row'" class="blk" :style="{ transform: `translateY(${b.y}px)`, height: `${b.h}px` }">
+              <PhotoTile
+                v-for="t in b.tiles"
+                :key="photoKey(items[t.i] as PhotoItem)"
+                :item="items[t.i] as PhotoItem"
+                :x="t.x"
+                :w="t.w"
+                :h="b.h"
+                :selected="sel.ids.has(photoKey(items[t.i] as PhotoItem))"
+                :selecting="selecting"
+                :draggable="isAlbum"
+                :dropping="dropKey === photoKey(items[t.i] as PhotoItem)"
+                @activate="onActivate(items[t.i] as PhotoItem, $event)"
+                @check="select(items[t.i] as PhotoItem, $event, true)"
+                @dragstart="onDragStart(items[t.i] as PhotoItem, $event)"
+                @dragover="onDragOver(items[t.i] as PhotoItem, $event)"
+                @dragend="onDragEnd"
+                @drop="onDrop(items[t.i] as PhotoItem, $event)"
+              />
+            </div>
+            <div v-else-if="b.kind === 'day'" class="blk day" :style="{ transform: `translateY(${b.y}px)`, height: `${b.h}px` }">
+              <h2>{{ b.label }}</h2>
+              <span v-if="b.count !== null" class="muted">{{ b.count === 1 ? '1 item' : `${b.count} items` }}</span>
+              <button type="button" class="pick" :aria-label="`Select all photos of ${b.label}`" @click="selectDay(b.sec)">Select</button>
+            </div>
+            <div v-else class="blk month" :style="{ transform: `translateY(${b.y}px)`, height: `${b.h}px` }">
+              <h2>{{ b.label }}</h2>
+            </div>
+          </template>
+          <div v-if="!done && items.length > 0" class="more" :style="{ transform: `translateY(${layout.height}px)` }">
+            <template v-if="loadError">
+              <span>{{ loadError }}</span>
+              <button type="button" class="btn" @click="pager.loadNext()">Try again</button>
+            </template>
+            <Icon v-else name="refresh" :size="20" class="spin" />
+          </div>
+        </div>
+      </div>
+
+      <div v-if="busy" class="state" aria-busy="true">
+        <Icon name="refresh" :size="28" class="spin" />
+        <p>Loading…</p>
+      </div>
+      <div v-else-if="loadError && items.length === 0" class="state" role="alert">
+        <Icon name="alert" :size="32" />
+        <p>{{ loadError }}</p>
+        <button type="button" class="btn" @click="reload()">Try again</button>
+      </div>
+      <div v-else-if="empty && !isAlbum && indexing > 0" class="state">
+        <Icon name="refresh" :size="36" class="spin" />
+        <p class="big">Your photos are being indexed</p>
+        <p>{{ photosLabel(indexing) }} {{ indexing === 1 ? 'is' : 'are' }} being indexed. They will appear here shortly.</p>
+      </div>
+      <div v-else-if="empty && !isAlbum && thumbsPending > 0" class="state">
+        <Icon name="refresh" :size="36" class="spin" />
+        <p class="big">Thumbnails are being generated</p>
+        <p>{{ photosLabel(thumbsPending) }} {{ thumbsPending === 1 ? 'is' : 'are' }} being processed. They will appear here shortly.</p>
+      </div>
+      <div v-else-if="empty && isAlbum" class="state">
+        <Icon name="album" :size="40" />
+        <p class="big">This album is empty.</p>
+        <p>Select photos in the timeline and choose “Add to album…”, or open a photo and use the album button.</p>
+      </div>
+      <div v-else-if="empty && isFolder" class="state">
+        <Icon name="photos" :size="40" />
+        <p class="big">No photos in this folder.</p>
+      </div>
+      <div v-else-if="empty" class="state">
+        <Icon name="photos" :size="40" />
+        <p class="big">No photos yet. Add a space containing images or upload some.</p>
+      </div>
+
+      <PhotosScrubber v-if="summary && summary.months.length > 0 && !isAlbum" :months="summary.months" @jump="onJump" />
+    </div>
+
+    <AlbumPickerDialog v-if="dialog === 'addToAlbum'" :items="selectedItems().map(refOf)" @close="dialog = null" @added="sel = clearSelection()" />
+    <NameDialog v-if="dialog === 'rename'" title="Rename album" label="Album name" confirm="Rename" :initial="albumName" :action="rename" @close="dialog = null" />
+    <ConfirmDialog v-if="dialog === 'delete'" title="Delete this album?" confirm="Delete album" :action="removeAlbum" @close="dialog = null">
+      <p>“{{ albumName }}” will be deleted. The photos stay where they are: nothing is removed from your folders.</p>
+    </ConfirmDialog>
+  </section>
+</template>
+
+<style scoped>
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 12px var(--photos-pad) 8px;
+}
+.head.selecting {
+  background: var(--color-accent-softer);
+}
+h1 {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.back {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--color-text);
+}
+.back:hover {
+  background: var(--color-hover);
+}
+.grow {
+  flex: 1 1 0;
+}
+.count {
+  font-size: 15px;
+  font-weight: 600;
+}
+.note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.zoom,
+.tabs {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--radius-input);
+  background: var(--color-surface-2);
+}
+.zoom button,
+.tabs button {
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.zoom button[aria-pressed='true'],
+.tabs button[aria-selected='true'] {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-1);
+}
+.fresh {
+  align-items: center;
+  margin: 0 var(--photos-pad) 8px;
+}
+.fresh .btn {
+  height: 28px;
+  margin-left: auto;
+}
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.scroller {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.scroller.dim {
+  opacity: 0.5;
+  transition: opacity var(--transition);
+}
+.canvas {
+  position: relative;
+}
+.blk {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  contain: layout style;
+}
+.day,
+.month {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding-bottom: 8px;
+}
+.day h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.month h2 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+}
+.muted {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.pick {
+  height: 28px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+.day:hover .pick,
+.pick:focus-visible {
+  opacity: 1;
+}
+.pick:hover {
+  background: var(--color-hover);
+}
+.more {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 72px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.state {
+  position: absolute;
+  inset: 0 64px 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+.state p {
+  margin: 0;
+}
+.state .big {
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .state {
+    right: 48px;
+  }
+}
+</style>

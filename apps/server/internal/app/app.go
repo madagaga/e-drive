@@ -1,0 +1,488 @@
+// Package app wires the components together (config, storage, HTTP, front end).
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	nethttp "net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"e-drive/internal/admin"
+	"e-drive/internal/albums"
+	"e-drive/internal/audit"
+	"e-drive/internal/auth"
+	"e-drive/internal/backup"
+	"e-drive/internal/config"
+	"e-drive/internal/dedup"
+	"e-drive/internal/doctext"
+	"e-drive/internal/domain"
+	edhttp "e-drive/internal/http"
+	"e-drive/internal/importer"
+	"e-drive/internal/links"
+	"e-drive/internal/media"
+	"e-drive/internal/photos"
+	"e-drive/internal/search"
+	"e-drive/internal/settings"
+	"e-drive/internal/space"
+	"e-drive/internal/storage"
+	"e-drive/internal/storage/local"
+	"e-drive/internal/store/sqlite"
+	"e-drive/internal/sysinfo"
+	"e-drive/internal/upload"
+	"e-drive/internal/web"
+)
+
+const shutdownTimeout = 15 * time.Second
+
+// Core holds the opened stores and the use cases. The CLI uses it without
+// starting the HTTP server.
+type Core struct {
+	Store  *sqlite.Store
+	Spaces *space.Service
+	Auth   *auth.Service
+	Search search.Searcher
+	Photos photos.Service
+	Media  *media.Service
+	Text   *doctext.Service
+	Albums *albums.Service
+	Dedup  *dedup.Service
+	Links  *links.Service
+	Audit  *audit.Log
+	// Settings are the runtime-editable settings; Admin builds the diagnostics of the settings page.
+	Settings *settings.Service
+	Admin    *admin.Service
+	// Backup makes the consistent copies of the databases and runs the optional rsync backup (PLAN D45).
+	Backup *backup.Service
+	// Import imports a Google Takeout from an import folder or a public address (PLAN 4.4.7, L6).
+	Import *importer.Service
+	nodes  *sqlite.SpaceDBs
+	cfg    config.Config
+	log    *slog.Logger
+}
+
+type options struct {
+	space space.Config
+	auth  auth.Config
+	media media.Config
+	text  doctext.Config
+	dedup dedup.Config
+}
+
+// WithDedupConfig adjusts the duplicates service (tests shorten the debounce and lower the minimum size).
+func WithDedupConfig(f func(*dedup.Config)) Option { return func(o *options) { f(&o.dedup) } }
+
+// lateTrash gives the duplicates service the space service, which is built after it (the space service needs the
+// duplicates kick).
+type lateTrash struct{ s *space.Service }
+
+func (l *lateTrash) Trash(ctx context.Context, spaceID, path string) (domain.TrashItem, error) {
+	return l.s.Trash(ctx, spaceID, path)
+}
+
+// WithPDFExtractor replaces the PDF text extractor (tests inject a fake; by default pdftotext is
+// looked up in the PATH when the text service starts).
+func WithPDFExtractor(p doctext.PDFExtractor) Option { return func(o *options) { o.text.PDF = p } }
+
+// WithThumbnailer replaces the thumbnail generator (tests inject a fake; by
+// default vipsthumbnail and ffmpeg are looked up in the PATH when the media
+// service starts).
+func WithThumbnailer(t media.Thumbnailer) Option { return func(o *options) { o.media.Thumbnailer = t } }
+
+// WithMediaWorkers sets the number of image workers of the media service.
+func WithMediaWorkers(n int) Option { return func(o *options) { o.media.Workers = n } }
+
+// Option customizes Open (tests inject a clock or a storage driver wrapper).
+type Option func(*options)
+
+// WithDrivers replaces the storage driver factory.
+func WithDrivers(f storage.Factory) Option { return func(o *options) { o.space.Drivers = f } }
+
+// WithClock replaces the clock used by scans and the scheduler.
+func WithClock(now func() time.Time) Option { return func(o *options) { o.space.Now = now } }
+
+// WithTrashRename replaces the rename used to move items into the trash (tests simulate a cross-volume move).
+func WithTrashRename(f func(oldpath, newpath string) error) Option {
+	return func(o *options) { o.space.Rename = f }
+}
+
+// WithSchedulerTick sets how often the scheduler looks for due spaces.
+func WithSchedulerTick(d time.Duration) Option {
+	return func(o *options) { o.space.SchedulerTick = d }
+}
+
+// WithAuthClock replaces the clock used by sessions, TOTP and rate limiting.
+func WithAuthClock(now func() time.Time) Option { return func(o *options) { o.auth.Now = now } }
+
+// WithAuthParams replaces the initial Argon2id parameters (tests use cheap ones).
+func WithAuthParams(p auth.Params) Option { return func(o *options) { o.auth.Params = p } }
+
+// Open creates the state directory, opens system.db (migrating it) and wires
+// the space service. Per-space databases are opened lazily and recreated when
+// missing.
+func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Option) (*Core, error) {
+	if err := os.MkdirAll(cfg.StateDir, 0o750); err != nil {
+		return nil, fmt.Errorf("create state dir: %w", err)
+	}
+	st, err := sqlite.Open(ctx, filepath.Join(cfg.StateDir, "system.db"))
+	if err != nil {
+		return nil, fmt.Errorf("open system db: %w", err)
+	}
+	nodes := sqlite.NewSpaceDBs()
+	set, err := settings.New(ctx, settings.Config{
+		Store: st, Log: log, EnvSet: cfg.EnvSet,
+		Defaults: settings.Values{
+			MaxUploadSize: cfg.MaxUploadSize, MiniScan: cfg.MiniScan, ScanInterval: cfg.ScanInterval,
+			ScanStableAfter: cfg.ScanStableAfter, LinkMaxDays: cfg.LinkMaxDays, AuditRetention: cfg.AuditRetention,
+		},
+	})
+	if err != nil {
+		st.Close()
+		return nil, fmt.Errorf("load settings: %w", err)
+	}
+	o := options{space: space.Config{
+		Spaces:   st,
+		Nodes:    nodes,
+		Drivers:  local.Factory,
+		StateDir: cfg.StateDir,
+		DataDir:  cfg.DataDir,
+		Log:      log,
+		Live:     set,
+	}, auth: auth.Config{Store: st, Log: log}}
+	for _, opt := range opts {
+		opt(&o)
+	}
+	o.media.Spaces, o.media.Nodes, o.media.Drivers = st, nodes, o.space.Drivers
+	o.media.StateDir, o.media.Log, o.media.Now = cfg.StateDir, log, o.space.Now
+	// Similar pictures are grouped from the perceptual hashes the thumbnails produce: once a backfill is done,
+	// the duplicates are computed again (dedupSvc is built below; Drained only runs after Serve starts).
+	var dedupSvc *dedup.Service
+	o.media.Drained = func(id string) { dedupSvc.Kick(id) }
+	mediaSvc := media.New(o.media)
+	o.space.MediaKick = mediaSvc.Kick
+	o.text.Spaces, o.text.Nodes, o.text.Drivers = st, nodes, o.space.Drivers
+	o.text.StateDir, o.text.Log, o.text.Now = cfg.StateDir, log, o.space.Now
+	textSvc := doctext.New(o.text)
+	o.space.TextKick = textSvc.Kick
+	late := &lateTrash{}
+	o.dedup.Spaces, o.dedup.Nodes, o.dedup.Drivers = st, nodes, o.space.Drivers
+	o.dedup.Reviews, o.dedup.Albums, o.dedup.Trash = st, st, late
+	o.dedup.Log, o.dedup.Now = log, o.space.Now
+	dedupSvc = dedup.New(o.dedup)
+	o.space.DedupKick = dedupSvc.Kick
+	spaceSvc, authSvc := space.New(o.space), auth.New(o.auth)
+	late.s = spaceSvc
+	dedupSvc.SetScanning(func(ctx context.Context, id string) bool {
+		st, err := spaceSvc.ScanStatus(ctx, id)
+		return err == nil && st.Running
+	})
+	core := &Core{
+		Settings: set,
+		Text:     textSvc, Dedup: dedupSvc,
+		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc,
+		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
+		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log},
+		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Log: log, Now: o.space.Now}),
+		Audit:  audit.New(st, log, o.space.Now),
+		Links: links.New(links.Config{
+			Store: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Hasher: authSvc, Log: log, Now: o.space.Now,
+			MaxDaysFn: set.LinkMaxDays,
+		}),
+	}
+	tools := &sysinfo.ToolDetector{}
+	core.Backup = backup.New(backup.Deps{
+		Store: st, Settings: st, Spaces: spaceSvc, Writer: spaceWriter{spaceSvc}, StateDir: cfg.StateDir, Tools: tools,
+		Audit: core.Audit, Log: log, Now: o.space.Now,
+		InstanceID: func(ctx context.Context) (string, error) {
+			inst, err := st.Instance(ctx)
+			return inst.ID, err
+		},
+	})
+	core.Import = importer.New(importer.Config{
+		Store: st, Spaces: importSpaces{spaces: spaceSvc, store: st, nodes: nodes, drivers: o.space.Drivers}, Albums: core.Albums,
+		Audit: core.Audit, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, DataDir: cfg.DataDir, AllowHTTP: cfg.ImportAllowHTTP,
+		MaxDownload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
+	})
+	core.Admin = admin.New(admin.Config{
+		Spaces: spaceSvc, Nodes: nodes, StateDir: cfg.StateDir, Media: mediaSvc, Text: textSvc, Dedup: dedupSvc,
+		Startup: startupSettings(cfg), Started: time.Now(), Log: log, Tools: tools,
+		Extra: func(ctx context.Context) []admin.Alert {
+			var out []admin.Alert
+			for _, a := range core.Backup.Alerts(ctx) {
+				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "backup"})
+			}
+			for _, a := range core.Import.Alerts(ctx) {
+				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "import"})
+			}
+			return out
+		},
+	})
+	return core, nil
+}
+
+// spaceWriter lets the backup restore files through the write path of the space service.
+type spaceWriter struct{ s *space.Service }
+
+func (w spaceWriter) Mkdir(ctx context.Context, spaceID, parent, name string) error {
+	_, err := w.s.Mkdir(ctx, spaceID, parent, name, false)
+	return err
+}
+
+func (w spaceWriter) Ingest(ctx context.Context, spaceID, parent, filename, srcPath string) error {
+	_, err := w.s.Ingest(ctx, space.IngestRequest{SpaceID: spaceID, ParentPath: parent, Filename: filename, SrcPath: srcPath})
+	return err
+}
+
+func importDir(d string) string {
+	if d == "" {
+		return "none"
+	}
+	return d
+}
+
+// startupSettings lists the values that only the environment can set, for the read-only part of the settings page.
+func startupSettings(cfg config.Config) []admin.StartupSetting {
+	proxies := make([]string, 0, len(cfg.TrustedProxies))
+	for _, p := range cfg.TrustedProxies {
+		proxies = append(proxies, p.String())
+	}
+	list := func(s []string) string {
+		if len(s) == 0 {
+			return "none"
+		}
+		return strings.Join(s, ", ")
+	}
+	yesNo := func(b bool) string {
+		if b {
+			return "yes"
+		}
+		return "no"
+	}
+	return []admin.StartupSetting{
+		{Key: "state_dir", Env: "EDRIVE_STATE_DIR", Label: "State directory", Value: cfg.StateDir},
+		{Key: "data_dir", Env: "EDRIVE_DATA_DIR", Label: "Data directory", Value: cfg.DataDir},
+		{Key: "listen", Env: "EDRIVE_LISTEN", Label: "Listen address", Value: cfg.Listen},
+		{Key: "trusted_proxies", Env: "EDRIVE_TRUSTED_PROXIES", Label: "Trusted proxies", Value: list(proxies)},
+		{Key: "insecure_cookies", Env: "EDRIVE_INSECURE_COOKIES", Label: "Insecure cookies", Value: yesNo(cfg.InsecureCookies)},
+		{Key: "import_dir", Env: "EDRIVE_IMPORT_DIR", Label: "Import folder", Value: importDir(cfg.ImportDir)},
+		{Key: "import_allow_http", Env: "EDRIVE_IMPORT_ALLOW_HTTP", Label: "Import from http addresses", Value: yesNo(cfg.ImportAllowHTTP)},
+	}
+}
+
+// Maintain purges what has outlived its retention: expired sessions, old audit events, links that ended long
+// ago. It runs hourly while the server is up.
+func (c *Core) Maintain(ctx context.Context) {
+	if err := c.Auth.Cleanup(ctx); err != nil {
+		c.log.Warn("session cleanup failed", "err", err)
+	}
+	if n, err := c.Audit.Purge(ctx, c.Settings.AuditRetention()); err != nil {
+		c.log.Warn("audit purge failed", "err", err)
+	} else if n > 0 {
+		c.log.Info("audit events purged", "count", n)
+	}
+	if _, err := c.Links.Purge(ctx, time.Now().Add(-linkPurgeAfter)); err != nil {
+		c.log.Warn("link purge failed", "err", err)
+	}
+}
+
+// linkPurgeAfter is how long a revoked or expired link stays in the list of links.
+const linkPurgeAfter = 90 * 24 * time.Hour
+
+// Close closes all databases.
+func (c *Core) Close() error {
+	c.Backup.Close() // a running backup is canceled before the databases close
+	c.Import.Close() // a running import stops (it can be resumed) before the databases close
+	return errors.Join(c.nodes.Close(), c.Store.Close())
+}
+
+// Handler builds the full HTTP handler (API, uploads, front end).
+func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Handler, error) {
+	uploads, err := upload.New(upload.Config{
+		TmpDir:    filepath.Join(c.cfg.StateDir, "tmp", "uploads"),
+		MaxSize:   c.cfg.MaxUploadSize,
+		MaxSizeFn: c.Settings.MaxUploadSize,
+		Ingester:  c.Spaces,
+		Log:       c.log,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init uploads: %w", err)
+	}
+	return edhttp.NewHandler(edhttp.Deps{
+		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
+		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup,
+		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
+		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import,
+	}), nil
+}
+
+// Serve starts the server and blocks until ctx is canceled.
+func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Logger) error {
+	core, err := Open(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer core.Close()
+
+	inst, err := core.Store.Instance(ctx)
+	if err != nil {
+		return fmt.Errorf("load instance: %w", err)
+	}
+	log.Info("instance ready", "instance_id", inst.ID, "version", version)
+
+	// Periodic scans run in-process until shutdown.
+	schedCtx, stopSched := context.WithCancel(ctx)
+	schedDone := make(chan struct{})
+	go func() {
+		defer close(schedDone)
+		core.Spaces.RunScheduler(schedCtx)
+	}()
+	defer func() {
+		stopSched()
+		select {
+		case <-schedDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("scheduler did not stop in time")
+		}
+	}()
+	// Thumbnails and metadata are produced in the background until shutdown.
+	mediaCtx, stopMedia := context.WithCancel(ctx)
+	mediaDone := make(chan struct{})
+	go func() {
+		defer close(mediaDone)
+		core.Media.Run(mediaCtx)
+	}()
+	defer func() {
+		stopMedia()
+		select {
+		case <-mediaDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("media workers did not stop in time")
+		}
+	}()
+	// Document text is extracted in the background until shutdown.
+	textCtx, stopText := context.WithCancel(ctx)
+	textDone := make(chan struct{})
+	go func() {
+		defer close(textDone)
+		core.Text.Run(textCtx)
+	}()
+	defer func() {
+		stopText()
+		select {
+		case <-textDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("document text worker did not stop in time")
+		}
+	}()
+	// Duplicate fingerprints and groups are computed in the background until shutdown.
+	dedupCtx, stopDedup := context.WithCancel(ctx)
+	dedupDone := make(chan struct{})
+	go func() {
+		defer close(dedupDone)
+		core.Dedup.Run(dedupCtx)
+	}()
+	defer func() {
+		stopDedup()
+		select {
+		case <-dedupDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("duplicates worker did not stop in time")
+		}
+	}()
+	// The nightly database copy and the optional rsync backup run on their schedule until shutdown.
+	backupCtx, stopBackup := context.WithCancel(ctx)
+	backupDone := make(chan struct{})
+	go func() {
+		defer close(backupDone)
+		core.Backup.Run(backupCtx)
+	}()
+	defer func() {
+		stopBackup()
+		select {
+		case <-backupDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("backup did not stop in time")
+		}
+	}()
+	p := core.Auth.Calibrate(auth.DefaultHashTarget)
+	log.Info("password hashing calibrated", "algorithm", "argon2id", "memory_kib", p.Memory, "iterations", p.Time, "parallelism", p.Parallelism)
+	if _, required, err := core.Auth.EnsureSetupToken(ctx); err != nil { // logs the one-time token at WARN
+		return fmt.Errorf("setup token: %w", err)
+	} else if !required {
+		log.Info("account configured")
+	}
+	if cfg.InsecureCookies {
+		log.Warn("EDRIVE_INSECURE_COOKIES is set: session cookies are sent without the Secure flag, use only for local development over http")
+	}
+	go func() { // purge expired sessions, old audit events and ended links
+		core.Maintain(ctx)
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				core.Maintain(ctx)
+			}
+		}
+	}()
+	mounts, err := DetectMounts(cfg.DataDir)
+	if err != nil {
+		log.Warn("mount detection failed", "data_dir", cfg.DataDir, "err", err)
+	}
+	log.Info("mounts detected", "data_dir", cfg.DataDir, "count", len(mounts), "mounts", mounts)
+
+	handler, err := core.Handler(version, web.Handler())
+	if err != nil {
+		return err
+	}
+	srv := &nethttp.Server{
+		Addr:              cfg.Listen,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", cfg.Listen)
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		return fmt.Errorf("http server: %w", err)
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	if err := <-errCh; err != nil && !errors.Is(err, nethttp.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// DetectMounts lists the subdirectories of dataDir (one per space/mount).
+func DetectMounts(dataDir string) ([]string, error) {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}

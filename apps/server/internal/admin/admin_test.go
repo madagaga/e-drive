@@ -1,0 +1,195 @@
+package admin
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"e-drive/internal/dedup"
+	"e-drive/internal/doctext"
+	"e-drive/internal/domain"
+	"e-drive/internal/media"
+	"e-drive/internal/sysinfo"
+)
+
+type fakeSpaces struct{ spaces []domain.Space }
+
+func (f fakeSpaces) List(context.Context) ([]domain.Space, error) { return f.spaces, nil }
+func (f fakeSpaces) ScanStatus(_ context.Context, id string) (domain.ScanStatus, error) {
+	if id == "a" {
+		return domain.ScanStatus{Running: true, LastError: "boom"}, nil
+	}
+	return domain.ScanStatus{}, nil
+}
+
+type fakeMedia struct{ cleared bool }
+
+func (m *fakeMedia) Status() media.Status {
+	return media.Status{Queued: 3, Running: 1, Failed: 2, LastError: "bad"}
+}
+func (m *fakeMedia) ClearCache() (int, int64, error) {
+	m.cleared = true
+	return 2, 20, nil
+}
+
+type fakeText struct{}
+
+func (fakeText) Status() doctext.Status {
+	return doctext.Status{Working: true, Failed: 1, LastError: "pdf"}
+}
+
+type fakeDedup struct{}
+
+func (fakeDedup) Summary() dedup.Summary { return dedup.Summary{PendingFingerprints: 7, Working: true} }
+
+// nodesNone is a NodeStores that cannot open anything (the counts are then unknown).
+type nodesNone struct{}
+
+func (nodesNone) For(context.Context, domain.Space) (domain.NodeStore, error) {
+	return nil, errors.New("no store")
+}
+func (nodesNone) Close() error { return nil }
+
+func tools(found ...string) *sysinfo.ToolDetector {
+	set := map[string]bool{}
+	for _, f := range found {
+		set[f] = true
+	}
+	return &sysinfo.ToolDetector{
+		Lookup: func(n string) (string, error) {
+			if set[n] {
+				return "/bin/" + n, nil
+			}
+			return "", errors.New("missing")
+		},
+		Version: func(context.Context, string, []string, bool) string { return "9.9" },
+	}
+}
+
+func setup(t *testing.T, disk func(string) (sysinfo.Disk, error), found ...string) (*Service, *fakeMedia, string) {
+	t.Helper()
+	root := t.TempDir()
+	m := &fakeMedia{}
+	s := New(Config{
+		Spaces: fakeSpaces{spaces: []domain.Space{
+			{ID: "a", Name: "Photos", Root: root, Status: domain.SpaceActive, FsID: "dev1"},
+			{ID: "b", Name: "Docs", Root: root, Status: domain.SpaceActive, FsID: "dev1"}, // same filesystem
+		}},
+		Nodes: nodesNone{}, StateDir: t.TempDir(), Media: m, Text: fakeText{}, Dedup: fakeDedup{}, Tools: tools(found...),
+		Disk: disk, Started: time.Now().Add(-time.Hour),
+	})
+	return s, m, root
+}
+
+func fixedDisk(total, free uint64) func(string) (sysinfo.Disk, error) {
+	return func(string) (sysinfo.Disk, error) {
+		return sysinfo.Disk{Total: total, Used: total - free, Free: free}, nil
+	}
+}
+
+func TestStorageCountsEachFilesystemOnce(t *testing.T) {
+	s, _, _ := setup(t, fixedDisk(1000, 400))
+	rep, err := s.Storage(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.TotalBytes != 1000 || rep.UsedBytes != 600 {
+		t.Errorf("total %d used %d, want 1000 and 600 (the shared filesystem counts once)", rep.TotalBytes, rep.UsedBytes)
+	}
+	if len(rep.Spaces) != 2 || !rep.Spaces[0].Shared || !rep.Spaces[1].Shared {
+		t.Errorf("spaces = %+v", rep.Spaces)
+	}
+}
+
+func TestAlertsToolsDiskAndOfflineSpace(t *testing.T) {
+	s, _, root := setup(t, fixedDisk(1000, 50), "vipsthumbnail", "ffmpeg") // pdftotext missing, disk 95% full
+	alerts, err := s.Alerts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]Alert{}
+	for _, a := range alerts {
+		ids[a.ID] = a
+	}
+	if a, ok := ids["tool.pdftotext"]; !ok || a.Tab != "system" || !strings.Contains(a.Message, "pdftotext") {
+		t.Errorf("missing-tool alert: %+v", alerts)
+	}
+	if _, ok := ids["tool.ffmpeg"]; ok {
+		t.Error("alert for a tool that is installed")
+	}
+	if a, ok := ids["disk.a"]; !ok || a.Tab != "storage" {
+		t.Errorf("disk alert: %+v", alerts)
+	}
+	if _, ok := ids["disk.b"]; ok {
+		t.Error("the shared filesystem must be reported once")
+	}
+
+	// Not full, every tool present: nothing to report.
+	s2, _, _ := setup(t, fixedDisk(1000, 500), "vipsthumbnail", "ffmpeg", "pdftotext")
+	if alerts, _ := s2.Alerts(context.Background()); len(alerts) != 0 {
+		t.Errorf("unexpected alerts: %+v", alerts)
+	}
+
+	// The folder of a space disappears: critical alert, listed first.
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	alerts, _ = s.Alerts(context.Background())
+	if len(alerts) == 0 || alerts[0].Severity != SeverityCritical || alerts[0].Tab != "spaces" {
+		t.Errorf("alerts = %+v", alerts)
+	}
+}
+
+func TestSystemReportsWorkersAndTools(t *testing.T) {
+	s, _, _ := setup(t, fixedDisk(1000, 500), "ffmpeg")
+	rep, err := s.System(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.GoVersion == "" || rep.Arch == "" || rep.Uptime < time.Hour || len(rep.Tools) != 3 {
+		t.Errorf("report = %+v", rep)
+	}
+	byID := map[string]Worker{}
+	for _, w := range rep.Workers {
+		byID[w.ID] = w
+	}
+	if w := byID["thumbnails"]; w.Queued != 3 || w.Running != 1 || w.Failed != 2 || w.LastError != "bad" {
+		t.Errorf("thumbnails: %+v", w)
+	}
+	if w := byID["documents"]; w.Running != 1 || w.Failed != 1 {
+		t.Errorf("documents: %+v", w)
+	}
+	if w := byID["duplicates"]; w.Queued != 7 || w.Running != 1 {
+		t.Errorf("duplicates: %+v", w)
+	}
+	if w := byID["scans"]; w.Running != 1 || w.Failed != 1 || w.LastError != "boom" {
+		t.Errorf("scans: %+v", w)
+	}
+}
+
+func TestClearThumbnailsInvalidatesTheStateMeasure(t *testing.T) {
+	s, m, _ := setup(t, fixedDisk(1000, 500))
+	dir := s.cfg.StateDir
+	p := filepath.Join(dir, "cache", "thumbs", "ab", "x.webp")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, make([]byte, 40), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rep, _ := s.Storage(context.Background(), true); rep.State.Thumbnails != 40 {
+		t.Fatalf("thumbnails = %d", rep.State.Thumbnails)
+	}
+	_ = os.Remove(p) // what the real cache clearing does
+	files, bytes, err := s.ClearThumbnails(context.Background())
+	if err != nil || !m.cleared || files != 2 || bytes != 20 {
+		t.Fatalf("clear = %d %d %v", files, bytes, err)
+	}
+	if rep, _ := s.Storage(context.Background(), true); rep.State.Thumbnails != 0 {
+		t.Errorf("thumbnails = %d after clearing, the cached measure must be dropped", rep.State.Thumbnails)
+	}
+}

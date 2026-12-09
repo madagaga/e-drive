@@ -1,0 +1,147 @@
+// Route table of the SPA: pure functions turning a pathname into a route and back.
+//
+//   /setup                first-run setup
+//   /login
+//   /                     home (redirects to the last/first space)
+//   /photos               photo timeline of all spaces
+//   /search?q=...         search results (the query is not part of the route)
+//   /inbox                files waiting to be sorted, all spaces
+//   /favorites            favourites of all spaces
+//   /duplicates           exact copies and similar pictures to review
+//   /archive              archived pictures
+//   /hidden               files hidden from the e-drive views
+//   /settings             the Settings page, on its Account tab
+//   /settings/:tab        account, security, sessions, appearance, spaces, storage, backup, import, system, parameters, activity
+//   /links                shared (public) links
+//   /activity             redirects to /settings/activity
+//   /s/:spaceId/*path     folder of a space (path "/" at the root)
+//   /s/:spaceId/trash     trash of a space
+//
+// A root folder literally named "trash" is addressed as /s/:spaceId/%74rash so that it
+// cannot be mistaken for the trash view.
+
+import { normalizePath } from '../lib/paths'
+import { isSettingsTab, type SettingsTab } from '../lib/settings'
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'setup' }
+  | { name: 'login' }
+  | { name: 'photos' }
+  | { name: 'search' }
+  | { name: 'favorites' }
+  | { name: 'inbox' }
+  | { name: 'duplicates' }
+  | { name: 'archive' }
+  | { name: 'hidden' }
+  | { name: 'settings'; tab: SettingsTab }
+  | { name: 'links' }
+  | { name: 'activity' }
+  | { name: 'drive'; spaceId: string; path: string }
+  | { name: 'trash'; spaceId: string }
+  | { name: 'notfound' }
+
+function decodeSegment(s: string): string | null {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return null
+  }
+}
+
+export function parseRoute(pathname: string): Route {
+  const raw = pathname.split('/').filter((s) => s !== '')
+  const head = raw[0]
+  if (head === undefined) return { name: 'home' }
+  if (raw.length === 1) {
+    if (head === 'setup') return { name: 'setup' }
+    if (head === 'login') return { name: 'login' }
+    if (head === 'photos') return { name: 'photos' }
+    if (head === 'search') return { name: 'search' }
+    if (head === 'favorites') return { name: 'favorites' }
+    if (head === 'inbox') return { name: 'inbox' }
+    if (head === 'duplicates') return { name: 'duplicates' }
+    if (head === 'archive') return { name: 'archive' }
+    if (head === 'hidden') return { name: 'hidden' }
+    if (head === 'settings') return { name: 'settings', tab: 'account' }
+    if (head === 'links') return { name: 'links' }
+    if (head === 'activity') return { name: 'activity' }
+    return { name: 'notfound' }
+  }
+  if (head === 'settings') {
+    const tab = decodeSegment(raw[1] ?? '')
+    return raw.length === 2 && tab !== null && isSettingsTab(tab) ? { name: 'settings', tab } : { name: 'notfound' }
+  }
+  if (head !== 's') return { name: 'notfound' }
+
+  const spaceId = decodeSegment(raw[1] ?? '')
+  if (spaceId === null || spaceId === '') return { name: 'notfound' }
+  if (raw.length === 3 && raw[2] === 'trash') return { name: 'trash', spaceId }
+
+  const segs: string[] = []
+  for (const r of raw.slice(2)) {
+    const d = decodeSegment(r)
+    if (d === null) return { name: 'notfound' }
+    segs.push(d)
+  }
+  return { name: 'drive', spaceId, path: '/' + segs.join('/') }
+}
+
+function encodeSegment(s: string, first: boolean): string {
+  const e = encodeURIComponent(s)
+  return first && e === 'trash' ? '%74rash' : e
+}
+
+export function driveUrl(spaceId: string, path = '/'): string {
+  const segs = normalizePath(path).split('/').filter((s) => s !== '')
+  const tail = segs.map((s, i) => encodeSegment(s, i === 0)).join('/')
+  return `/s/${encodeURIComponent(spaceId)}/${tail}`.replace(/\/$/, '') || '/'
+}
+
+export function trashUrl(spaceId: string): string {
+  return `/s/${encodeURIComponent(spaceId)}/trash`
+}
+
+/** Search results page; an empty query gives the bare /search page. */
+export function searchUrl(q: string, kind?: string): string {
+  if (q === '') return '/search'
+  return `/search?q=${encodeURIComponent(q)}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`
+}
+
+export function favoritesUrl(): string {
+  return '/favorites'
+}
+
+/** The Settings page; without a tab, its default one (Account). */
+export function settingsUrl(tab?: SettingsTab): string {
+  return tab ? `/settings/${tab}` : '/settings'
+}
+
+export function inboxUrl(): string {
+  return '/inbox'
+}
+
+export function duplicatesUrl(): string {
+  return '/duplicates'
+}
+
+export function archiveUrl(): string {
+  return '/archive'
+}
+
+export function hiddenUrl(): string {
+  return '/hidden'
+}
+
+export function linksUrl(): string {
+  return '/links'
+}
+
+export function activityUrl(): string {
+  return settingsUrl('activity')
+}
+
+/** A folder of a space with one of its items selected once it is listed. */
+export function revealUrl(spaceId: string, folderPath: string, nodeId: string): string {
+  return `${driveUrl(spaceId, folderPath)}?select=${encodeURIComponent(nodeId)}`
+}

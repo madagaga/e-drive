@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest'
+import type { ArchiveGroup, ImportJob, ImportProgress, ImportReport } from '../api/imports'
+import {
+  buildRequest,
+  canResume,
+  defaultForm,
+  durationLabel,
+  formFromJob,
+  groupSelected,
+  groupSummary,
+  missingWarning,
+  parentFolder,
+  parseUrls,
+  progressLine,
+  progressPercent,
+  reportLines,
+  spaceWarning,
+  statusView,
+  toggleGroup,
+  unsupportedLines,
+  validateFolder,
+  validateImportForm,
+  validateUrl,
+} from './imports'
+
+function group(over: Partial<ArchiveGroup> = {}): ArchiveGroup {
+  const part = (n: number) => ({ name: `takeout-001-${String(n).padStart(3, '0')}.zip`, path: `takeout-001-${String(n).padStart(3, '0')}.zip`, size: 1024 ** 3, modified_at: '', number: n })
+  return { name: 'takeout-001', size: 3 * 1024 ** 3, parts: [part(1), part(2), part(3)], missing: [], ...over }
+}
+
+function report(over: Partial<ImportReport> = {}): ImportReport {
+  return {
+    job_id: 'j', mode: 'folder', dry_run: false, status: 'done', started_at: '', finished_at: '', duration_seconds: 5, archives: [],
+    imported: 8, imported_bytes: 2048, duplicates: 1, duplicate_bytes: 100, unsupported: 4, unsupported_by: { 'Gmail is not imported': 3, 'In the Google Photos trash': 1 },
+    errors: 0, error_list: [], errors_truncated: false, metadata_files: 4, albums: [{ name: 'Trip', imported: 2, duplicates: 1 }], albums_created: 1,
+    destinations: [], archives_deleted: [], warnings: [], resumed: false, ...over,
+  }
+}
+
+function validForm() {
+  return { ...defaultForm(), selected: ['takeout-001-001.zip'], photosSpace: 's1', driveSpace: 's1' }
+}
+
+describe('parseUrls and validateUrl', () => {
+  it('splits on blanks and newlines and drops duplicates', () => {
+    expect(parseUrls('https://a/x.zip\n  https://b/y.zip \nhttps://a/x.zip\n\n')).toEqual(['https://a/x.zip', 'https://b/y.zip'])
+    expect(parseUrls('   ')).toEqual([])
+  })
+
+  it('accepts https, and http only when the server does', () => {
+    expect(validateUrl('https://example.com/a.zip', false)).toBeNull()
+    expect(validateUrl('http://example.com/a.zip', false)).toMatch(/https/)
+    expect(validateUrl('http://example.com/a.zip', true)).toBeNull()
+    expect(validateUrl('ftp://example.com/a.zip', true)).toMatch(/https/)
+    expect(validateUrl('not an address', false)).toMatch(/not an address/)
+    expect(validateUrl('https://user:pw@example.com/a.zip', false)).toMatch(/user name/)
+  })
+})
+
+describe('validateImportForm', () => {
+  it('accepts a complete form', () => {
+    expect(validateImportForm(validForm(), false)).toBeNull()
+  })
+
+  it('needs a source', () => {
+    expect(validateImportForm({ ...validForm(), selected: [] }, false)).toMatch(/archive/)
+    expect(validateImportForm({ ...validForm(), mode: 'url', urls: '' }, false)).toMatch(/address/)
+    expect(validateImportForm({ ...validForm(), mode: 'url', urls: 'http://x.example/a.zip' }, false)).toMatch(/https/)
+    expect(validateImportForm({ ...validForm(), mode: 'url', urls: 'https://x.example/a.zip' }, false)).toBeNull()
+  })
+
+  it('needs a destination for what is imported', () => {
+    expect(validateImportForm({ ...validForm(), photosSpace: '' }, false)).toMatch(/Photos/)
+    expect(validateImportForm({ ...validForm(), photosEnabled: false, driveEnabled: false }, false)).toMatch(/or both/)
+    expect(validateImportForm({ ...validForm(), photosEnabled: false, photosSpace: '' }, false)).toBeNull()
+    expect(validateImportForm({ ...validForm(), driveFolder: '../up' }, false)).toMatch(/\.\./)
+  })
+
+  it('refuses to delete what is not an archive of the import folder', () => {
+    expect(validateImportForm({ ...validForm(), deleteArchives: true }, false)).toBeNull()
+    expect(validateImportForm({ ...validForm(), deleteArchives: true, root: 'data' }, false)).toMatch(/import folder/)
+    expect(validateImportForm({ ...validForm(), deleteArchives: true, selected: ['extracted'] }, false)).toMatch(/not folders/)
+    expect(validateImportForm({ ...validForm(), deleteArchives: true, mode: 'url', urls: 'https://a.example/x.zip' }, false)).toMatch(/import folder/)
+  })
+
+  it('checks a folder', () => {
+    expect(validateFolder('Photos/Google')).toBeNull()
+    expect(validateFolder('')).toBeNull()
+    expect(validateFolder('a/../b')).toMatch(/\.\./)
+    expect(validateFolder('a\\b')).toMatch(/backslash/)
+  })
+})
+
+describe('buildRequest and formFromJob', () => {
+  it('builds the request of a folder import', () => {
+    const f = { ...validForm(), driveEnabled: false, layout: 'date' as const, deleteArchives: true }
+    expect(buildRequest(f, true)).toEqual({
+      dry_run: true,
+      source: { kind: 'folder', root: 'import', paths: ['takeout-001-001.zip'] },
+      rules: {
+        photos_space: 's1', photos_folder: 'Photos/Google', drive_space: '', drive_folder: 'Google Drive', photos_layout: 'date', albums: true, delete_archives: true,
+      },
+    })
+  })
+
+  it('builds the request of a download, and never deletes there', () => {
+    const f = { ...validForm(), mode: 'url' as const, urls: ' https://a.example/x.zip\nhttps://a.example/x.zip ', deleteArchives: true }
+    const r = buildRequest(f, false)
+    expect(r.source).toEqual({ kind: 'url', urls: ['https://a.example/x.zip'] })
+    expect(r.rules.delete_archives).toBe(false)
+    expect(r.dry_run).toBe(false)
+  })
+
+  it('has no albums without Google Photos', () => {
+    expect(buildRequest({ ...validForm(), photosEnabled: false }, false).rules.albums).toBe(false)
+  })
+
+  it('restores the form of a job', () => {
+    const f = { ...validForm(), driveEnabled: false, layout: 'date' as const, albums: false }
+    const r = buildRequest(f, true)
+    const back = formFromJob({ source: r.source, rules: r.rules })
+    expect(back.selected).toEqual(f.selected)
+    expect(back.photosSpace).toBe('s1')
+    expect(back.driveEnabled).toBe(false)
+    expect(back.layout).toBe('date')
+    expect(back.albums).toBe(false)
+  })
+})
+
+describe('archives', () => {
+  it('summarizes a group and its gaps', () => {
+    expect(groupSummary(group())).toBe('3 parts, 3.0 GB')
+    expect(groupSummary(group({ parts: [group().parts[0]!], size: 1024 ** 3 }))).toBe('1 file, 1.0 GB')
+    expect(missingWarning(group())).toBe('')
+    expect(missingWarning(group({ missing: [2] }))).toBe('Part 002 is missing.')
+    expect(missingWarning(group({ missing: [2, 5] }))).toBe('Parts 002, 005 are missing.')
+  })
+
+  it('selects and unselects the parts of a group together', () => {
+    const g = group()
+    const on = toggleGroup(g, ['other.zip'], true)
+    expect(on).toEqual(['other.zip', ...g.parts.map((p) => p.path)])
+    expect(groupSelected(g, on)).toBe(true)
+    expect(groupSelected(g, on.slice(0, 2))).toBe(false)
+    expect(toggleGroup(g, on, false)).toEqual(['other.zip'])
+    expect(toggleGroup(g, on, true)).toEqual(on) // no duplicate
+  })
+
+  it('finds the parent folder', () => {
+    expect(parentFolder('a/b/c')).toBe('a/b')
+    expect(parentFolder('a')).toBe('')
+    expect(parentFolder('')).toBe('')
+  })
+})
+
+describe('progress and results', () => {
+  const p = (over: Partial<ImportProgress> = {}): ImportProgress => ({
+    job_id: 'j', dry_run: false, phase: 'Importing', item: 'x', done: 120, total: 4000, bytes: 1.2 * 1024 ** 3, started_at: '', ...over,
+  })
+
+  it('writes one line for the running job', () => {
+    expect(progressLine(p())).toBe('Importing: 120 of 4,000 files (1.2 GB)')
+    expect(progressLine(p({ phase: 'Reading the archives', total: 0, item: 'a.zip' }))).toBe('Reading the archives: a.zip')
+    expect(progressLine(p({ phase: 'Downloading', item: 'address 1 of 2', bytes: 5 * 1024 ** 2 }))).toBe('Downloading address 1 of 2 (5.0 MB)')
+    expect(progressLine(p({ phase: 'Preparing', total: 0, item: '' }))).toBe('Preparing')
+  })
+
+  it('computes the percentage', () => {
+    expect(progressPercent(p())).toBe(3)
+    expect(progressPercent(p({ total: 0 }))).toBeNull()
+    expect(progressPercent(p({ done: 9999 }))).toBe(100)
+  })
+
+  it('presents the state of a job', () => {
+    expect(statusView({ status: 'running', report: null })).toEqual({ tone: 'run', text: 'Running' })
+    expect(statusView({ status: 'done', report: report() }).tone).toBe('ok')
+    expect(statusView({ status: 'done', report: report({ errors: 2 }) }).text).toBe('Finished with errors')
+    expect(statusView({ status: 'interrupted', report: null }).tone).toBe('warn')
+    expect(statusView({ status: 'failed', report: null }).tone).toBe('bad')
+  })
+
+  it('knows what can be resumed', () => {
+    const job = (status: ImportJob['status'], dry_run = false) => ({ status, dry_run })
+    expect(canResume(job('interrupted'))).toBe(true)
+    expect(canResume(job('canceled'))).toBe(true)
+    expect(canResume(job('failed'))).toBe(true)
+    expect(canResume(job('done'))).toBe(false)
+    expect(canResume(job('running'))).toBe(false)
+    expect(canResume(job('canceled', true))).toBe(false) // a simulation is run again
+  })
+
+  it('sums up a report, in the conditional for a simulation', () => {
+    expect(reportLines(report())).toEqual([
+      '8 files imported (2.0 KB)',
+      '1 file skipped: the same content is already there (100 B)',
+      '4 entries not imported',
+      '4 metadata files read, kept in the database only',
+      '1 album (1 created)',
+    ])
+    const sim = reportLines(report({ dry_run: true, errors: 1 }))
+    expect(sim[0]).toBe('8 files would be imported (2.0 KB)')
+    expect(sim).toContain('1 album')
+    expect(sim).toContain('1 error')
+  })
+
+  it('lists the reasons, most frequent first', () => {
+    expect(unsupportedLines(report())).toEqual(['Gmail is not imported: 3', 'In the Google Photos trash: 1'])
+  })
+
+  it('warns when there is no room', () => {
+    const d = (required: number, free: number) => ({ destinations: [{ space: 's', space_name: 'Photos', folder: '/', required_bytes: required, free_bytes: free }] })
+    expect(spaceWarning(d(10 * 1024 ** 3, 1024 ** 3))).toMatch(/Photos has 1.0 GB free and the import needs 10.0 GB/)
+    expect(spaceWarning(d(1, 1024))).toBe('')
+    expect(spaceWarning(d(1024 ** 4, -1))).toBe('') // unknown room
+  })
+
+  it('formats durations', () => {
+    expect(durationLabel(5)).toBe('5 s')
+    expect(durationLabel(125)).toBe('2 min 5 s')
+    expect(durationLabel(7500)).toBe('2 h 5 min')
+  })
+})

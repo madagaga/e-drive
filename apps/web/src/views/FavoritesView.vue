@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { describeError } from '../api/client'
+import { listFavorites } from '../api/spaces'
+import type { SearchHit, SkippedSpace } from '../api/types'
+import HitList from '../components/HitList.vue'
+import Icon from '../components/Icon.vue'
+import SkippedNotice from '../components/SkippedNotice.vue'
+
+const items = shallowRef<SearchHit[]>([])
+const skipped = shallowRef<SkippedSpace[]>([])
+const loading = ref(true)
+const error = ref<string | null>(null)
+let ctrl: AbortController | null = null
+
+async function load(): Promise<void> {
+  ctrl?.abort()
+  const mine = new AbortController()
+  ctrl = mine
+  loading.value = true
+  try {
+    const res = await listFavorites(mine.signal)
+    if (mine.signal.aborted) return
+    items.value = res.items
+    skipped.value = res.skipped_spaces
+    error.value = null
+  } catch (e) {
+    if (mine.signal.aborted) return
+    items.value = []
+    error.value = describeError(e)
+  } finally {
+    if (!mine.signal.aborted) loading.value = false
+  }
+}
+
+void load()
+onBeforeUnmount(() => ctrl?.abort())
+
+// Removing a favourite takes it off this page at once.
+function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
+  if (favorite) {
+    items.value = items.value.map((h) => (h === hit ? { ...h, node: { ...h.node, favorite } } : h))
+  } else {
+    items.value = items.value.filter((h) => h !== hit)
+  }
+}
+</script>
+
+<template>
+  <section class="view">
+    <div class="head">
+      <h1>Favourites</h1>
+    </div>
+    <SkippedNotice :spaces="skipped" />
+
+    <div v-if="error" class="state" role="alert">
+      <Icon name="alert" :size="32" />
+      <p>{{ error }}</p>
+      <button type="button" class="btn" @click="load">Try again</button>
+    </div>
+    <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
+      <Icon name="refresh" :size="28" class="spin" />
+      <p>Loading…</p>
+    </div>
+    <div v-else-if="items.length === 0" class="state">
+      <Icon name="star" :size="40" />
+      <p class="big">No favourites yet</p>
+      <p>Select a file or folder and choose “Add to favourites” to find it here.</p>
+    </div>
+    <HitList v-else :items="items" label="Favourites" @favorite-changed="onFavoriteChanged" />
+  </section>
+</template>
+
+<style scoped>
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+}
+.head {
+  padding: 20px 24px 8px;
+}
+h1 {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+.state p {
+  margin: 0;
+}
+.state .big {
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+</style>

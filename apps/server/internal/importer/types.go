@@ -1,0 +1,155 @@
+package importer
+
+import (
+	"fmt"
+	"path"
+	"strings"
+	"time"
+
+	"e-drive/internal/domain"
+)
+
+// SourceSpec says where the archives of a job come from. It is stored with the job as JSON.
+type SourceSpec struct {
+	// Kind is domain.ImportModeFolder or domain.ImportModeURL (domain.ImportModeDrive is not available yet).
+	Kind string `json:"kind"`
+	// Root and Paths (folder mode): the archives or extracted trees to read, relative to RootImport or RootData.
+	Root  string   `json:"root,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	// URLs (url mode): public addresses of archives.
+	URLs []string `json:"urls,omitempty"`
+}
+
+// maxSources bounds the archives of one job.
+const maxSources = 200
+
+// Rules are the choices of one import.
+type Rules struct {
+	// PhotosSpace and PhotosFolder are where Google Photos goes; no space means Google Photos is not imported.
+	PhotosSpace  string `json:"photos_space"`
+	PhotosFolder string `json:"photos_folder"`
+	// DriveSpace and DriveFolder are where Google Drive goes; no space means Google Drive is not imported.
+	DriveSpace  string `json:"drive_space"`
+	DriveFolder string `json:"drive_folder"`
+	// PhotosLayout is LayoutAlbums (keep the folders of the Takeout, the default) or LayoutDate (YYYY/MM).
+	PhotosLayout string `json:"photos_layout"`
+	// Albums recreates the albums of Google Photos as virtual albums.
+	Albums bool `json:"albums"`
+	// DeleteArchives deletes the archives of the import folder once everything was imported without an error.
+	DeleteArchives bool `json:"delete_archives"`
+}
+
+func cleanFolder(p string) (string, error) {
+	if strings.ContainsRune(p, 0) || strings.Contains(p, `\`) {
+		return "", fmt.Errorf("invalid folder %q: %w", p, domain.ErrInvalid)
+	}
+	for _, el := range strings.Split(p, "/") {
+		if el == ".." {
+			return "", fmt.Errorf("invalid folder %q: %w", p, domain.ErrInvalid)
+		}
+	}
+	return strings.TrimPrefix(path.Clean("/"+p), "/"), nil
+}
+
+// normalize validates the rules and fills in the defaults.
+func (r *Rules) normalize() error {
+	var err error
+	if r.PhotosFolder, err = cleanFolder(strings.TrimSpace(r.PhotosFolder)); err != nil {
+		return err
+	}
+	if r.DriveFolder, err = cleanFolder(strings.TrimSpace(r.DriveFolder)); err != nil {
+		return err
+	}
+	if r.PhotosSpace == "" && r.DriveSpace == "" {
+		return fmt.Errorf("choose a destination for Google Photos or for Google Drive: %w", domain.ErrInvalid)
+	}
+	switch r.PhotosLayout {
+	case "":
+		r.PhotosLayout = LayoutAlbums
+	case LayoutAlbums, LayoutDate:
+	default:
+		return fmt.Errorf("photos_layout must be %q or %q: %w", LayoutAlbums, LayoutDate, domain.ErrInvalid)
+	}
+	if r.PhotosSpace == "" {
+		r.Albums = false
+	}
+	return nil
+}
+
+// Request asks for an import.
+type Request struct {
+	Source SourceSpec `json:"source"`
+	Rules  Rules      `json:"rules"`
+	// DryRun makes the job a simulation: everything is read, nothing is written.
+	DryRun bool `json:"dry_run"`
+}
+
+// Report is the outcome of a job: what it imported (or would import, for a simulation), skipped and failed on.
+type Report struct {
+	JobID           string    `json:"job_id"`
+	Mode            string    `json:"mode"`
+	DryRun          bool      `json:"dry_run"`
+	Status          string    `json:"status"`
+	StartedAt       time.Time `json:"started_at"`
+	FinishedAt      time.Time `json:"finished_at"`
+	DurationSeconds int64     `json:"duration_seconds"`
+	// Archives are the archives and folders that were read.
+	Archives []string `json:"archives"`
+
+	Imported       int   `json:"imported"`
+	ImportedBytes  int64 `json:"imported_bytes"`
+	Duplicates     int   `json:"duplicates"`
+	DuplicateBytes int64 `json:"duplicate_bytes"`
+	// Unsupported counts the entries that are not imported, by reason ("Gmail is not imported").
+	Unsupported     int            `json:"unsupported"`
+	UnsupportedBy   map[string]int `json:"unsupported_by"`
+	Errors          int            `json:"errors"`
+	ErrorList       []ReportError  `json:"error_list"`
+	ErrorsTruncated bool           `json:"errors_truncated"`
+	MetadataFiles   int            `json:"metadata_files"`
+	Albums          []AlbumReport  `json:"albums"`
+	AlbumsCreated   int            `json:"albums_created"`
+	Destinations    []Destination  `json:"destinations"`
+	ArchivesDeleted []string       `json:"archives_deleted"`
+	Warnings        []string       `json:"warnings"`
+	Resumed         bool           `json:"resumed"`
+}
+
+// ReportError is one entry that failed.
+type ReportError struct {
+	Archive string `json:"archive"`
+	Path    string `json:"path"`
+	Reason  string `json:"reason"`
+}
+
+// AlbumReport counts the files of one album of Google Photos.
+type AlbumReport struct {
+	Name       string `json:"name"`
+	Imported   int    `json:"imported"`
+	Duplicates int    `json:"duplicates"`
+}
+
+// Destination is where files go, with what they need and the room there is.
+type Destination struct {
+	Space         string `json:"space"`
+	SpaceName     string `json:"space_name"`
+	Folder        string `json:"folder"`
+	RequiredBytes int64  `json:"required_bytes"`
+	// FreeBytes is the free space of the disk, -1 when unknown.
+	FreeBytes int64 `json:"free_bytes"`
+}
+
+// Progress is what a running job reports.
+type Progress struct {
+	JobID     string
+	DryRun    bool
+	Phase     string
+	Archive   string
+	Item      string
+	Done      int   // entries handled
+	Total     int   // entries to handle, 0 while still counting
+	Bytes     int64 // bytes of the entries handled
+	StartedAt time.Time
+}
+
+const maxReportErrors = 200

@@ -1,0 +1,112 @@
+// Pure helpers of the search feature: query normalisation, result locations, snippets, debouncing.
+import type { SearchKind } from '../api/types'
+
+/** Delay between the last keystroke and the search request. */
+export const SEARCH_DEBOUNCE_MS = 250
+
+/** Trims the query and collapses runs of whitespace ("  a   b " -> "a b"). */
+export function normalizeQuery(q: string): string {
+  return q.trim().replace(/\s+/g, ' ')
+}
+
+/**
+ * True when the query holds at least one letter or digit. The server searches words only:
+ * "-", "*" or quotes alone have nothing to match, so no request is worth sending.
+ */
+export function hasSearchableText(q: string): boolean {
+  return /[\p{L}\p{N}]/u.test(q)
+}
+
+/** Reads one parameter of a location search string ("?q=a&select=b"). */
+export function queryParam(search: string, key: string): string | null {
+  return new URLSearchParams(search).get(key)
+}
+
+/** "Photos › Trips › 2024" for a hit in /Trips/2024 of the space "Photos"; just the space name at its root. */
+export function hitLocation(hit: { space_name: string; parent_path: string }): string {
+  const segs = hit.parent_path.split('/').filter((s) => s !== '')
+  return [hit.space_name, ...segs].join(' › ')
+}
+
+/** The type filters of the search page, in display order (the first one is "everything"). */
+export const SEARCH_KINDS: ReadonlyArray<{ id: SearchKind | ''; label: string }> = [
+  { id: '', label: 'All' },
+  { id: 'documents', label: 'Documents' },
+  { id: 'images', label: 'Images' },
+  { id: 'videos', label: 'Videos' },
+  { id: 'folders', label: 'Folders' },
+]
+
+/** Reads the kind filter of a location search string; anything unknown means "all". */
+export function kindParam(search: string): SearchKind | '' {
+  const k = queryParam(search, 'kind')
+  return SEARCH_KINDS.some((s) => s.id === k && k !== '') ? (k as SearchKind) : ''
+}
+
+/** A piece of a snippet: plain text, highlighted or not. */
+export interface SnippetPart {
+  text: string
+  mark: boolean
+}
+
+const MARK_OPEN = '\u0002'
+const MARK_CLOSE = '\u0003'
+
+/**
+ * Splits a snippet of the server into plain-text parts. Only the two markers U+0002 / U+0003 mean anything
+ * (they become highlights); every other control character is dropped. The parts are text, to be rendered
+ * through interpolation: the snippet is never HTML.
+ */
+export function snippetParts(snippet: string): SnippetPart[] {
+  const parts: SnippetPart[] = []
+  let mark = false
+  let cur = ''
+  const flush = () => {
+    if (cur !== '') parts.push({ text: cur, mark })
+    cur = ''
+  }
+  for (const ch of snippet) {
+    if (ch === MARK_OPEN) {
+      flush()
+      mark = true
+    } else if (ch === MARK_CLOSE) {
+      flush()
+      mark = false
+    } else {
+      cur += /\p{Cc}/u.test(ch) ? ' ' : ch
+    }
+  }
+  flush()
+  return parts
+}
+
+export interface Debouncer<A extends unknown[]> {
+  /** Schedules fn with these arguments, replacing any pending call. */
+  call: (...args: A) => void
+  /** Runs the pending call now (no-op when none is pending). */
+  flush: () => void
+  /** Drops the pending call. */
+  cancel: () => void
+}
+
+export function createDebouncer<A extends unknown[]>(fn: (...args: A) => void, ms: number): Debouncer<A> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let pending: A | null = null
+  const cancel = () => {
+    if (timer !== null) clearTimeout(timer)
+    timer = null
+    pending = null
+  }
+  const flush = () => {
+    if (pending === null) return
+    const args = pending
+    cancel()
+    fn(...args)
+  }
+  const call = (...args: A) => {
+    if (timer !== null) clearTimeout(timer)
+    pending = args
+    timer = setTimeout(flush, ms)
+  }
+  return { call, flush, cancel }
+}

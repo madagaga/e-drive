@@ -1,0 +1,100 @@
+# e-drive : Caddy (TLS) + app. Usage: cp .env.example .env && docker compose up -d
+name: edrive
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      EDRIVE_DOMAIN: ${EDRIVE_DOMAIN:?set EDRIVE_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [front]
+    depends_on:
+      app:
+        condition: service_healthy
+    read_only: true # Caddy only writes to the two volumes above
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  app:
+    # Published image; to build locally: docker compose build
+    image: ghcr.io/madagaga/e-drive:latest
+    build:
+      context: ..
+      dockerfile: deploy/app/Dockerfile
+      args:
+        VERSION: ${EDRIVE_VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      UMASK: ${UMASK:-022}
+      TZ: ${TZ:-UTC}
+      EDRIVE_STATE_DIR: /var/lib/edrive
+      EDRIVE_DATA_DIR: /data
+      EDRIVE_TRUSTED_PROXIES: ${EDRIVE_TRUSTED_PROXIES:-}
+      EDRIVE_LINK_MAX_DAYS: ${EDRIVE_LINK_MAX_DAYS:-90}
+      EDRIVE_AUDIT_RETENTION: ${EDRIVE_AUDIT_RETENTION:-8760h}
+      # Google Takeout import (Settings > Import). Set EDRIVE_IMPORT_DIR=/import in .env when you mount the folder below.
+      EDRIVE_IMPORT_DIR: ${EDRIVE_IMPORT_DIR:-}
+      EDRIVE_IMPORT_ALLOW_HTTP: ${EDRIVE_IMPORT_ALLOW_HTTP:-}
+    volumes:
+      - edrive_state:/var/lib/edrive
+      # Storage spaces: one mount per disk, under /data/<name>.
+      # - /mnt/hd1/data:/data/hd1
+      # - /mnt/hd2/photos:/data/photos
+      # Destination of the integrated backup (Settings > Backup), on ANOTHER disk or a mounted NFS/SMB share.
+      # It must be writable by PUID:PGID. Then enter /backup as the folder in Settings > Backup.
+      # - /mnt/backup-disk:/backup
+      # Folder where you drop the archives of a Google Takeout (Settings > Import). Read-only is enough to import;
+      # drop ":ro" only if you want e-drive to delete the archives after a successful import.
+      # - /mnt/takeout:/import:ro
+    # `front` provides Internet egress (import, public links); `back` is internal.
+    networks: [front, back]
+    # Reverse proxy on another machine (see README.md, "Remote Caddy"): publish the
+    # app on the VPN address only, never on a public interface.
+    # ports:
+    #   - "${EDRIVE_BIND:?set EDRIVE_BIND in .env}:8080:8080"
+    read_only: true
+    # Scratch space in RAM, never executable. Raise the size if very large pictures fail to thumbnail.
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    security_opt:
+      - no-new-privileges:true
+    # Only what chown + su-exec require; the server itself runs as PUID:PGID with no capability left.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    # Containment: a runaway thumbnailer or a fork bomb cannot take the host down. Uncomment the memory
+    # limit to fit the machine (e.g. 1g on a Raspberry Pi 3).
+    pids_limit: 512
+    # mem_limit: 1g
+    init: true # reaps the ffmpeg / vips child processes
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  front:
+  back:
+    internal: true
+
+volumes:
+  edrive_state:
+  caddy_data:
+  caddy_config:

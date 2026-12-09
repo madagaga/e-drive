@@ -1,0 +1,87 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/pub-static/public.css">
+</head>
+<body>
+<header class="top"><span class="brand">e-drive</span></header>
+<main class="card">
+{{end}}
+
+{{define "foot"}}</main>
+<footer class="foot">Shared with e-drive</footer>
+</body>
+</html>
+{{end}}
+
+{{define "gone"}}{{template "head" .}}
+<h1>This link is not available</h1>
+<p class="muted">It may have expired, been removed or reached its download limit.</p>
+{{template "foot" .}}{{end}}
+
+{{define "error"}}{{template "head" .}}
+<h1>Something went wrong</h1>
+<p class="muted">Please try again in a moment.</p>
+{{template "foot" .}}{{end}}
+
+{{define "locked"}}{{template "head" .}}
+<h1>This link is protected</h1>
+<p class="muted">Enter the password you were given to continue.</p>
+{{if .Error}}<p class="alert" role="alert">{{.Error}}</p>{{end}}
+<form method="post" action="{{.Base}}/unlock" class="unlock">
+  <label for="pw">Password</label>
+  <input id="pw" name="password" type="password" autocomplete="off" required autofocus maxlength="256">
+  <button type="submit" class="btn primary">Continue</button>
+</form>
+{{template "foot" .}}{{end}}
+
+{{define "preview"}}
+{{with .Preview}}
+<div class="preview">
+{{if eq .Kind "image"}}<img src="{{.ThumbLarge}}" alt="{{.Name}}">
+{{else if eq .Kind "video"}}<video controls preload="metadata" src="{{.Inline}}"></video>
+{{else if eq .Kind "audio"}}<audio controls preload="metadata" src="{{.Inline}}"></audio>
+{{else if eq .Kind "pdf"}}<a class="btn" href="{{.Inline}}" target="_blank" rel="noopener noreferrer">Open the document</a>
+{{else if eq .Kind "text"}}<a class="btn" href="{{.Inline}}" target="_blank" rel="noopener noreferrer">View as text</a>
+{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "file"}}{{template "head" .}}
+{{if .Back}}<p class="crumbs"><a href="{{.Back}}">&larr; Back to the folder</a></p>{{end}}
+<h1 class="name">{{.Name}}</h1>
+<p class="muted">{{.Size}} &middot; modified {{.Modified}}</p>
+{{template "preview" .}}
+{{if .Download}}<p><a class="btn primary" href="{{.Download}}">Download</a></p>
+{{if .Quota}}<p class="muted small">{{.Quota}}</p>{{end}}{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "folder"}}{{template "head" .}}
+<nav class="crumbs" aria-label="Folder path">
+{{range .Crumbs}}<a href="{{.URL}}">{{.Name}}</a><span aria-hidden="true"> / </span>{{end}}<span>{{.Name}}</span>
+</nav>
+<h1 class="name">{{.Name}}</h1>
+{{if .Quota}}<p class="muted small">{{.Quota}}</p>{{end}}
+{{if .Entries}}
+<ul class="entries">
+{{range .Entries}}
+<li class="entry">
+  <a class="thumb" href="{{.Open}}" tabindex="-1" aria-hidden="true">
+  {{if .Thumb}}<img src="{{.Thumb}}" alt="" loading="lazy">{{else if .IsDir}}<span class="glyph">&#128193;</span>{{else}}<span class="glyph">&#128196;</span>{{end}}
+  </a>
+  <div class="info">
+    <a class="ename" href="{{.Open}}">{{.Name}}</a>
+    <span class="muted small">{{if .IsDir}}Folder{{else}}{{.Size}} &middot; {{.Modified}}{{end}}</span>
+  </div>
+  {{if .Download}}<a class="btn" href="{{.Download}}">Download</a>{{end}}
+</li>
+{{end}}
+</ul>
+{{else}}<p class="muted">This folder is empty.</p>{{end}}
+{{template "foot" .}}{{end}}

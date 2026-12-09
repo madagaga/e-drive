@@ -1,0 +1,27 @@
+# Automatic TLS (Let's Encrypt) for the domain defined in .env.
+# Remote Caddy + VPN (instance behind a NAT): see the documentation
+# (PLAN.md §7.9.1 : TLS passthrough recommended, PROXY protocol, WireGuard).
+{$EDRIVE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# X-Content-Type-Options, X-Frame-Options, Referrer-Policy and CSP are set by the app.
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Access logs are off by default. If you turn them on, keep the credential of a public link
+	# (/p/<token>) out of them; the application itself already logs "/p/-" instead of the token:
+	#
+	# log {
+	# 	output stdout
+	# 	format filter {
+	# 		request>uri regexp ^/p/[^/?]+ /p/-
+	# 		request>headers>Cookie delete
+	# 		wrap json
+	# 	}
+	# }
+
+	reverse_proxy app:8080
+}

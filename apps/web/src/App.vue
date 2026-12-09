@@ -1,0 +1,129 @@
+<script setup lang="ts">
+import { computed, onMounted, watch } from 'vue'
+import AppShell from './components/AppShell.vue'
+import Icon from './components/Icon.vue'
+import Lightbox from './components/Lightbox.vue'
+import ToastHost from './components/ToastHost.vue'
+import { installSessionExpiry, useAuth } from './composables/useAuth'
+import { installDuplicatesPolling, stopDuplicatesPolling } from './composables/useDuplicates'
+import { installInboxRefresh, refreshInboxCount } from './composables/useInbox'
+import { installInstanceStatus, stopInstanceStatus } from './composables/useInstanceStatus'
+import { clearProfile, loadProfile } from './composables/useProfile'
+import { loadSpaces } from './composables/useSpaces'
+import { pushToast } from './composables/useToasts'
+import { parseRoute, settingsUrl } from './router/routes'
+import { navigate, useRoute } from './router/useRoute'
+import { queryParam } from './lib/search'
+import ArchiveView from './views/ArchiveView.vue'
+import DriveView from './views/DriveView.vue'
+import DuplicatesView from './views/DuplicatesView.vue'
+import FavoritesView from './views/FavoritesView.vue'
+import HiddenView from './views/HiddenView.vue'
+import HomeView from './views/HomeView.vue'
+import InboxView from './views/InboxView.vue'
+import LinksView from './views/LinksView.vue'
+import LoginView from './views/LoginView.vue'
+import PhotosView from './views/PhotosView.vue'
+import SearchView from './views/SearchView.vue'
+import SettingsView from './views/SettingsView.vue'
+import SetupView from './views/SetupView.vue'
+import TrashView from './views/TrashView.vue'
+
+const { path, search } = useRoute()
+const { status, refreshAuth } = useAuth()
+const route = computed(() => parseRoute(path.value))
+
+installSessionExpiry(() => path.value)
+onMounted(() => void refreshAuth())
+
+// Route guard: the URL follows the authentication state.
+watch(
+  [status, route],
+  ([s, r]) => {
+    if (s === 'setup' && r.name !== 'setup') navigate('/setup', { replace: true })
+    else if (s === 'anonymous' && r.name !== 'login') navigate('/login', { replace: true })
+    else if (s === 'authenticated' && (r.name === 'login' || r.name === 'setup')) navigate('/', { replace: true })
+    // The activity log moved into the Settings page.
+    else if (r.name === 'activity') navigate(settingsUrl('activity'), { replace: true })
+  },
+  { immediate: true },
+)
+
+installInboxRefresh()
+// The sidebar badge follows the navigation too: scans and moves change the inbox without an upload.
+watch([status, path], ([s]) => {
+  if (s === 'authenticated') void refreshInboxCount()
+})
+
+watch(status, (s, old) => {
+  if (s === 'authenticated') {
+    void loadSpaces()
+    void loadProfile()
+    installDuplicatesPolling()
+    installInstanceStatus()
+  } else {
+    stopDuplicatesPolling()
+    stopInstanceStatus()
+    clearProfile()
+  }
+  if (s === 'anonymous' && old === 'authenticated') pushToast('You have been signed out.')
+})
+</script>
+
+<template>
+  <div v-if="status === 'loading'" class="splash" role="status" aria-label="Loading">
+    <Icon name="refresh" :size="28" class="spin" />
+  </div>
+  <div v-else-if="status === 'unreachable'" class="splash" role="alert">
+    <Icon name="alert" :size="32" />
+    <p>The server is unreachable.</p>
+    <button type="button" class="btn" @click="refreshAuth">Try again</button>
+  </div>
+  <SetupView v-else-if="status === 'setup'" />
+  <LoginView v-else-if="status === 'anonymous'" />
+  <template v-else>
+  <AppShell>
+    <DriveView v-if="route.name === 'drive'" :space-id="route.spaceId" :path="route.path" :select="queryParam(search, 'select') ?? undefined" />
+    <TrashView v-else-if="route.name === 'trash'" :space-id="route.spaceId" />
+    <HomeView v-else-if="route.name === 'home'" />
+    <PhotosView v-else-if="route.name === 'photos'" />
+    <SearchView v-else-if="route.name === 'search'" />
+    <FavoritesView v-else-if="route.name === 'favorites'" />
+    <InboxView v-else-if="route.name === 'inbox'" />
+    <DuplicatesView v-else-if="route.name === 'duplicates'" />
+    <ArchiveView v-else-if="route.name === 'archive'" />
+    <HiddenView v-else-if="route.name === 'hidden'" />
+    <SettingsView v-else-if="route.name === 'settings'" :tab="route.tab" />
+    <LinksView v-else-if="route.name === 'links'" />
+    <section v-else class="missing">
+      <h1>Page not found</h1>
+      <a href="/">Back to your drive</a>
+    </section>
+  </AppShell>
+  <Lightbox />
+  </template>
+  <ToastHost />
+</template>
+
+<style scoped>
+.splash {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  color: var(--color-text-muted);
+}
+.splash p {
+  margin: 0;
+}
+.missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+</style>

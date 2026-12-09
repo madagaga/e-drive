@@ -1,0 +1,33 @@
+# Go
+/apps/server/edrive
+/apps/server/edrive.exe
+*.exe
+*.test
+*.out
+/bin/
+
+# Compiled front end (embedded in the binary); only .gitkeep is tracked
+apps/server/internal/web/dist/*
+!apps/server/internal/web/dist/.gitkeep
+node_modules/
+
+# Local development data (scripts/dev.ps1)
+/.dev/
+
+# Secrets and local data
+.env
+*.db
+*.db-wal
+*.db-shm
+
+# Editor / tools
+.claude/settings.local.json
+.idea/
+.vscode/
+
+# Claude Code (subagent worktrees, local settings)
+/.claude/
+
+# Private working documents (kept locally, never versioned)
+/PLAN.md
+/CLAUDE.md
