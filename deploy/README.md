@@ -157,9 +157,9 @@ shows the **fingerprint of the machine**. Compare it with
 From then on e-drive always runs `ssh` with `StrictHostKeyChecking=yes`, only
 with its own key and with no password prompt; if the key of the machine changes
 the backup stops until you accept the new fingerprint. `rsync` must be installed
-on the remote machine too. If you run the container with a `PUID` other than
-1000, ssh needs a passwd entry for it: mount a passwd file or build the image
-with your uid (the image only has the user 1000).
+on the remote machine too. Any `PUID`/`PGID` works: the container adds the
+passwd entry ssh needs at each start (in `/tmp`, the root filesystem stays
+read-only).
 
 Copies are **not encrypted**. Backing up to a machine you do not fully control
 (a friend's server, cloud storage) is better done on the host with an encrypted

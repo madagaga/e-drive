@@ -39,13 +39,16 @@ ARG VERSION=dev
 RUN apk upgrade --no-cache \
  && apk add --no-cache vips-tools vips-heif ffmpeg poppler-utils rsync openssh-client ca-certificates tzdata su-exec \
  && mkdir -p /var/lib/edrive /data \
- # ssh refuses to run for a uid without a passwd entry; this one is the default PUID/PGID (see deploy/README.md for others).
  && addgroup -g 1000 edrive \
  && adduser -D -H -u 1000 -G edrive -h /var/lib/edrive -s /sbin/nologin edrive
 
 COPY --from=build /out/edrive /usr/local/bin/edrive
 COPY deploy/app/entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/edrive
+# ssh refuses to run for a uid without a passwd entry, and the root filesystem is read-only: /etc/passwd and
+# /etc/group point to copies in /tmp that the entrypoint writes at each start, with an entry for any PUID/PGID.
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/edrive \
+ && mv /etc/passwd /etc/passwd.base && ln -s /tmp/passwd /etc/passwd \
+ && mv /etc/group /etc/group.base && ln -s /tmp/group /etc/group
 
 ENV EDRIVE_IMAGE_VERSION=$VERSION \
     EDRIVE_STATE_DIR=/var/lib/edrive \

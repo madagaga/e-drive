@@ -77,8 +77,28 @@ choose_binary() {
   OVERRIDE_BIN="$BIN_DIR/edrive"
 }
 
+# write_identity: fills /tmp/passwd and /tmp/group (where /etc/passwd and /etc/group point in the image) from the
+# image's base files, adding an entry for the uid/gid the server runs as when it has none. ssh needs one.
+write_identity() {
+  [ -f /etc/passwd.base ] || return 0
+  uid="$1"
+  gid="$2"
+  cp /etc/group.base /tmp/group.new
+  if ! cut -d: -f3 /tmp/group.new | grep -qx "$gid"; then
+    echo "edrive-$gid:x:$gid:" >> /tmp/group.new
+  fi
+  cp /etc/passwd.base /tmp/passwd.new
+  if ! cut -d: -f3 /tmp/passwd.new | grep -qx "$uid"; then
+    echo "edrive-$uid:x:$uid:$gid:e-drive:$STATE_DIR:/sbin/nologin" >> /tmp/passwd.new
+  fi
+  chmod 0644 /tmp/group.new /tmp/passwd.new
+  mv -f /tmp/group.new /tmp/group
+  mv -f /tmp/passwd.new /tmp/passwd
+}
+
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$STATE_DIR"
+  write_identity "$PUID" "$PGID"
   # State only: /data (the user's disks) is never modified.
   chown "$PUID:$PGID" "$STATE_DIR"
   choose_binary "$@"
@@ -95,7 +115,8 @@ if [ "$(id -u)" = "0" ]; then
   exec su-exec "$PUID:$PGID" "$@"
 fi
 
-# Already non-root (e.g. `user:` in Compose): run directly.
+# Already non-root (e.g. `user:` in Compose): run directly. /tmp is world-writable, so the entry can still be written.
+write_identity "$(id -u)" "$(id -g)" || echo "entrypoint: cannot write the passwd entry: ssh backups may fail" >&2
 choose_binary "$@"
 if [ -n "$OVERRIDE_BIN" ]; then
   shift
