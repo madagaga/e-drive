@@ -46,6 +46,19 @@ export interface ImportDestination {
   free_bytes: number
 }
 
+/** A folder of the preview of a simulation (first 3 levels below the destination folder). */
+export interface ImportTreeNode {
+  space: string
+  space_name: string
+  /** Relative to the root of the space, with the names the import would use; '' is the root of the space. */
+  path: string
+  /** New files in the folder (deeper folders are counted in their ancestor of the third level). */
+  files: number
+  bytes: number
+  /** Files not imported because the space already has them. */
+  duplicates: number
+}
+
 export interface ImportReport {
   job_id: string
   mode: ImportMode
@@ -71,6 +84,10 @@ export interface ImportReport {
   archives_deleted: string[]
   warnings: string[]
   resumed: boolean
+  /** Folders a simulation would create; absent from older reports and empty for a real import. */
+  tree?: ImportTreeNode[] | null
+  /** True when the preview was capped. */
+  tree_truncated?: boolean
 }
 
 export interface ImportJob {

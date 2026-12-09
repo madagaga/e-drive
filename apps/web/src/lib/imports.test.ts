@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { ArchiveGroup, ImportJob, ImportProgress, ImportReport } from '../api/imports'
+import type { ArchiveGroup, ImportJob, ImportProgress, ImportReport, ImportTreeNode } from '../api/imports'
 import {
   buildRequest,
+  buildTree,
+  treeFolderLine,
   canResume,
   defaultForm,
   durationLabel,
@@ -226,5 +228,42 @@ describe('progress and results', () => {
     expect(durationLabel(5)).toBe('5 s')
     expect(durationLabel(125)).toBe('2 min 5 s')
     expect(durationLabel(7500)).toBe('2 h 5 min')
+  })
+})
+
+describe('buildTree', () => {
+  const n = (path: string, files: number, bytes: number, duplicates = 0, space = 's'): ImportTreeNode => ({
+    space, space_name: `Space ${space}`, path, files, bytes, duplicates,
+  })
+
+  it('nests the flat list, adds the folders in between and sums the subtrees', () => {
+    const roots = buildTree([n('Takeout/Drive/Docs/sub', 1, 500), n('Takeout', 2, 10, 1), n('Takeout/Photos', 3, 30), n('Takeout/Drive/Docs', 1, 5)])
+    expect(roots).toHaveLength(1)
+    const root = roots[0]!
+    expect(root.name).toBe('Space s')
+    expect(root.files).toBe(7)
+    expect(root.bytes).toBe(545)
+    expect(root.duplicates).toBe(1)
+    const takeout = root.children[0]!
+    expect(takeout.name).toBe('Takeout')
+    expect(takeout.children.map((c) => c.name)).toEqual(['Drive', 'Photos'])
+    const drive = takeout.children[0]!
+    expect(drive.files).toBe(2) // no files of its own: the totals of Docs
+    expect(drive.children[0]!.children[0]!.name).toBe('sub')
+    expect(drive.children[0]!.children[0]!.id).toBe('s:/Takeout/Drive/Docs/sub')
+  })
+
+  it('keeps the files of the root of the space and one root per space', () => {
+    const roots = buildTree([n('', 4, 40), n('a', 1, 1, 0, 't')])
+    expect(roots.map((r) => r.name)).toEqual(['Space s', 'Space t'])
+    expect(roots[0]!.files).toBe(4)
+    expect(roots[0]!.children).toEqual([])
+    expect(roots[1]!.children[0]!.name).toBe('a')
+    expect(buildTree([])).toEqual([])
+  })
+
+  it('words a folder line', () => {
+    expect(treeFolderLine({ files: 1200, bytes: 2048, duplicates: 0 })).toBe('1,200 files, 2.0 KB')
+    expect(treeFolderLine({ files: 1, bytes: 0, duplicates: 3 })).toBe('1 file, 0 B, 3 already there')
   })
 })

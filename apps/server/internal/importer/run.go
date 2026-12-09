@@ -71,9 +71,78 @@ type tally struct {
 	albums               map[string]*AlbumReport
 	// bySpace is what a simulation would write, per space.
 	bySpace map[string]int64
+	// tree previews the folders of a simulation, aggregated per folder (bounded by maxTreeNodes).
+	tree          map[treeKey]*TreeNode
+	treeTruncated bool
 }
 
-func newTally() *tally { return &tally{albums: map[string]*AlbumReport{}, bySpace: map[string]int64{}} }
+func newTally() *tally {
+	return &tally{albums: map[string]*AlbumReport{}, bySpace: map[string]int64{}, tree: map[treeKey]*TreeNode{}}
+}
+
+type treeKey struct{ space, path string }
+
+// addTree counts a file in the folder preview. base is the destination folder, folder the final folder of the
+// file (inside base): the levels below base.maxTreeDepth are folded into their ancestor.
+func (t *tally) addTree(space, base, folder string, size int64, dup bool) {
+	if folder != base && base != "" && !strings.HasPrefix(folder, base+"/") {
+		return
+	}
+	rest := strings.TrimPrefix(strings.TrimPrefix(folder, base), "/")
+	if rest != "" {
+		if parts := strings.Split(rest, "/"); len(parts) > maxTreeDepth {
+			folder = joinPath(base, strings.Join(parts[:maxTreeDepth], "/"))
+		}
+	}
+	k := treeKey{space, folder}
+	n := t.tree[k]
+	if n == nil {
+		if len(t.tree) >= maxTreeNodes {
+			t.treeTruncated = true
+			// Fold the file into the closest folder that is already listed, if any.
+			for p := folder; p != ""; {
+				i := strings.LastIndexByte(p, '/')
+				if i < 0 {
+					p = ""
+				} else {
+					p = p[:i]
+				}
+				if a := t.tree[treeKey{space, p}]; a != nil {
+					n = a
+					break
+				}
+			}
+			// (the loop ends after trying the root of the space, p == "")
+			if n == nil {
+				return
+			}
+		} else {
+			n = &TreeNode{Space: space, Path: folder}
+			t.tree[k] = n
+		}
+	}
+	if dup {
+		n.Duplicates++
+	} else {
+		n.Files++
+		n.Bytes += size
+	}
+}
+
+// treeNodes lists the preview sorted by space and path.
+func (t *tally) treeNodes() []TreeNode {
+	out := make([]TreeNode, 0, len(t.tree))
+	for _, n := range t.tree {
+		out = append(out, *n)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Space != out[j].Space {
+			return out[i].Space < out[j].Space
+		}
+		return out[i].Path < out[j].Path
+	})
+	return out
+}
 
 func (t *tally) album(name string) *AlbumReport {
 	a := t.albums[name]
@@ -450,6 +519,20 @@ func (r *run) spaceOf(c classified) string {
 	return r.req.Rules.DriveSpace
 }
 
+// treeAdd feeds the folder preview of a simulation (a real import does not build one: a resumed job would miss
+// the entries it already handled).
+func (r *run) treeAdd(spaceID string, c classified, taken time.Time, size int64, dup bool) {
+	if !r.dry {
+		return
+	}
+	folder, _ := r.req.Rules.destination(c, taken)
+	base := sanitizePath(r.req.Rules.DriveFolder)
+	if c.Product == productPhotos {
+		base = sanitizePath(r.req.Rules.PhotosFolder)
+	}
+	r.tally.addTree(spaceID, base, folder, size, dup)
+}
+
 func (r *run) importEntry(ctx context.Context, la LocalArchive, e Entry, c classified, rd io.Reader) error {
 	spaceID := r.spaceOf(c)
 	var meta *sidecarMeta
@@ -486,6 +569,7 @@ func (r *run) importEntry(ctx context.Context, la LocalArchive, e Entry, c class
 		}
 		return r.fail(ctx, la, e, album, err)
 	} else if dup {
+		r.treeAdd(spaceID, c, taken, e.Size, true)
 		r.consec = 0
 		return r.record(ctx, domain.ImportEntry{
 			JobID: r.job.ID, Archive: la.Name, Path: e.Path, Size: e.Size, Outcome: domain.ImportOutcomeDuplicate, Album: album,
@@ -496,6 +580,7 @@ func (r *run) importEntry(ctx context.Context, la LocalArchive, e Entry, c class
 	if r.dry {
 		r.remember(spaceID, e.Size, hash, domain.NodeRef{SpaceID: spaceID})
 		r.tally.bySpace[spaceID] += e.Size
+		r.treeAdd(spaceID, c, taken, e.Size, false)
 		r.consec = 0
 		return r.record(ctx, domain.ImportEntry{
 			JobID: r.job.ID, Archive: la.Name, Path: e.Path, Size: e.Size, Outcome: domain.ImportOutcomeImported, Album: album, SpaceID: spaceID,
@@ -836,6 +921,15 @@ func (r *run) buildReport(ctx context.Context, j domain.ImportJob) Report {
 	rep.ErrorList = append(append([]ReportError{}, t.errList...), r.extra...)
 	if len(rep.ErrorList) > maxReportErrors {
 		rep.ErrorList, rep.ErrorsTruncated = rep.ErrorList[:maxReportErrors], true
+	}
+	rep.Tree, rep.TreeTruncated = t.treeNodes(), t.treeTruncated
+	names := map[string]string{}
+	for i := range rep.Tree {
+		sp := rep.Tree[i].Space
+		if _, ok := names[sp]; !ok {
+			names[sp], _ = r.s.cfg.Spaces.Check(ctx, sp, false)
+		}
+		rep.Tree[i].SpaceName = names[sp]
 	}
 	rep.Albums = make([]AlbumReport, 0, len(t.albums))
 	for _, a := range t.albums {

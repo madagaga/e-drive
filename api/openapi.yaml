@@ -5351,6 +5351,36 @@ components:
             type: string
         resumed:
           type: boolean
+        tree:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportTreeNode"
+          description: "Preview of the folders a simulation would create, per destination space, down to 3 levels below the destination folder. Empty for a real import."
+        tree_truncated:
+          type: boolean
+          description: True when the preview was capped at 500 folders (the files of the missing ones are counted in an ancestor).
+    ImportTreeNode:
+      type: object
+      required: [space, space_name, path, files, bytes, duplicates]
+      properties:
+        space:
+          type: string
+          description: Id of the destination space.
+        space_name:
+          type: string
+        path:
+          type: string
+          description: Folder relative to the root of the space, with the names the import would use ("" is the root of the space). Deeper folders are counted in their ancestor of the third level.
+        files:
+          type: integer
+          description: New files that go into the folder (and the deeper folders cut off).
+        bytes:
+          type: integer
+          format: int64
+          description: Size of those files.
+        duplicates:
+          type: integer
+          description: Files not imported because the space already has them.
     ImportStatus:
       type: string
       enum: [running, done, failed, canceled, interrupted]

@@ -9,6 +9,7 @@ import type {
   ImportRequest,
   ImportRoot,
   ImportStatus,
+  ImportTreeNode,
 } from '../api/imports'
 import { formatSize } from './format'
 
@@ -258,6 +259,66 @@ export function spaceWarning(r: Pick<ImportReport, 'destinations'>): string {
     }
   }
   return ''
+}
+
+/** A folder of the preview, with the totals of everything below it. */
+export interface TreeFolder {
+  /** Unique in the tree. */
+  id: string
+  name: string
+  files: number
+  bytes: number
+  duplicates: number
+  children: TreeFolder[]
+}
+
+/**
+ * Builds the nested preview from the flat list of the report: one root per destination space (named after the
+ * space), then the folders, sorted by name. Folders that only hold other folders are added, and every folder
+ * shows the totals of its subtree.
+ */
+export function buildTree(nodes: readonly ImportTreeNode[]): TreeFolder[] {
+  const roots = new Map<string, TreeFolder>()
+  const mk = (id: string, name: string): TreeFolder => ({ id, name, files: 0, bytes: 0, duplicates: 0, children: [] })
+  for (const n of nodes) {
+    let root = roots.get(n.space)
+    if (!root) {
+      root = mk(`${n.space}:`, n.space_name || n.space)
+      roots.set(n.space, root)
+    }
+    const chain: TreeFolder[] = [root]
+    let cur = root
+    let id = ''
+    for (const seg of n.path.split('/').filter((s) => s !== '')) {
+      id += `/${seg}`
+      let next = cur.children.find((c) => c.name === seg)
+      if (!next) {
+        next = mk(`${n.space}:${id}`, seg)
+        cur.children.push(next)
+      }
+      chain.push(next)
+      cur = next
+    }
+    for (const f of chain) {
+      f.files += n.files
+      f.bytes += n.bytes
+      f.duplicates += n.duplicates
+    }
+  }
+  const sort = (f: TreeFolder) => {
+    f.children.sort((a, b) => a.name.localeCompare(b.name))
+    f.children.forEach(sort)
+  }
+  const out = [...roots.values()]
+  out.forEach(sort)
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** "1,200 files, 3.4 GB, 12 already there" for a folder of the preview. */
+export function treeFolderLine(f: Pick<TreeFolder, 'files' | 'bytes' | 'duplicates'>): string {
+  const parts = f.files > 0 || f.duplicates === 0 ? [plural(f.files, 'file', 'files'), formatSize(f.bytes)] : []
+  if (f.duplicates > 0) parts.push(`${f.duplicates.toLocaleString('en-US')} already there`)
+  return parts.join(', ')
 }
 
 /** "2 min 5 s" for a duration in seconds. */
