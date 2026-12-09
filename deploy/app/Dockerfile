@@ -33,6 +33,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # ---- Stage 3: final image. ----
 FROM alpine:3.20
+# The version of the image: the entrypoint runs an updated binary of the state directory only when it is newer.
+ARG VERSION=dev
 # Pull security fixes newer than the base image (e.g. musl CVE-2026-107891).
 RUN apk upgrade --no-cache \
  && apk add --no-cache vips-tools vips-heif ffmpeg poppler-utils rsync openssh-client ca-certificates tzdata su-exec \
@@ -45,7 +47,8 @@ COPY --from=build /out/edrive /usr/local/bin/edrive
 COPY deploy/app/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/edrive
 
-ENV EDRIVE_STATE_DIR=/var/lib/edrive \
+ENV EDRIVE_IMAGE_VERSION=$VERSION \
+    EDRIVE_STATE_DIR=/var/lib/edrive \
     EDRIVE_DATA_DIR=/data \
     EDRIVE_LISTEN=:8080 \
     PUID=1000 PGID=1000 UMASK=022

@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { describeError } from '../api/client'
 import { getProfile, listSettings, putSetting, updateProfile, type Setting } from '../api/settings'
 import { createSpace, listMounts, type Mount } from '../api/spaces'
-import { settingsUrl } from '../router/routes'
+import { importUrl, settingsUrl } from '../router/routes'
 import Icon from './Icon.vue'
 
 // Optional steps shown once the account exists (the session cookie is already set). Every step can be skipped and
@@ -116,7 +116,7 @@ async function saveBasics(): Promise<void> {
 const links = [
   { to: '/', icon: 'folder', label: 'Drive', text: 'Browse and upload your files' },
   { to: '/photos', icon: 'photos', label: 'Photos', text: 'The timeline of your pictures and videos' },
-  { to: settingsUrl('import'), icon: 'upload', label: 'Import', text: 'Bring in a Google Takeout or another library' },
+  { to: importUrl(), icon: 'download', label: 'Import', text: 'Bring in files from a link, a drive or a Google Takeout' },
   { to: settingsUrl(), icon: 'settings', label: 'Settings', text: 'Spaces, security, backup and the rest' },
 ] as const
 </script>

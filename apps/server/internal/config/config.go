@@ -63,6 +63,14 @@ type Config struct {
 	// ImportMaxDownload (EDRIVE_IMPORT_MAX_DOWNLOAD, bytes) bounds one archive downloaded from an address (default 256 GiB).
 	ImportMaxDownload int64
 
+	// UpdateCheck (EDRIVE_UPDATE_CHECK, default true) turns the daily check for new releases on or off.
+	UpdateCheck bool
+	// ImageVersion (EDRIVE_IMAGE_VERSION, set by the image) is the version of the image; empty outside of it.
+	ImageVersion string
+	// BinaryOverride (EDRIVE_BINARY_OVERRIDE, set by the image entrypoint) says that the running binary is an
+	// updated one from the state directory.
+	BinaryOverride bool
+
 	// EnvSet holds the names of the environment variables that were set (non-empty) when the configuration was
 	// loaded. A runtime setting that one of them names is locked: the environment wins over the stored value.
 	EnvSet map[string]bool
@@ -90,6 +98,8 @@ func Load(getenv func(string) string) (Config, error) {
 		ScanInterval:    DefaultScanInterval,
 		ScanStableAfter: DefaultScanStableAfter,
 
+		UpdateCheck:    true,
+		ImageVersion:   get("EDRIVE_IMAGE_VERSION", ""),
 		LinkMaxDays:    DefaultLinkMaxDays,
 		AuditRetention: DefaultAuditRetention,
 	}
@@ -154,6 +164,14 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		c.ImportMaxDownload = n
 	}
+	if v := get("EDRIVE_UPDATE_CHECK", ""); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("EDRIVE_UPDATE_CHECK %q must be true or false: %w", v, err)
+		}
+		c.UpdateCheck = b
+	}
+	c.BinaryOverride = get("EDRIVE_BINARY_OVERRIDE", "") == "1"
 	if v := get("EDRIVE_INSECURE_COOKIES", ""); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {

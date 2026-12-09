@@ -9,6 +9,7 @@ import { settingsUrl } from '../../router/routes'
 import { useRoute } from '../../router/useRoute'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
+import UpdatesSection from './UpdatesSection.vue'
 import TabHeader from './TabHeader.vue'
 
 const { data, loading, error, reload } = useLoader(getSystem)
@@ -72,6 +73,8 @@ onBeforeUnmount(() => {
         <dd>{{ data.go_version }}</dd>
       </dl>
     </SettingsCard>
+
+    <UpdatesSection />
 
     <SettingsCard title="Helper tools" description="Optional programs found on this machine. Without one, the feature it enables is turned off.">
       <ul class="tools">

@@ -2577,7 +2577,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [max_upload_size, miniscan, scan_interval, scan_stable_after, link_max_days, audit_retention]
+            enum: [max_upload_size, miniscan, scan_interval, scan_stable_after, link_max_days, audit_retention, update_check]
       requestBody:
         required: true
         content:
@@ -2644,6 +2644,116 @@ paths:
                 $ref: "#/components/schemas/SystemReport"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+  /api/admin/updates:
+    get:
+      operationId: getUpdates
+      summary: Status of the three update channels
+      description: |
+        Computed from the last stored check, without any network request. The binary is replaced by the server
+        itself (`POST /api/admin/updates/binary`); the image is updated by the owner (`docker compose pull`); the
+        mobile app by its store. A release (`vX.Y.Z` of the project repository on GitHub) publishes the binaries
+        `edrive-linux-arm64` and `edrive-linux-amd64` and a `release.json` that gives their sha256 sums, the oldest
+        image (`min_image`) and mobile app (`min_app`) it works with and the API number (`api`, from `api/VERSION`).
+      responses:
+        "200":
+          description: The status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateStatus"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/admin/updates/check:
+    post:
+      operationId: checkUpdates
+      summary: Check for a new release now
+      description: |
+        Asks GitHub for the latest release (https only, bounded size and time). It works even when the daily
+        check is turned off (setting `update_check`): pressing the button is the consent. A failed check is not an
+        HTTP error: it is reported in `error` of the returned status.
+      responses:
+        "200":
+          description: The status after the check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateStatus"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/admin/updates/binary:
+    post:
+      operationId: updateBinary
+      summary: Replace the server binary by the latest release
+      description: |
+        Only for an image install (the state directory is writable and `EDRIVE_IMAGE_VERSION` is set), on
+        `linux/arm64` or `linux/amd64`, when the latest release is newer than the running binary and the image is
+        at least `min_image`. Downloads the binary to `<state>/bin/edrive.new`, verifies its sha256 against
+        `release.json`, runs `edrive.new version` and compares the output with the expected version, then renames
+        it to `<state>/bin/edrive` and answers `202`. The server then stops gracefully (exit code 0) a moment later:
+        the container restart policy starts it again, and the entrypoint runs the new binary. Poll `GET /api/version`
+        until it reports the new version. Recorded in the audit log as `update.binary` (`from`, `to`).
+      responses:
+        "202":
+          description: The new binary is installed; the server restarts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, restarting]
+                properties:
+                  version:
+                    type: string
+                  restarting:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          description: The update is not possible now; `error` says why (for example `image update required`, `not running from the e-drive image`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The download did not verify (sha256 mismatch, wrong version reported, binary does not run).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: The release could not be fetched.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/admin/updates/binary/revert:
+    post:
+      operationId: revertBinary
+      summary: Go back to the binary of the image
+      description: |
+        Removes `<state>/bin/edrive*` (and the start failure bookkeeping), answers `202` and restarts the server,
+        which then runs the binary of the image. `409` when no updated binary is installed. Recorded in the audit
+        log as `update.revert`.
+      responses:
+        "202":
+          description: The updated binary is removed; the server restarts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restarting]
+                properties:
+                  restarting:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/backup:
     get:
       operationId: getBackup
@@ -3635,6 +3745,71 @@ components:
           type: string
         value:
           type: string
+    UpdateStatus:
+      type: object
+      required: [binary, image, app, check_enabled, checked_at, error]
+      properties:
+        binary:
+          type: object
+          required: [current, latest, available, can_update, reason, override, installed, reverted]
+          properties:
+            current:
+              type: string
+              description: Version of the running binary (`dev` for a local build).
+            latest:
+              type: string
+              description: Latest release; empty before the first successful check.
+            available:
+              type: boolean
+              description: The latest release is newer than the running binary.
+            can_update:
+              type: boolean
+            reason:
+              type: string
+              description: |
+                Why an available update cannot be installed here (`image update required`, `not running from the e-drive image`,
+                `unsupported platform`, `state directory is not writable`, `image version unknown`); `development build`
+                for a local build; empty otherwise.
+            override:
+              type: boolean
+              description: The running binary is an updated one from the state directory, not the one of the image.
+            installed:
+              type: boolean
+              description: An updated binary is stored in the state directory.
+            reverted:
+              type: boolean
+              description: After several failed starts the image binary runs again instead of the updated one.
+        image:
+          type: object
+          required: [current, latest_min, required]
+          properties:
+            current:
+              type: string
+              description: Version of the image (empty outside of the image).
+            latest_min:
+              type: string
+              description: The `min_image` of the latest release.
+            required:
+              type: boolean
+              description: The image is older than `latest_min`; pull the new image.
+        app:
+          type: object
+          required: [min_app, latest]
+          properties:
+            min_app:
+              type: string
+              description: Oldest mobile app version that works with the latest release.
+            latest:
+              type: string
+        check_enabled:
+          type: boolean
+          description: The daily background check is on.
+        checked_at:
+          type: [string, "null"]
+          format: date-time
+        error:
+          type: [string, "null"]
+          description: Why the last check failed.
     Alert:
       type: object
       required: [id, severity, message, tab]
