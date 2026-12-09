@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -134,4 +135,27 @@ func (s *Store) SetSpaceScanInterval(ctx context.Context, id string, d time.Dura
 // SetSpaceFsID records the filesystem identity of the space root.
 func (s *Store) SetSpaceFsID(ctx context.Context, id, fsID string) error {
 	return s.execSpace(ctx, id, qSpaceFsID, fsID)
+}
+
+// RelocateSpaceDBs points every space database at <stateDir>/spaces/<id>.db.
+// The path is stored absolute, so it goes stale when the state directory moves
+// (another EDRIVE_STATE_DIR, a restored backup, a new container layout).
+// It returns the number of spaces updated.
+func (s *Store) RelocateSpaceDBs(ctx context.Context, stateDir string) (int, error) {
+	spaces, err := s.ListSpaces(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, sp := range spaces {
+		want := filepath.Join(stateDir, "spaces", sp.ID+".db")
+		if sp.DBPath == want {
+			continue
+		}
+		if err := s.execSpace(ctx, sp.ID, qSpaceDBPath, want); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
