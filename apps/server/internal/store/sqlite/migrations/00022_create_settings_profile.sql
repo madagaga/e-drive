@@ -1,5 +1,5 @@
 -- +goose Up
--- Runtime-editable instance settings (PLAN D44). An environment variable still wins over a stored value.
+-- Runtime-editable instance settings. An environment variable still wins over a stored value.
 CREATE TABLE settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

@@ -1,4 +1,4 @@
-// Package storage defines the StorageDriver contract (PLAN §6.6). Drivers live
+// Package storage defines the StorageDriver contract. Drivers live
 // in sub-packages (local); storagetest holds the shared conformance suite.
 //
 // Paths handed to a driver are logical: slash-separated, relative to the

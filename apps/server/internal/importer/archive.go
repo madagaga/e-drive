@@ -19,7 +19,7 @@ import (
 	"e-drive/internal/domain"
 )
 
-// Limits bound what an archive may contain (PLAN 7.10: zip bombs). The defaults are far above any real Takeout and
+// Limits bound what an archive may contain (protection against zip bombs). The defaults are far above any real Takeout and
 // far below what a bomb needs.
 type Limits struct {
 	// MaxEntries is the number of entries an archive may hold.

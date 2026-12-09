@@ -12,7 +12,7 @@ import (
 	"e-drive/internal/importer"
 )
 
-// ImportService is the Google Takeout import (PLAN 4.4.7).
+// ImportService is the Google Takeout import.
 type ImportService interface {
 	Settings() importer.Settings
 	Running() *importer.Progress

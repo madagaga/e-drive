@@ -1,8 +1,7 @@
 # Security checklist
 
 Every security control of e-drive and how it is verified. "Test" entries are Go tests in `apps/server` (run with
-`go test ./...`); "Manual" entries are steps to run on a deployed instance. The design is in PLAN.md §7; the decisions
-in §16.1.
+`go test ./...`); "Manual" entries are steps to run on a deployed instance. Each control is listed with the way it is checked.
 
 Verification status: **Test** controls pass in CI; tick the **Manual** ones when you deploy
 (`[ ]` = not done on your instance yet).
@@ -90,7 +89,7 @@ Verification status: **Test** controls pass in CI; tick the **Manual** ones when
 | Health check (`/healthz`) in the image; Caddy waits for a healthy app | Manual: `docker compose ps` shows `healthy` `[ ]` |
 | The app is never published on a public interface in the remote-Caddy layout (bound to the VPN address only) | Manual: `ss -ltn` on the host shows 8080 only on the VPN address `[ ]` |
 | Spaces are mounted from the host, nothing is written in them (except `.vault/`) and `/data` is not chowned | Manual: `docker compose exec app ls -ln /data/<name>` shows the owners unchanged after start-up `[ ]`; the entrypoint (`deploy/app/entrypoint.sh`) only chowns the state directory |
-| Image content: Alpine base, only `vips-tools`, `ffmpeg`, `poppler-utils`, `su-exec` and certificates | Manual: review `deploy/app/Dockerfile`; CI runs Trivy and `govulncheck` (see PLAN §7.8) `[ ]` |
+| Image content: Alpine base, only `vips-tools`, `ffmpeg`, `poppler-utils`, `su-exec` and certificates | Manual: review `deploy/app/Dockerfile`; CI runs Trivy and `govulncheck` `[ ]` |
 | Residual risk: the entrypoint starts as root to chown the state directory, then drops privileges; run with `user: "UID:GID"` and a pre-chowned state volume to avoid even that | Manual: documented decision `[ ]` |
 
 ## 7. Operational

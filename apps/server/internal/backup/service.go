@@ -1,4 +1,4 @@
-// Package backup makes e-drive's own state safe to back up (PLAN 7.8, D45): a nightly consistent copy of its
+// Package backup makes e-drive's own state safe to back up: a nightly consistent copy of its
 // databases, and an optional integrated backup by rsync into dated snapshots on another disk or machine.
 // It never writes into the spaces; restoring a file goes through the space service.
 package backup

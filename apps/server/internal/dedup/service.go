@@ -1,4 +1,4 @@
-// Package dedup finds duplicate files and similar pictures (PLAN 4.6) and applies the user's decisions.
+// Package dedup finds duplicate files and similar pictures and applies the user's decisions.
 //
 // Fingerprints are progressive: the size is free, a quick hash (xxh3 of the first and last 64 KiB and of the size) is
 // computed only for files whose size is shared with another file, and the full BLAKE3 content hash only for files

@@ -1,5 +1,5 @@
 -- +goose Up
--- Append-only audit log (PLAN 7.7). `at` is RFC3339 UTC with a fixed width (milliseconds), so that string
+-- Append-only audit log. `at` is RFC3339 UTC with a fixed width (milliseconds), so that string
 -- comparison orders it. Retention is applied by the server (purge of old rows).
 CREATE TABLE audit_log (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,

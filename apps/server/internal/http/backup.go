@@ -11,7 +11,7 @@ import (
 	"e-drive/internal/domain"
 )
 
-// BackupService is the backup feature (PLAN D45).
+// BackupService is the backup feature.
 type BackupService interface {
 	Status(ctx context.Context) (backup.Status, error)
 	SetConfig(ctx context.Context, c backup.Config) (backup.Change, error)

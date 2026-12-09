@@ -1,6 +1,6 @@
 import { request } from './client'
 
-// Backup endpoints (PLAN D45): copies of the databases, the optional rsync backup, restoring from a snapshot.
+// Backup endpoints: copies of the databases, the optional rsync backup, restoring from a snapshot.
 
 export type BackupDest = '' | 'local' | 'ssh'
 

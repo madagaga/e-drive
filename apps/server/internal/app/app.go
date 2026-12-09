@@ -57,9 +57,9 @@ type Core struct {
 	// Settings are the runtime-editable settings; Admin builds the diagnostics of the settings page.
 	Settings *settings.Service
 	Admin    *admin.Service
-	// Backup makes the consistent copies of the databases and runs the optional rsync backup (PLAN D45).
+	// Backup makes the consistent copies of the databases and runs the optional rsync backup.
 	Backup *backup.Service
-	// Import imports a Google Takeout from an import folder or a public address (PLAN 4.4.7, L6).
+	// Import imports a Google Takeout from an import folder or a public address.
 	Import *importer.Service
 	nodes  *sqlite.SpaceDBs
 	cfg    config.Config

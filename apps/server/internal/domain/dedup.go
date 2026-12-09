@@ -42,8 +42,8 @@ type PictureHash struct {
 	ContentHash string
 }
 
-// FingerprintStore persists the progressive content fingerprints of the files of one space (per-space database,
-// PLAN 4.6). Every listing only covers visible files: not tombstoned, not below a tombstoned or hidden folder, not
+// FingerprintStore persists the progressive content fingerprints of the files of one space (per-space database).
+// Every listing only covers visible files: not tombstoned, not below a tombstoned or hidden folder, not
 // a hidden file (name starting with "."), not masked.
 type FingerprintStore interface {
 	// PruneFingerprints drops the rows whose node is gone.

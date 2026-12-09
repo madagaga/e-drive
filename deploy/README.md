@@ -46,7 +46,7 @@ docker compose up -d
 
 Caddy runs on another machine (e.g. a VPS) linked to this one by a VPN
 (WireGuard, Tailscale…). TLS ends on the remote machine, so only use this mode
-if you trust it (see PLAN §7.9.1 for the TLS passthrough alternative).
+if you trust it (TLS passthrough, where the remote machine only forwards the still-encrypted stream, is the safer alternative).
 
 On the e-drive machine:
 

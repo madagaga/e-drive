@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Space layouts (PLAN Ã‚Â§4.4.2). Only native is implemented.
+// Space layouts. Only native is implemented.
 const (
 	LayoutNative  = "native"
 	LayoutManaged = "managed"
@@ -18,7 +18,7 @@ const DriverLocal = "local"
 // Space statuses.
 const (
 	SpaceActive    = "active"
-	SpaceSuspended = "suspended" // mass disappearance detected; needs confirmation (PLAN Ã‚Â§4.4.3)
+	SpaceSuspended = "suspended" // mass disappearance detected; needs confirmation
 	SpaceOffline   = "offline"
 )
 

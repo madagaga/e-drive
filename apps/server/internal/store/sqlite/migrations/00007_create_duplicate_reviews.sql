@@ -1,5 +1,5 @@
 -- +goose Up
--- "Keep all, don't remind me" (PLAN 4.6): a reviewed group is remembered as the set of files it had. Files are named
+-- "Keep all, don't remind me": a reviewed group is remembered as the set of files it had. Files are named
 -- by (space_id, node_uuid), like album items, without a foreign key to the per-space databases. A group of the same
 -- kind whose members are all in a review stays hidden; it comes back as soon as a file that was not reviewed joins it.
 CREATE TABLE duplicate_reviews (

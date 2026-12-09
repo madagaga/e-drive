@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	// DefaultMaxDays is the longest validity of a link (PLAN: default 90 days, adjustable).
+	// DefaultMaxDays is the longest validity of a link (90 days by default, adjustable).
 	DefaultMaxDays = 90
 	// TokenLen is the length of a token: 24 random bytes (192 bits) in unpadded base64url.
 	TokenLen = 32

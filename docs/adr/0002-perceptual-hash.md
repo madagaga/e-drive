@@ -1,6 +1,6 @@
 # ADR 0002: Perceptual hash of pictures (pHash) and `golang.org/x/image`
 
-Status: accepted (L2.4). Context: PLAN section 4.6 (near-duplicates) and the Lightbox "Similar photos" strip. The hash
+Status: accepted (L2.4). Context: near-duplicate detection and the Lightbox "Similar photos" strip. The hash
 must be computed on every machine, including a Raspberry Pi 3, without an extra tool run and without CGO.
 
 ## Decision
