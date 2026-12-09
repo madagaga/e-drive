@@ -51,7 +51,7 @@ function summary(j: ImportJob): string {
   const r = j.report
   if (!r) return j.error ?? ''
   let out = t(j.dry_run ? 'importHistory.wouldImport' : 'importHistory.imported', { count: r.imported, num: formatNumber(r.imported) })
-  if (r.duplicates) out += t('importHistory.already', { num: formatNumber(r.duplicates) })
+  if (r.duplicates) out += t('importHistory.already', { count: r.duplicates, num: formatNumber(r.duplicates) })
   if (r.errors) out += t('importHistory.errors', { count: r.errors })
   return out
 }
