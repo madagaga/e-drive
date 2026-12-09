@@ -12,12 +12,15 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"e-drive/internal/domain"
 )
 
 func TestPublicOnly(t *testing.T) {
@@ -293,8 +296,8 @@ func TestDownloadLimitsAndWrongContent(t *testing.T) {
 		case "/page":
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = w.Write([]byte("<html>sign in</html>"))
-		case "/text":
-			_, _ = w.Write([]byte("just some text, not an archive"))
+		case "/sniffed": // a page served without a content type
+			_, _ = w.Write([]byte("<!DOCTYPE html><html><body>sign in</body></html>"))
 		case "/err":
 			http.Error(w, "nope", http.StatusForbidden)
 		case "/chunked": // no Content-Length: the real size is what counts
@@ -319,7 +322,7 @@ func TestDownloadLimitsAndWrongContent(t *testing.T) {
 		t.Errorf("real size over the limit: err = %v", err)
 	}
 	d = newTestDownloader(t)
-	for path, want := range map[string]string{"/page": "web page", "/text": "zip or tgz", "/err": "403"} {
+	for path, want := range map[string]string{"/page": "web page", "/sniffed": "web page", "/err": "403"} {
 		if _, err := d.Fetch(context.Background(), srv.URL+path, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", path, err, want)
 		}
@@ -364,5 +367,58 @@ func TestCacheKeyDoesNotLeakTheURL(t *testing.T) {
 	k := cacheKey("https://example.com/secret-token-123")
 	if strings.Contains(k, "secret") || filepath.Base(k) != k || len(k) != 16 {
 		t.Errorf("key = %q", k)
+	}
+}
+
+func TestPlainFilesFromAddresses(t *testing.T) {
+	jpg := "\xff\xd8\xff\xe0 not really a picture"
+	lastMod := time.Date(2021, 2, 3, 4, 5, 6, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/docs/report.txt": // the name comes from the path
+			w.Header().Set("Last-Modified", lastMod.Format(http.TimeFormat))
+			_, _ = w.Write([]byte("the report"))
+		case "/get": // the name comes from Content-Disposition
+			w.Header().Set("Content-Disposition", `attachment; filename="holiday.jpg"`)
+			_, _ = w.Write([]byte(jpg))
+		case "/docx": // a zip that is a document, not an archive to open
+			w.Header().Set("Content-Disposition", `attachment; filename="letter.docx"`)
+			_, _ = w.Write(zipBytes(t, map[string][]byte{"word/document.xml": []byte("<w/>")}))
+		case "/page":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<html>sign in</html>"))
+		}
+	}))
+	defer srv.Close()
+	e := newTestEnv(t, func(c *Config) { c.AllowHTTP, c.Policy = true, allowAll })
+	req := func(dry bool, paths ...string) Request {
+		var urls []string
+		for _, p := range paths {
+			urls = append(urls, srv.URL+p)
+		}
+		return Request{Source: SourceSpec{Kind: domain.ImportModeURL, URLs: urls}, Rules: Rules{DriveSpace: "d", DriveFolder: "In"}, DryRun: dry}
+	}
+	sim := e.run(req(true, "/docs/report.txt", "/get", "/docx"))
+	if sim.Job.Status != domain.ImportDone || sim.Report.Imported != 3 || sim.Report.Errors != 0 {
+		t.Fatalf("simulation = %+v / %+v", sim.Job, sim.Report)
+	}
+	v := e.run(req(false, "/docs/report.txt", "/get", "/docx"))
+	if v.Job.Status != domain.ImportDone || v.Report.Imported != 3 || v.Report.Errors != 0 {
+		t.Fatalf("job = %+v report = %+v", v.Job, v.Report)
+	}
+	want := []string{"In/holiday.jpg", "In/letter.docx", "In/report.txt"}
+	if got := e.spaces.paths("d"); !reflect.DeepEqual(got, want) {
+		t.Errorf("stored:\n got %v\nwant %v", got, want)
+	}
+	if f := e.spaces.file("d", "In/report.txt"); f == nil || string(f.data) != "the report" || !f.mod.Equal(lastMod) {
+		t.Errorf("report.txt = %+v", f)
+	}
+	if f := e.spaces.file("d", "In/holiday.jpg"); f == nil || string(f.data) != jpg {
+		t.Errorf("holiday.jpg = %+v", f)
+	}
+	// A page instead of a file fails the job: nothing is imported.
+	bad := e.run(req(false, "/page"))
+	if bad.Job.Status != domain.ImportFailed || !strings.Contains(bad.Job.Error, "web page") {
+		t.Errorf("page: %+v", bad.Job)
 	}
 }

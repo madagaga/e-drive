@@ -4,17 +4,18 @@ import { describeError } from '../../api/client'
 import { createFolder, listNodes } from '../../api/spaces'
 import type { FsNode, Space } from '../../api/types'
 import { crumbs, parentOf } from '../../lib/paths'
-import type { ImportForm } from '../../lib/imports'
+import { canDeleteArchives, type ImportForm } from '../../lib/imports'
 import { settingsUrl } from '../../router/routes'
 import { useRoute } from '../../router/useRoute'
 import Icon from '../Icon.vue'
 
-// The destination part of the import wizard: one folder (a space and a path in it) that receives the Takeout as it is.
-const props = defineProps<{ form: ImportForm; spaces: Space[]; disabled: boolean }>()
+// The destination part of the import wizard: one folder (a space and a path in it) that receives the files as they are.
+const props = defineProps<{ form: ImportForm; spaces: Space[]; disabled: boolean; importWritable: boolean }>()
 
 const { onLinkClick } = useRoute()
 const writable = computed(() => props.spaces.filter((s) => s.status === 'active' && !s.read_only))
-const canDelete = computed(() => props.form.mode === 'folder' && props.form.root === 'import')
+// Only archives can be deleted, and only when the server can write in the import folder.
+const canDelete = computed(() => canDeleteArchives(props.form, props.importWritable))
 const space = computed(() => props.spaces.find((s) => s.id === props.form.space) ?? null)
 
 // The form keeps the folder without a leading slash ('' = root of the space); the browser works with "/a/b".
@@ -169,7 +170,7 @@ async function submitCreate(): Promise<void> {
       </div>
       <div v-if="createError" class="alert alert-error" role="alert">{{ createError }}</div>
 
-      <p class="target">Files will be extracted into <strong>{{ target }}</strong></p>
+      <p class="target">Files will be copied into <strong>{{ target }}</strong></p>
     </template>
 
     <p class="hint">
@@ -178,7 +179,7 @@ async function submitCreate(): Promise<void> {
 
     <label v-if="canDelete" class="radio del">
       <input v-model="form.deleteArchives" type="checkbox" :disabled="disabled" />
-      <span>Delete the archives from the import folder when everything was imported without an error <small>(needs a folder that is not mounted read-only)</small></span>
+      <span>Delete the archives from the import folder when everything was imported without an error</span>
     </label>
   </div>
 </template>

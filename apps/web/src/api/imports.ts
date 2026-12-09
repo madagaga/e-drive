@@ -1,10 +1,11 @@
 import { request } from './client'
 
-// Google Takeout import endpoints: archives of an import folder or public addresses, simulation,
-// progress, resume, report.
+// Import endpoints: files, folders and archives of the import folder, or public links; simulation, progress,
+// resume, report.
 
 export type ImportMode = 'folder' | 'url' | 'drive'
-export type ImportRoot = 'import' | 'data'
+/** The import folder is the only folder the server reads from. */
+export type ImportRoot = 'import'
 export type ImportStatus = 'running' | 'done' | 'failed' | 'canceled' | 'interrupted'
 export type PhotosLayout = 'albums' | 'date'
 
@@ -118,6 +119,8 @@ export interface ImportProgress {
 export interface ImportOverview {
   settings: {
     import_dir: string | null
+    /** True when the server can write in the import folder (archives can then be deleted after an import). */
+    writable: boolean
     allow_http: boolean
     max_download: number
     /** Google Drive over OAuth: not implemented yet. */
@@ -143,19 +146,37 @@ export interface ArchiveGroup {
   missing: number[]
 }
 
+/** A sub-folder of the listing; at the top of the import folder a `mount` is a drive the host mounted. */
+export interface ImportFolder {
+  name: string
+  mount: boolean
+  /** Size of the drive of a mount, -1 when unknown or not a mount. */
+  total_bytes: number
+  free_bytes: number
+}
+
+/** A regular file that is not an archive: it is imported as one file. */
+export interface ImportFile {
+  name: string
+  path: string
+  size: number
+  modified_at: string
+}
+
 export interface ImportListing {
   root: ImportRoot
   path: string
   groups: ArchiveGroup[]
-  folders: string[]
+  folders: ImportFolder[]
+  files: ImportFile[]
 }
 
 export function getImports(signal?: AbortSignal): Promise<ImportOverview> {
   return request<ImportOverview>('/api/imports', signal ? { signal } : {})
 }
 
-export function listImportArchives(root: ImportRoot, path: string, signal?: AbortSignal): Promise<ImportListing> {
-  const q = new URLSearchParams({ root, path })
+export function listImportArchives(path: string, signal?: AbortSignal): Promise<ImportListing> {
+  const q = new URLSearchParams({ root: 'import', path })
   return request<ImportListing>(`/api/imports/archives?${q.toString()}`, signal ? { signal } : {})
 }
 

@@ -54,8 +54,9 @@ type Config struct {
 	// audit events are kept (default one year).
 	AuditRetention time.Duration
 
-	// ImportDir (EDRIVE_IMPORT_DIR) is the folder where Google Takeout archives are dropped, normally a read-only mount
-	// (/import); empty = no import folder (extracted trees under the data folder and downloads still work).
+	// ImportDir (EDRIVE_IMPORT_DIR) is the folder files are imported from: archives, folders and files dropped there,
+	// or drives the host mounts under it. Normally a read-only mount (/import); empty = no import folder (downloads
+	// from a link still work).
 	ImportDir string
 	// ImportAllowHTTP (EDRIVE_IMPORT_ALLOW_HTTP) accepts http addresses for the downloads of an import (https only by default).
 	ImportAllowHTTP bool

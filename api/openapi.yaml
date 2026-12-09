@@ -2978,7 +2978,7 @@ paths:
   /api/imports:
     get:
       operationId: getImports
-      summary: State of the Google Takeout import
+      summary: State of the import
       description: |
         What the Import tab shows: the settings of the importer, the progress of the running job and the history
         (the newest 20 jobs, each with its report, without the list of failed entries: use `getImport` for it).
@@ -2995,12 +2995,17 @@ paths:
       operationId: startImport
       summary: Start an import, or a simulation
       description: |
-        Imports a Google Takeout (Google Photos with its JSON sidecars, Google Drive) from archives (`.zip`, `.tgz`)
-        of the import folder, from an extracted Takeout folder, or downloaded from public https addresses. One job
-        runs at a time (`409`). Archives are read without being extracted to disk; every file enters the space through
-        the normal write path of the space; the JSON sidecars are stored in the database only. With `dry_run` the
-        whole Takeout is read and nothing is written: the report says what would be imported, skipped as duplicates
-        and refused, and the room needed. A file whose content is already in the destination space is not imported
+        Imports files from outside e-drive: archives (`.zip`, `.tgz`), folders and plain files of the import folder
+        (where the host mounts its drives), or files downloaded from public https addresses. A plain file, or a
+        download whose name is not that of an archive, is imported as one file; a folder is imported with its
+        structure under the destination folder. One job runs at a time (`409`). Archives are read without being
+        extracted to disk; every file enters the space through the normal write path of the space. An archive or
+        a folder laid out like a Google Takeout (a top `Takeout/` folder, or `Google Photos/` or `Google Drive/`
+        folders, or the Takeout index page) is recognized per archive and gets the Google treatment: Google Photos
+        and Google Drive go to their own destination, the JSON sidecars are matched to their media and stored in the
+        database only, and the album folders become albums. Everything else goes to the `drive_*` destination.
+        With `dry_run` everything is read and nothing is written: the report says what would be imported, skipped
+        as duplicates and refused, and the room needed. A file whose content is already in the destination space is not imported
         again (it is counted as a duplicate, and still joins its album). Entries are recorded as they are done, so
         an interrupted job can be resumed (`resumeImport`). Recorded as `import.start`, then `import.finish`.
         Addresses are checked when the job connects (private, loopback and link-local addresses are refused, also
@@ -3036,18 +3041,20 @@ paths:
   /api/imports/archives:
     get:
       operationId: listImportArchives
-      summary: Archives and folders of the import folder
+      summary: Archives, folders and files of the import folder
       description: |
-        Lists a folder of the import folder (`root=import`, `EDRIVE_IMPORT_DIR`) or of the data folder
-        (`root=data`): the archives, grouped by Takeout (the parts `takeout-…-001.zip`, `-002.zip` are one group, with
-        the numbers of the parts that are missing from the sequence), and the sub-folders (an extracted Takeout, or a
-        folder that holds archives). Links are not followed, and nothing outside the root is listed.
+        Lists a folder of the import folder (`EDRIVE_IMPORT_DIR`): the archives, grouped by Takeout (the parts
+        `takeout-…-001.zip`, `-002.zip` are one group, with the numbers of the parts that are missing from the
+        sequence), the other regular files, and the sub-folders. A first-level sub-folder that is a mount point (a
+        drive the host mounted: another device than the import folder) is flagged `mount` with the size of its
+        drive. Hidden entries and links are not listed, links are not followed, and nothing outside the root is
+        listed. The data folder is not a source: it is refused.
       parameters:
         - name: root
           in: query
           schema:
             type: string
-            enum: [import, data]
+            enum: [import]
             default: import
         - name: path
           in: query
@@ -5181,23 +5188,23 @@ components:
         kind:
           type: string
           enum: [folder, url, drive]
-          description: "`folder`: archives or an extracted Takeout in a folder of the server. `url`: public https addresses. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
+          description: "`folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
         root:
           type: string
-          enum: [import, data]
-          description: "Folder mode: the import folder or the data folder."
+          enum: [import]
+          description: "Folder mode: the import folder, the only one that is read."
         paths:
           type: array
           maxItems: 200
           items:
             type: string
-          description: "Folder mode: archives or extracted Takeout folders, relative to the root."
+          description: "Folder mode: archives, folders or files, relative to the root. A plain file is imported as one file."
         urls:
           type: array
           maxItems: 200
           items:
             type: string
-          description: "URL mode: addresses of archives. https only unless `EDRIVE_IMPORT_ALLOW_HTTP` is set; a Dropbox share link (`dl=0`) is turned into its direct download."
+          description: "URL mode: direct download links to a file or an archive (not a web page). https only unless `EDRIVE_IMPORT_ALLOW_HTTP` is set; a Dropbox share link (`dl=0`) is turned into its direct download."
     ImportRules:
       type: object
       additionalProperties: false
@@ -5223,7 +5230,7 @@ components:
           description: Recreate the albums of Google Photos as virtual albums (an existing album of the same name is reused).
         delete_archives:
           type: boolean
-          description: Delete the archives of the import folder once the import ended without an error. Only for archive files of the import folder, never for a folder, the data folder or a download.
+          description: Delete the archives of the import folder once the import ended without an error. Only archive files of the import folder, never a folder, a plain file or a download; refused with `400` when none of the chosen items is an archive or when the import folder is read-only (`settings.writable` of `getImports`).
     ImportRequest:
       type: object
       additionalProperties: false
@@ -5450,17 +5457,20 @@ components:
       properties:
         settings:
           type: object
-          required: [import_dir, allow_http, max_download, drive_available]
+          required: [import_dir, writable, allow_http, max_download, drive_available]
           properties:
             import_dir:
               type: [string, "null"]
               description: The import folder (`EDRIVE_IMPORT_DIR`), null when none is configured.
+            writable:
+              type: boolean
+              description: True when e-drive can write in the import folder (checked on each call). Archives can only be deleted after an import when it is.
             allow_http:
               type: boolean
             max_download:
               type: integer
               format: int64
-              description: Largest archive a download accepts, in bytes.
+              description: Largest file a download accepts, in bytes.
             drive_available:
               type: boolean
               description: Google Drive over OAuth (mode A); false, it needs an OAuth client of your own and is not implemented yet.
@@ -5474,7 +5484,7 @@ components:
             $ref: "#/components/schemas/ImportJob"
     ImportListing:
       type: object
-      required: [root, path, groups, folders]
+      required: [root, path, groups, folders, files]
       properties:
         root:
           type: string
@@ -5519,4 +5529,37 @@ components:
         folders:
           type: array
           items:
-            type: string
+            type: object
+            required: [name, mount, total_bytes, free_bytes]
+            properties:
+              name:
+                type: string
+              mount:
+                type: boolean
+                description: A first-level folder of the import folder that is a drive of its own (a mount point).
+              total_bytes:
+                type: integer
+                format: int64
+                description: Size of the drive of a mount, -1 when not a mount or unknown.
+              free_bytes:
+                type: integer
+                format: int64
+                description: Free space of the drive of a mount, -1 when not a mount or unknown.
+        files:
+          type: array
+          description: The regular files that are not archives; each is imported as one file.
+          items:
+            type: object
+            required: [name, path, size, modified_at]
+            properties:
+              name:
+                type: string
+              path:
+                type: string
+                description: "Path relative to the root: what `paths` of an import takes."
+              size:
+                type: integer
+                format: int64
+              modified_at:
+                type: string
+                format: date-time

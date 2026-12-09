@@ -184,6 +184,7 @@ type run struct {
 	src     ArchiveSource
 
 	archives []LocalArchive
+	takeout  map[string]bool // archives (by name) that are a Google Takeout: the others are plain files and folders
 	bad      map[string]bool // archives that could not be read to the end
 	extra    []ReportError   // refusals that are not an entry of the job: unsafe paths, unreadable archives
 	tally    *tally
@@ -216,7 +217,7 @@ func (r *run) warn(msg string) {
 func (s *Service) runJob(ctx context.Context, a *activity, j domain.ImportJob, req Request, resumed bool) {
 	r := &run{
 		s: s, act: a, job: j, req: req, resumed: resumed, dry: j.DryRun, tally: newTally(), index: newSidecarIndex(),
-		bad: map[string]bool{}, seen: map[seenKey]domain.NodeRef{}, hashes: map[string]string{}, dirs: map[string]bool{},
+		takeout: map[string]bool{}, bad: map[string]bool{}, seen: map[seenKey]domain.NodeRef{}, hashes: map[string]string{}, dirs: map[string]bool{},
 		workDir: filepath.Join(s.cfg.StateDir, "tmp", "import", j.ID),
 	}
 	switch req.Source.Kind {
@@ -352,10 +353,21 @@ const (
 
 func isJSON(name string) bool { return strings.HasSuffix(strings.ToLower(name), ".json") }
 
-// route decides what to do with an entry; reason says why an entry is skipped.
-func (r *run) route(e Entry) (act int, c classified, reason string) {
-	c = classify(e.Path)
+// route decides what to do with an entry; reason says why an entry is skipped. Only the entries of a Takeout get the
+// Google treatment (products, albums, sidecars); everything else keeps its folders under the destination.
+func (r *run) route(takeout bool, prefix string, e Entry) (act int, c classified, reason string) {
 	rules := r.req.Rules
+	if !takeout {
+		c = classifyPlain(path.Join(prefix, e.Path))
+		switch {
+		case isJunk(e.Path):
+			return actSkip, c, "System files"
+		case rules.DriveSpace == "":
+			return actSkip, c, "No destination is selected for these files"
+		}
+		return actImport, c, ""
+	}
+	c = classify(e.Path)
 	switch c.Product {
 	case "":
 		return actSkip, c, "Files at the top of the Takeout (index pages)"
@@ -380,14 +392,19 @@ func (r *run) route(e Entry) (act int, c classified, reason string) {
 }
 
 func (r *run) scanArchive(ctx context.Context, la LocalArchive) error {
-	ar, err := OpenArchive(la.Path, r.s.cfg.Limits)
+	ar, err := openLocal(la, r.s.cfg.Limits)
 	if err != nil {
 		return r.refuseArchive(la, err)
 	}
 	defer ar.Close()
 	r.prog(func(p *Progress) { p.Item = la.Name })
+	tk := la.File == "" && detectTakeout(ctx, ar)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	r.takeout[la.Name] = tk
 	err = ar.Walk(ctx, func(e Entry, rd io.Reader) error {
-		act, c, reason := r.route(e)
+		act, c, reason := r.route(tk, plainPrefix(la), e)
 		switch act {
 		case actSkip:
 			r.scan.unsupported[reason]++
@@ -459,14 +476,14 @@ func (r *run) checkSpace(ctx context.Context) error {
 // ---- pass 2 -----------------------------------------------------------------------------------
 
 func (r *run) importArchive(ctx context.Context, la LocalArchive) error {
-	ar, err := OpenArchive(la.Path, r.s.cfg.Limits)
+	ar, err := openLocal(la, r.s.cfg.Limits)
 	if err != nil {
 		return r.refuseArchive(la, err)
 	}
 	defer ar.Close()
 	r.prog(func(p *Progress) { p.Item = la.Name })
 	err = ar.Walk(ctx, func(e Entry, rd io.Reader) error {
-		act, c, _ := r.route(e)
+		act, c, _ := r.route(r.takeout[la.Name], plainPrefix(la), e)
 		if act != actImport {
 			return nil
 		}
@@ -870,8 +887,8 @@ func (r *run) albumID(ctx context.Context, name string) string {
 
 // ---- end of the job ---------------------------------------------------------------------------
 
-// deleteArchives removes the archives of the import folder after an import that had no error. Only files that
-// resolve inside the import folder are removed, and never anything else.
+// deleteArchives removes the archives of the import folder after an import that had no error. Only archives that
+// resolve inside the import folder are removed, never a folder or another file.
 func (r *run) deleteArchives(ctx context.Context) {
 	if !r.req.Rules.DeleteArchives || r.req.Source.Kind != domain.ImportModeFolder || r.req.Source.Root != RootImport {
 		return

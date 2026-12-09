@@ -205,7 +205,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	})
 	core.Import = importer.New(importer.Config{
 		Store: st, Spaces: importSpaces{spaces: spaceSvc, store: st, nodes: nodes, drivers: o.space.Drivers}, Albums: core.Albums,
-		Audit: core.Audit, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, DataDir: cfg.DataDir, AllowHTTP: cfg.ImportAllowHTTP,
+		Audit: core.Audit, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, AllowHTTP: cfg.ImportAllowHTTP,
 		MaxDownload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
 	})
 	core.Admin = admin.New(admin.Config{

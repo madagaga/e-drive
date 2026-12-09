@@ -3,6 +3,11 @@ import type { ArchiveGroup, ImportJob, ImportProgress, ImportReport, ImportTreeN
 import {
   buildRequest,
   buildTree,
+  canDeleteArchives,
+  childPath,
+  driveSummary,
+  hasArchives,
+  isArchivePath,
   treeFolderLine,
   canResume,
   defaultForm,
@@ -78,11 +83,10 @@ describe('validateImportForm', () => {
     expect(validateImportForm({ ...validForm(), folder: '../up' }, false)).toMatch(/\.\./)
   })
 
-  it('refuses to delete what is not an archive of the import folder', () => {
-    expect(validateImportForm({ ...validForm(), deleteArchives: true }, false)).toBeNull()
-    expect(validateImportForm({ ...validForm(), deleteArchives: true, root: 'data' }, false)).toMatch(/import folder/)
-    expect(validateImportForm({ ...validForm(), deleteArchives: true, selected: ['extracted'] }, false)).toMatch(/not folders/)
-    expect(validateImportForm({ ...validForm(), deleteArchives: true, mode: 'url', urls: 'https://a.example/x.zip' }, false)).toMatch(/import folder/)
+  it('accepts files, folders and archives of the import folder', () => {
+    expect(validateImportForm({ ...validForm(), selected: ['docs/report.pdf', 'usb/photos'] }, false)).toBeNull()
+    expect(validateImportSource({ ...validForm(), selected: [] }, false)).toMatch(/file, folder or archive/)
+    expect(validateImportSource({ ...validForm(), selected: Array.from({ length: 201 }, (_, i) => 'f' + i) }, false)).toMatch(/at most 200/)
   })
 
   it('checks a folder', () => {
@@ -109,7 +113,55 @@ describe('source and destination validation', () => {
   })
 })
 
+describe('deleting archives', () => {
+  it('knows an archive by its name', () => {
+    for (const p of ['a.zip', 'dir/B.ZIP', 'x.tgz', 'x.tar.gz']) expect(isArchivePath(p)).toBe(true)
+    for (const p of ['a.zip.txt', 'x.tar', 'folder', 'photo.jpg']) expect(isArchivePath(p)).toBe(false)
+  })
+
+  it('needs an archive among the chosen items of the import folder', () => {
+    expect(hasArchives({ mode: 'folder', selected: ['a.zip'] })).toBe(true)
+    expect(hasArchives({ mode: 'folder', selected: ['photo.jpg', 'usb', 'b.tgz'] })).toBe(true)
+    expect(hasArchives({ mode: 'folder', selected: ['photo.jpg', 'usb'] })).toBe(false)
+    expect(hasArchives({ mode: 'url', selected: ['a.zip'] })).toBe(false)
+  })
+
+  it('is offered only when the import folder is writable and the selection holds an archive', () => {
+    const f = { mode: 'folder' as const, selected: ['a.zip'] }
+    expect(canDeleteArchives(f, true)).toBe(true)
+    expect(canDeleteArchives(f, false)).toBe(false)
+    expect(canDeleteArchives({ ...f, selected: ['usb'] }, true)).toBe(false)
+    expect(canDeleteArchives({ mode: 'url', selected: [] }, true)).toBe(false)
+  })
+
+  it('is sent only with an archive in the request', () => {
+    const del = (over: object) => buildRequest({ ...validForm(), deleteArchives: true, ...over }, false).rules.delete_archives
+    expect(del({})).toBe(true)
+    expect(del({ selected: ['a.zip', 'notes.txt', 'usb'] })).toBe(true)
+    expect(del({ selected: ['notes.txt', 'usb'] })).toBe(false)
+  })
+})
+
+describe('listing helpers', () => {
+  it('builds the path of an entry below the folder shown', () => {
+    expect(childPath('', 'usb')).toBe('usb')
+    expect(childPath('usb/photos', '2020')).toBe('usb/photos/2020')
+  })
+
+  it('sums up a drive', () => {
+    expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: 100 * 1024 ** 3 })).toBe('256 GB, 100 GB free')
+    expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: -1 })).toBe('256 GB')
+    expect(driveSummary({ total_bytes: -1, free_bytes: -1 })).toBe('')
+  })
+})
+
 describe('buildRequest', () => {
+  it('sends a plain file, a folder and a drive as paths of the import folder', () => {
+    const r = buildRequest({ ...validForm(), selected: ['report.pdf', 'usb/DCIM', 'usb2'] }, false)
+    expect(r.source).toEqual({ kind: 'folder', root: 'import', paths: ['report.pdf', 'usb/DCIM', 'usb2'] })
+    expect(r.rules.delete_archives).toBe(false)
+  })
+
   it('builds the request of a folder import', () => {
     const f = { ...validForm(), folder: 'Takeout', deleteArchives: true }
     expect(buildRequest(f, true)).toEqual({

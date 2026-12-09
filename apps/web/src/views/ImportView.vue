@@ -15,10 +15,11 @@ import { useLoader } from '../composables/useLoader'
 import { pushToast } from '../composables/useToasts'
 import { buildRequest, defaultForm, validateImportDestination, validateImportSource } from '../lib/imports'
 
-// Google Takeout import: the overview (running job, history) and a five-step wizard. Nothing is written before the
-// last step: step 4 only checks (a dry run), step 5 imports for real and keeps going on the server if the page is closed.
+// Import: the overview (running job, history) and a five-step wizard. Nothing is written before the last step: step 4
+// only checks (a dry run), step 5 imports for real and keeps going on the server if the page is closed. Step 1 is an
+// optional how-to for a Google Takeout.
 
-const STEPS = ['Prepare', 'Source', 'Destination', 'Check', 'Import'] as const
+const STEPS = ['Help', 'Source', 'Destination', 'Check', 'Import'] as const
 
 /** A job started by the wizard; `sig` identifies the choices it was started with. */
 interface Tracked {
@@ -47,17 +48,9 @@ const destinationProblem = computed(() => validateImportDestination(form))
 
 function resetForm(): void {
   Object.assign(form, defaultForm())
-  // Without an import folder, the data folder is the place to look.
-  if (data.value?.settings.import_dir === null) form.root = 'data'
+  // Without an import folder, a link is the only way in.
+  if (data.value?.settings.import_dir === null) form.mode = 'url'
 }
-
-watch(
-  () => data.value?.settings.import_dir,
-  (dir) => {
-    if (dir === null) form.root = 'data'
-  },
-  { once: true },
-)
 
 // ---- Polling ----------------------------------------------------------------------------------
 
@@ -173,7 +166,7 @@ async function enter(n: number): Promise<void> {
   step.value = n
   actionError.value = null
   if (n === 4) {
-    // Come back to a check that still matches the choices instead of reading the Takeout again.
+    // Come back to a check that still matches the choices instead of reading the source again.
     if (check.value !== null && !checkStale.value && (checkJob.value === null || checkJob.value.status === 'done')) return
     await startCheck()
   } else if (n === 5) {
@@ -223,7 +216,7 @@ const spaceList = computed(() => spaces.value ?? [])
   <section class="view">
     <div class="head">
       <h1>Import</h1>
-      <p class="sub">Bring in your Google Photos and Google Drive from a Takeout.</p>
+      <p class="sub">Bring in files from a link, a drive or a folder of the server, or a Google Takeout.</p>
     </div>
 
     <div class="body">
@@ -266,20 +259,20 @@ const spaceList = computed(() => spaces.value ?? [])
             </li>
           </ol>
 
-          <!-- 1. Prepare -->
-          <SettingsCard v-if="step === 1" title="1. Prepare your Takeout" description="Get your archives from Google before you continue.">
+          <!-- 1. Help -->
+          <SettingsCard v-if="step === 1" title="1. Importing from Google?" description="Optional: how to get your Google Photos and Drive out of Google.">
             <ul class="notes">
               <li>
                 Ask Google for your data at <span class="mono">takeout.google.com</span>, choose <em>Google Photos</em> and <em>Drive</em>, and pick .zip archives of 50 GB at most. Download them all: a Takeout comes in numbered parts.
               </li>
-              <li>Put the archives in the import folder of this server (or paste a direct download link). They are read where they are, never extracted to disk.</li>
+              <li>Put the archives in the import folder of this server (or paste a direct download link). They are read where they are, never extracted to disk. e-drive recognizes a Takeout by itself and keeps its dates, places and albums.</li>
               <li>An interrupted import is resumed where it stopped. Nothing is ever deleted at Google, and e-drive never asks for your Google password.</li>
             </ul>
-            <label class="radio"><input v-model="importSkipPrepare" type="checkbox" /><span>I already have my archives: skip this step next time</span></label>
+            <label class="radio"><input v-model="importSkipPrepare" type="checkbox" /><span>Skip this step next time</span></label>
           </SettingsCard>
 
           <!-- 2. Source -->
-          <SettingsCard v-else-if="step === 2" title="2. Where is the Takeout?">
+          <SettingsCard v-else-if="step === 2" title="2. Where are the files?">
             <ImportSourcePicker :form="form" :settings="data.settings" :disabled="false" />
             <p v-if="sourceProblem" class="hint" role="status">{{ sourceProblem }}</p>
           </SettingsCard>
@@ -288,14 +281,14 @@ const spaceList = computed(() => spaces.value ?? [])
           <SettingsCard
             v-else-if="step === 3"
             title="3. Where should it go?"
-            description="Pick a folder; the Takeout is copied into it as it is. Dates, places and albums are kept in e-drive's database; nothing is written next to your files."
+            description="Pick a folder; the files are copied into it with their folders. Dates, places and albums are kept in e-drive's database; nothing is written next to your files."
           >
-            <ImportDestination :form="form" :spaces="spaceList" :disabled="false" />
+            <ImportDestination :form="form" :spaces="spaceList" :disabled="false" :import-writable="data.settings.writable" />
             <p v-if="destinationProblem" class="hint" role="status">{{ destinationProblem }}</p>
           </SettingsCard>
 
           <!-- 4. Check -->
-          <SettingsCard v-else-if="step === 4" title="4. Check" description="A check reads the whole Takeout and writes nothing: it tells you what would be imported, what is already there, and whether there is room.">
+          <SettingsCard v-else-if="step === 4" title="4. Check" description="Check reads the whole source and writes nothing: it tells you what would be imported, what is already there, and whether there is room.">
             <ImportProgress v-if="busy || checking" :progress="progressOf(check)" />
             <p v-if="actionError" class="err" role="alert">{{ actionError }}</p>
             <template v-if="checkJob">

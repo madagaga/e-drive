@@ -276,7 +276,6 @@ type testEnv struct {
 	spaces    *fakeSpaces
 	albums    *fakeAlbums
 	importDir string
-	dataDir   string
 	state     string
 }
 
@@ -285,9 +284,9 @@ func newTestEnv(t *testing.T, mod ...func(*Config)) *testEnv {
 	root := t.TempDir()
 	e := &testEnv{
 		t: t, spaces: newFakeSpaces(), albums: newFakeAlbums(),
-		importDir: filepath.Join(root, "import"), dataDir: filepath.Join(root, "data"), state: filepath.Join(root, "state"),
+		importDir: filepath.Join(root, "import"), state: filepath.Join(root, "state"),
 	}
-	for _, d := range []string{e.importDir, e.dataDir, e.state} {
+	for _, d := range []string{e.importDir, e.state} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -298,7 +297,7 @@ func newTestEnv(t *testing.T, mod ...func(*Config)) *testEnv {
 	}
 	e.store = st
 	cfg := Config{
-		Store: st, Spaces: e.spaces, Albums: e.albums, StateDir: e.state, ImportDir: e.importDir, DataDir: e.dataDir,
+		Store: st, Spaces: e.spaces, Albums: e.albums, StateDir: e.state, ImportDir: e.importDir,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	for _, m := range mod {
@@ -314,7 +313,7 @@ func (e *testEnv) reopen() {
 	e.t.Helper()
 	e.svc.Close()
 	e.svc = New(Config{
-		Store: e.store, Spaces: e.spaces, Albums: e.albums, StateDir: e.state, ImportDir: e.importDir, DataDir: e.dataDir,
+		Store: e.store, Spaces: e.spaces, Albums: e.albums, StateDir: e.state, ImportDir: e.importDir,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 }

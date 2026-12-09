@@ -1,13 +1,15 @@
 // Pure helpers of the Import wizard: the form and its checks, the request, summaries of progress and reports.
+// An import brings files from outside e-drive: the import folder of the server (files, folders, archives, the drives
+// the host mounted) or direct download links. The server recognizes a Google Takeout by itself.
 
 import type {
   ArchiveGroup,
+  ImportFolder,
   ImportJob,
   ImportMode,
   ImportProgress,
   ImportReport,
   ImportRequest,
-  ImportRoot,
   ImportStatus,
   ImportTreeNode,
 } from '../api/imports'
@@ -18,8 +20,7 @@ export type SourceChoice = 'folder' | 'url' | 'drive'
 
 export interface ImportForm {
   mode: Exclude<SourceChoice, 'drive'>
-  root: ImportRoot
-  /** Archives or folders selected in the import folder, relative to the root. */
+  /** Files, folders or archives selected in the import folder, relative to it. */
   selected: string[]
   /** Addresses, one per line. */
   urls: string
@@ -33,7 +34,6 @@ export interface ImportForm {
 export function defaultForm(): ImportForm {
   return {
     mode: 'folder',
-    root: 'import',
     selected: [],
     urls: '',
     space: '',
@@ -84,8 +84,8 @@ export function validateFolder(p: string): string | null {
 /** The first problem of the source (step "Source"), null when it can be used. */
 export function validateImportSource(f: ImportForm, allowHttp: boolean): string | null {
   if (f.mode === 'folder') {
-    if (f.selected.length === 0) return 'Choose at least one archive or folder.'
-    if (f.selected.length > MAX_SOURCES) return `Choose at most ${MAX_SOURCES} archives.`
+    if (f.selected.length === 0) return 'Choose at least one file, folder or archive.'
+    if (f.selected.length > MAX_SOURCES) return `Choose at most ${MAX_SOURCES} items.`
   } else {
     const urls = parseUrls(f.urls)
     if (urls.length === 0) return 'Paste at least one address.'
@@ -103,10 +103,23 @@ export function validateImportDestination(f: ImportForm): string | null {
   if (f.space === '') return 'Choose a space.'
   const p = validateFolder(f.folder)
   if (p) return p
-  if (f.deleteArchives && (f.mode !== 'folder' || f.root !== 'import' || f.selected.some((p) => !/\.(zip|tgz|tar\.gz)$/i.test(p)))) {
-    return 'Archives can only be deleted from the import folder, and not folders.'
-  }
+  // (deleteArchives is ignored by buildRequest when the selection holds no archive: the option is not offered then.)
   return null
+}
+
+/** True for the path of an archive (zip, tgz): the only thing an import may delete. */
+export function isArchivePath(p: string): boolean {
+  return /\.(zip|tgz|tar\.gz)$/i.test(p)
+}
+
+/** True when the import reads archives from the import folder. */
+export function hasArchives(f: Pick<ImportForm, 'mode' | 'selected'>): boolean {
+  return f.mode === 'folder' && f.selected.some(isArchivePath)
+}
+
+/** Whether to offer "delete the archives": the server can write in the import folder and the selection holds archives. */
+export function canDeleteArchives(f: Pick<ImportForm, 'mode' | 'selected'>, writable: boolean): boolean {
+  return writable && hasArchives(f)
 }
 
 /** The first problem of the whole form, null when it can be started (or checked). */
@@ -116,14 +129,14 @@ export function validateImportForm(f: ImportForm, allowHttp: boolean): string | 
 /** The request the server expects. */
 export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
   const mode: ImportMode = f.mode
-  // The server still files Photos and Drive entries separately; both go to the one folder the user picked, and the
-  // Takeout's own folders are kept (layout "albums"). The root of the space is '' (the server accepts it).
+  // The server files a Takeout's Photos and Drive entries separately; both go to the one folder the user picked, and
+  // the folders of the source are kept (layout "albums"). The root of the space is '' (the server accepts it).
   const folder = f.folder.trim().replace(/^\/+/, '')
   return {
     dry_run: dryRun,
     source:
       mode === 'folder'
-        ? { kind: 'folder', root: f.root, paths: [...f.selected] }
+        ? { kind: 'folder', root: 'import', paths: [...f.selected] }
         : { kind: 'url', urls: parseUrls(f.urls) },
     rules: {
       photos_space: f.space,
@@ -132,7 +145,7 @@ export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
       drive_folder: folder,
       photos_layout: 'albums',
       albums: true,
-      delete_archives: f.mode === 'folder' && f.root === 'import' && f.deleteArchives,
+      delete_archives: f.deleteArchives && hasArchives(f),
     },
   }
 }
@@ -167,6 +180,18 @@ export function toggleGroup(g: ArchiveGroup, selected: readonly string[], on: bo
   const paths = new Set(groupPaths(g))
   const rest = selected.filter((p) => !paths.has(p))
   return on ? [...rest, ...groupPaths(g)] : rest
+}
+
+/** The path of an entry of the folder `dir` of the listing ("" is the import folder itself). */
+export function childPath(dir: string, name: string): string {
+  return dir === '' ? name : `${dir}/${name}`
+}
+
+/** "256 GB, 120 GB free" for a drive; just the size when the free space is unknown, '' when nothing is known. */
+export function driveSummary(f: Pick<ImportFolder, 'total_bytes' | 'free_bytes'>): string {
+  if (f.total_bytes <= 0) return ''
+  const total = formatSize(f.total_bytes)
+  return f.free_bytes >= 0 ? `${total}, ${formatSize(f.free_bytes)} free` : total
 }
 
 /** The parent of a folder path of the listing ("" for the root). */

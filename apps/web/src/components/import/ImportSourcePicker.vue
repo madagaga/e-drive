@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { listImportArchives, type ImportListing, type ImportOverview, type ImportRoot } from '../../api/imports'
+import { listImportArchives, type ImportFolder, type ImportListing, type ImportOverview } from '../../api/imports'
 import { describeError } from '../../api/client'
 import { formatSize } from '../../lib/format'
 import {
+  childPath,
+  driveSummary,
   groupSelected,
   groupSummary,
   missingWarning,
@@ -24,8 +26,8 @@ const error = ref<string | null>(null)
 const hasImportDir = computed(() => props.settings.import_dir !== null)
 
 const choices: { id: SourceChoice; label: string; hint: string }[] = [
-  { id: 'folder', label: 'A folder of this server', hint: 'Archives you copied to the import folder, or an extracted Takeout.' },
-  { id: 'url', label: 'A public link', hint: 'A direct download address (https).' },
+  { id: 'folder', label: 'Import folder or drive', hint: 'Files, folders and archives of this server, or a drive plugged into it.' },
+  { id: 'url', label: 'A link', hint: 'Any direct download link, one per line.' },
   { id: 'drive', label: 'Google Drive', hint: 'Needs an OAuth client of your own: not available yet.' },
 ]
 
@@ -41,7 +43,7 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const l = await listImportArchives(props.form.root, path.value)
+    const l = await listImportArchives(path.value)
     if (mine === seq) listing.value = l
   } catch (e) {
     if (mine === seq) {
@@ -54,43 +56,38 @@ async function load(): Promise<void> {
 }
 
 watch(
-  () => [props.form.mode, props.form.root, path.value],
+  () => [props.form.mode, hasImportDir.value, path.value],
   () => {
-    if (props.form.mode === 'folder') void load()
+    if (props.form.mode === 'folder' && hasImportDir.value) void load()
   },
   { immediate: true },
 )
 
-function setRoot(root: ImportRoot): void {
-  props.form.root = root
-  props.form.selected = []
-  path.value = ''
-  if (root !== 'import') props.form.deleteArchives = false
-}
-
 function open(folder: string): void {
-  path.value = path.value === '' ? folder : `${path.value}/${folder}`
+  path.value = childPath(path.value, folder)
 }
 
-function toggleFolder(folder: string, on: boolean): void {
-  const p = path.value === '' ? folder : `${path.value}/${folder}`
+function toggleEntry(p: string, on: boolean): void {
   const rest = props.form.selected.filter((x) => x !== p)
   props.form.selected = on ? [...rest, p] : rest
 }
 
-function folderPath(folder: string): string {
-  return path.value === '' ? folder : `${path.value}/${folder}`
-}
+const checked = (e: Event): boolean => (e.target as HTMLInputElement).checked
 
 const crumbs = computed(() => {
-  const out = [{ name: props.form.root === 'import' ? 'Import folder' : 'Data folder', path: '' }]
+  const out = [{ name: 'Import folder', path: '' }]
   let acc = ''
   for (const part of path.value.split('/').filter(Boolean)) {
-    acc = acc === '' ? part : `${acc}/${part}`
+    acc = childPath(acc, part)
     out.push({ name: part, path: acc })
   }
   return out
 })
+
+// The drives the host mounted are cards at the top of the import folder; the other folders are rows.
+const drives = computed<ImportFolder[]>(() => (listing.value && path.value === '' ? listing.value.folders.filter((f) => f.mount) : []))
+const plainFolders = computed<ImportFolder[]>(() => (listing.value ? listing.value.folders.filter((f) => path.value !== '' || !f.mount) : []))
+const empty = computed(() => listing.value !== null && drives.value.length === 0 && plainFolders.value.length === 0 && listing.value.groups.length === 0 && listing.value.files.length === 0)
 
 function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
   props.form.selected = toggleGroup(g, props.form.selected, on)
@@ -99,7 +96,7 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
 
 <template>
   <div class="picker">
-    <div class="choices" role="radiogroup" aria-label="Where the Takeout comes from">
+    <div class="choices" role="radiogroup" aria-label="Where the files come from">
       <button
         v-for="c in choices"
         :key="c.id"
@@ -117,61 +114,81 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
     </div>
 
     <template v-if="form.mode === 'folder'">
-      <div class="roots">
-        <label class="radio">
-          <input type="radio" name="imp-root" :checked="form.root === 'import'" :disabled="!hasImportDir || disabled" @change="setRoot('import')" />
-          <span>Import folder</span>
-        </label>
-        <label class="radio">
-          <input type="radio" name="imp-root" :checked="form.root === 'data'" :disabled="disabled" @change="setRoot('data')" />
-          <span>Data folder</span>
-        </label>
+      <div v-if="!hasImportDir" class="help">
+        <p>
+          No import folder is configured. Mount a folder or a drive of the host at <span class="mono">/import</span> and set
+          <span class="mono">EDRIVE_IMPORT_DIR=/import</span>. With Docker Compose, add this volume to the e-drive service:
+        </p>
+        <pre class="mono">- /media:/import:ro,rslave</pre>
+        <p>Drives plugged into the host then appear here as drives. Use a link instead if the files are online.</p>
       </div>
-      <p v-if="!hasImportDir" class="hint">
-        No import folder is configured. Mount one at <span class="mono">/import</span> and set <span class="mono">EDRIVE_IMPORT_DIR</span> (see the deployment guide), or pick an extracted Takeout in the data folder.
-      </p>
 
-      <nav class="crumbs" aria-label="Folder">
-        <template v-for="(c, i) in crumbs" :key="c.path">
-          <span v-if="i > 0" aria-hidden="true">/</span>
-          <button type="button" class="crumb" :disabled="i === crumbs.length - 1" @click="path = c.path">{{ c.name }}</button>
+      <template v-else>
+        <nav class="crumbs" aria-label="Folder">
+          <template v-for="(c, i) in crumbs" :key="c.path">
+            <span v-if="i > 0" aria-hidden="true">/</span>
+            <button type="button" class="crumb" :disabled="i === crumbs.length - 1" @click="path = c.path">{{ c.name }}</button>
+          </template>
+          <button v-if="path !== ''" type="button" class="btn btn-quiet up" @click="path = parentFolder(path)">Up</button>
+        </nav>
+
+        <p v-if="error" class="err" role="alert">{{ error }}</p>
+        <p v-else-if="loading && !listing" class="hint" role="status">Loading…</p>
+        <template v-else-if="listing">
+          <ul v-if="drives.length" class="drives" aria-label="Drives">
+            <li v-for="d in drives" :key="d.name" class="drive">
+              <Icon name="drive" :size="20" />
+              <div class="dinfo">
+                <span class="name">{{ d.name }}</span>
+                <small v-if="driveSummary(d)">{{ driveSummary(d) }}</small>
+              </div>
+              <label class="check" :title="`Import all of ${d.name}`">
+                <input type="checkbox" :checked="form.selected.includes(childPath(path, d.name))" :disabled="disabled" :aria-label="`Import all of ${d.name}`" @change="toggleEntry(childPath(path, d.name), checked($event))" />
+                <small>All</small>
+              </label>
+              <button type="button" class="btn" :disabled="disabled" @click="open(d.name)">Open</button>
+            </li>
+          </ul>
+
+          <ul v-if="listing.groups.length || plainFolders.length || listing.files.length" class="list">
+            <li v-for="g in listing.groups" :key="g.name" class="item">
+              <label class="check">
+                <input type="checkbox" :checked="groupSelected(g, form.selected)" :disabled="disabled" @change="setGroup(g, checked($event))" />
+                <Icon name="archive" :size="16" />
+                <span class="name">{{ g.name }}</span>
+                <small>{{ groupSummary(g) }}</small>
+              </label>
+              <p v-if="missingWarning(g)" class="warn">{{ missingWarning(g) }} Add it too, or what it holds is missing.</p>
+              <ul v-if="g.parts.length > 1" class="parts">
+                <li v-for="p in g.parts" :key="p.path">{{ p.name }} <small>{{ formatSize(p.size) }}</small></li>
+              </ul>
+            </li>
+            <li v-for="f in plainFolders" :key="f.name" class="item folder">
+              <label class="check">
+                <input type="checkbox" :checked="form.selected.includes(childPath(path, f.name))" :disabled="disabled" @change="toggleEntry(childPath(path, f.name), checked($event))" />
+                <Icon name="folder" :size="16" />
+                <span class="name">{{ f.name }}</span>
+                <small>folder</small>
+              </label>
+              <button type="button" class="btn btn-quiet" :disabled="disabled" @click="open(f.name)">Open</button>
+            </li>
+            <li v-for="f in listing.files" :key="f.path" class="item">
+              <label class="check">
+                <input type="checkbox" :checked="form.selected.includes(f.path)" :disabled="disabled" @change="toggleEntry(f.path, checked($event))" />
+                <Icon name="copy" :size="16" />
+                <span class="name">{{ f.name }}</span>
+                <small>{{ formatSize(f.size) }}</small>
+              </label>
+            </li>
+          </ul>
+          <p v-else-if="empty" class="hint">Nothing here. Copy files, folders or archives into the import folder, or plug in a drive.</p>
         </template>
-        <button v-if="path !== ''" type="button" class="btn btn-quiet up" @click="path = parentFolder(path)">Up</button>
-      </nav>
-
-      <p v-if="error" class="err" role="alert">{{ error }}</p>
-      <p v-else-if="loading && !listing" class="hint" role="status">Loading…</p>
-      <template v-else-if="listing">
-        <ul v-if="listing.groups.length || listing.folders.length" class="list">
-          <li v-for="g in listing.groups" :key="g.name" class="item">
-            <label class="check">
-              <input type="checkbox" :checked="groupSelected(g, form.selected)" :disabled="disabled" @change="setGroup(g, ($event.target as HTMLInputElement).checked)" />
-              <Icon name="archive" :size="16" />
-              <span class="name">{{ g.name }}</span>
-              <small>{{ groupSummary(g) }}</small>
-            </label>
-            <p v-if="missingWarning(g)" class="warn">{{ missingWarning(g) }} Download it too, or the photos it holds are missing.</p>
-            <ul v-if="g.parts.length > 1" class="parts">
-              <li v-for="p in g.parts" :key="p.path">{{ p.name }} <small>{{ formatSize(p.size) }}</small></li>
-            </ul>
-          </li>
-          <li v-for="f in listing.folders" :key="f" class="item folder">
-            <label class="check">
-              <input type="checkbox" :checked="form.selected.includes(folderPath(f))" :disabled="disabled" @change="toggleFolder(f, ($event.target as HTMLInputElement).checked)" />
-              <Icon name="folder" :size="16" />
-              <span class="name">{{ f }}</span>
-              <small>extracted Takeout</small>
-            </label>
-            <button type="button" class="btn btn-quiet" @click="open(f)">Open</button>
-          </li>
-        </ul>
-        <p v-else class="hint">Nothing to import here: no .zip or .tgz archive, and no folder.</p>
+        <p v-if="form.selected.length" class="hint">{{ form.selected.length }} selected.</p>
       </template>
-      <p v-if="form.selected.length" class="hint">{{ form.selected.length }} selected.</p>
     </template>
 
     <template v-else-if="form.mode === 'url'">
-      <label for="imp-urls" class="lbl">Addresses (one per line)</label>
+      <label for="imp-urls" class="lbl">Links (one per line)</label>
       <textarea
         id="imp-urls"
         v-model="form.urls"
@@ -179,12 +196,12 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
         rows="3"
         spellcheck="false"
         autocomplete="off"
-        placeholder="https://example.com/takeout-20240101T000000Z-001.zip"
+        placeholder="https://example.com/photos.zip"
         :disabled="disabled"
       />
       <p class="hint">
-        Each address must download an archive straight away, without signing in: a public file server, a Dropbox share link. The links that Google e-mails you need your Google session and do not work here.
-        Private and local addresses are refused<template v-if="!settings.allow_http">, and so is plain http</template>. An interrupted download is resumed. Up to {{ formatSize(settings.max_download) }} per archive.
+        Each link must download a file or an archive straight away, without signing in: a public file server, a Dropbox share link. The links that Google e-mails you need your Google session and do not work here.
+        Private and local addresses are refused<template v-if="!settings.allow_http">, and so is plain http</template>. An interrupted download is resumed. Up to {{ formatSize(settings.max_download) }} per file.
       </p>
     </template>
   </div>
@@ -227,19 +244,33 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
   opacity: 0.55;
   cursor: not-allowed;
 }
-.roots {
+.help {
   display: flex;
-  gap: 16px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius);
+  color: var(--color-text-2);
   font-size: 13px;
+  line-height: 1.5;
 }
-.radio,
+.help p,
+.help pre {
+  margin: 0;
+}
+.help pre {
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  overflow-x: auto;
+}
 .check {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 13px;
 }
-.radio input,
 .check input {
   width: 16px;
   height: 16px;
@@ -267,6 +298,29 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
 }
 .up {
   margin-left: auto;
+}
+.drives {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drive {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+.dinfo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 .list {
   display: flex;
