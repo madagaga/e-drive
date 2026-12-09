@@ -33,7 +33,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # ---- Stage 3: final image. ----
 FROM alpine:3.20
-RUN apk add --no-cache vips-tools vips-heif ffmpeg poppler-utils rsync openssh-client ca-certificates tzdata su-exec \
+# Pull security fixes newer than the base image (e.g. musl CVE-2026-107891).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache vips-tools vips-heif ffmpeg poppler-utils rsync openssh-client ca-certificates tzdata su-exec \
  && mkdir -p /var/lib/edrive /data \
  # ssh refuses to run for a uid without a passwd entry; this one is the default PUID/PGID (see deploy/README.md for others).
  && addgroup -g 1000 edrive \
