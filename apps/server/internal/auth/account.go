@@ -116,7 +116,7 @@ func (s *Service) ConfirmTOTPEnrol(ctx context.Context, ci ClientInfo, sessionID
 			delete(s.enrolments, enrolID)
 		}
 		s.mu.Unlock()
-		s.loginLim.Fail(loginKey(ci), accountKey)
+		s.loginFailed(ctx, ci)
 		return ErrInvalidCode
 	}
 	delete(s.enrolments, enrolID)

@@ -2644,6 +2644,95 @@ paths:
                 $ref: "#/components/schemas/SystemReport"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+  /api/notifications:
+    get:
+      operationId: listNotifications
+      summary: List the notifications of the notification center
+      description: |
+        What the server wants the owner to know: an import finished, a backup failed, a space went offline, a
+        new version is available, sign-in locked after repeated failures... Newest first (a repeated event
+        that is still unread rises again instead of piling up). At most 500 are kept; read ones are dropped
+        after 90 days. Page with `before` set to the `next_before` of the previous page. There is no event
+        channel: clients read `unread` again about once a minute.
+      parameters:
+        - name: before
+          in: query
+          description: Paging cursor.
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        "200":
+          description: A page of notifications.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_before, unread]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Notification"
+                  next_before:
+                    type: [integer, "null"]
+                    description: Cursor of the next page; null on the last one.
+                  unread:
+                    type: integer
+                    description: How many notifications are unread in all, not only on this page.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/notifications/read-all:
+    post:
+      operationId: readAllNotifications
+      summary: Mark every notification as read
+      responses:
+        "204":
+          description: Done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/notifications/{id}/read:
+    post:
+      operationId: readNotification
+      summary: Mark a notification as read
+      description: Reading a notification that is already read is not an error.
+      parameters:
+        - $ref: "#/components/parameters/NotificationId"
+      responses:
+        "204":
+          description: Done.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/notifications/{id}:
+    delete:
+      operationId: deleteNotification
+      summary: Dismiss a notification
+      parameters:
+        - $ref: "#/components/parameters/NotificationId"
+      responses:
+        "204":
+          description: Dismissed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/admin/updates:
     get:
       operationId: getUpdates
@@ -3507,6 +3596,13 @@ components:
         Must be `edrive` on every POST, PUT, PATCH and DELETE request (harmless on others).
         tus clients must send it too.
   parameters:
+    NotificationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
     BackupSnapshotName:
       name: name
       in: path
@@ -4107,6 +4203,33 @@ components:
           description: Empty removes the password.
         allow_download:
           type: boolean
+    Notification:
+      type: object
+      required: [id, kind, severity, title, body, link, created_at, read_at]
+      properties:
+        id:
+          type: integer
+        kind:
+          type: string
+          description: Dotted name of the event.
+          examples: ["import.done", "import.failed", "backup.rsync.failed", "duplicates.found", "space.offline", "update.available", "auth.lockout"]
+        severity:
+          type: string
+          enum: [info, warning, error]
+        title:
+          type: string
+        body:
+          type: string
+        link:
+          type: string
+          description: App-relative path to open ("/import", "/settings/backup"), or empty.
+        created_at:
+          type: string
+          format: date-time
+          description: When it happened (the last time, for a repeated event).
+        read_at:
+          type: [string, "null"]
+          format: date-time
     AuditEvent:
       type: object
       required: [id, at, actor, ip, action, space_id, node_id, path, details, result]

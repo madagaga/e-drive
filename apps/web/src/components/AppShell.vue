@@ -10,6 +10,7 @@ import { navigate, useRoute } from '../router/useRoute'
 import ContextMenu from './ContextMenu.vue'
 import CreateSpaceDialog from './CreateSpaceDialog.vue'
 import Icon from './Icon.vue'
+import NotificationBell from './NotificationBell.vue'
 import type { IconName } from './icons'
 import SearchBox from './SearchBox.vue'
 import SidebarFooter from './SidebarFooter.vue'
@@ -87,6 +88,7 @@ function themeIcon(): IconName {
         </button>
         <SearchBox />
         <div class="grow" />
+        <NotificationBell />
         <button type="button" class="icon-btn round" aria-haspopup="menu" aria-label="Theme" @click="openThemeMenu">
           <Icon :name="themeIcon()" :size="20" />
         </button>

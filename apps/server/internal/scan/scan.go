@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"path"
 	"strings"
 	"time"
@@ -54,6 +55,8 @@ type Options struct {
 type Scanner struct {
 	Spaces domain.SpaceStore
 	Log    *slog.Logger
+	// Notify, when set, is told when a space goes offline or comes back online.
+	Notify domain.Notifier
 }
 
 func (s *Scanner) log() *slog.Logger {
@@ -142,6 +145,7 @@ func (s *Scanner) MarkOffline(ctx context.Context, sp domain.Space, why string) 
 			return fmt.Errorf("mark space offline: %w", err)
 		}
 		s.log().Warn("space offline", "space_id", sp.ID, "reason", why)
+		s.notifySpace(ctx, sp, false, why)
 	}
 	return fmt.Errorf("%s: %w", why, domain.ErrOffline)
 }
@@ -208,6 +212,7 @@ func (s *Scanner) CheckMount(ctx context.Context, sp domain.Space, drv storage.D
 			return fmt.Errorf("reactivate space: %w", err)
 		}
 		s.log().Info("space back online", "space_id", sp.ID)
+		s.notifySpace(ctx, sp, true, "")
 	}
 	return nil
 }
@@ -692,4 +697,23 @@ func (s *Scanner) Run(ctx context.Context, sp domain.Space, drv storage.Driver, 
 		"added", stats.Added, "updated", stats.Updated, "removed", stats.Removed, "missing", stats.Missing,
 		"moved", stats.Moved, "pending", stats.Pending, "unchanged", stats.Unchanged, "duration", stats.Duration)
 	return stats, nil
+}
+
+// notifySpace tells the notification center that a space went offline or came back. The offline notification and
+// the back-online one share a key per space, so a flapping mount leaves one notification, not a pile.
+func (s *Scanner) notifySpace(ctx context.Context, sp domain.Space, online bool, why string) {
+	if s.Notify == nil {
+		return
+	}
+	n := domain.Notification{
+		Link:     "/s/" + url.PathEscape(sp.ID),
+		DedupKey: "space.status." + sp.ID,
+	}
+	if online {
+		n.Kind, n.Severity, n.Title = "space.online", domain.SeverityInfo, fmt.Sprintf("Space %q is back online", sp.Name)
+	} else {
+		n.Kind, n.Severity, n.Title = "space.offline", domain.SeverityWarning, fmt.Sprintf("Space %q went offline", sp.Name)
+		n.Body = why
+	}
+	s.Notify(ctx, n)
 }

@@ -67,6 +67,8 @@ type Config struct {
 	Log    *slog.Logger
 	// MaxConcurrentHashes bounds simultaneous password hashes (default 2).
 	MaxConcurrentHashes int
+	// Notify, when set, is told when repeated failed logins lock the sign-in.
+	Notify domain.Notifier
 }
 
 // ClientInfo describes the caller, for rate limiting and session metadata.
@@ -113,6 +115,7 @@ type Service struct {
 
 	loginLim *Limiter
 	setupLim *Limiter
+	notify   domain.Notifier
 
 	mu           sync.Mutex
 	params       Params
@@ -139,7 +142,7 @@ func New(c Config) *Service {
 	return &Service{
 		store: c.Store, now: c.Now, log: c.Log, params: c.Params,
 		sem:      make(chan struct{}, c.MaxConcurrentHashes),
-		loginLim: NewLimiter(c.Now), setupLim: NewLimiter(c.Now),
+		loginLim: NewLimiter(c.Now), setupLim: NewLimiter(c.Now), notify: c.Notify,
 		pending: make(map[string]*pendingSetup), enrolments: make(map[string]*pendingTOTP),
 	}
 }
@@ -376,6 +379,18 @@ const accountKey = "account"
 
 func loginKey(ci ClientInfo) string { return "ip:" + ci.IP }
 
+// loginFailed counts a failed sign-in, and tells the notification center when it locks the client or the account.
+func (s *Service) loginFailed(ctx context.Context, ci ClientInfo) {
+	if !s.loginLim.Fail(loginKey(ci), accountKey) || s.notify == nil {
+		return
+	}
+	s.notify(ctx, domain.Notification{
+		Kind: "auth.lockout", Severity: domain.SeverityWarning, Title: "Sign-in locked after repeated failures",
+		Body: fmt.Sprintf("Too many failed sign-in attempts (last from %s). Sign-in is paused for a while.", ci.IP),
+		Link: "/settings/security", DedupKey: "auth.lockout",
+	})
+}
+
 // Login checks the password and one second factor (TOTP or recovery code) and
 // opens a session. All failures return ErrInvalidCredentials, or a
 // *RateLimitedError while the client or the account is locked.
@@ -394,7 +409,7 @@ func (s *Service) verifyCredentials(ctx context.Context, ci ClientInfo, c Creden
 		return domain.Account{}, &RateLimitedError{wait}
 	}
 	fail := func() (domain.Account, error) {
-		s.loginLim.Fail(loginKey(ci), accountKey)
+		s.loginFailed(ctx, ci)
 		return domain.Account{}, ErrInvalidCredentials
 	}
 	acct, err := s.store.Account(ctx)

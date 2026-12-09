@@ -33,6 +33,8 @@ type Config struct {
 	StateDir string // <state>/spaces/<id>.db lives here
 	DataDir  string // space roots must be inside it
 	Log      *slog.Logger
+	// Notify, when set, is told when a space goes offline or comes back online.
+	Notify domain.Notifier
 
 	// MiniScan enables the reconciliation of a folder with the disk when it is browsed.
 	MiniScan bool
@@ -116,7 +118,7 @@ func New(cfg Config) *Service {
 	}
 	return &Service{
 		cfg:     cfg,
-		scanner: &scan.Scanner{Spaces: cfg.Spaces, Log: cfg.Log},
+		scanner: &scan.Scanner{Spaces: cfg.Spaces, Log: cfg.Log, Notify: cfg.Notify},
 		states:  map[string]*scanState{},
 	}
 }

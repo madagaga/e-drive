@@ -38,6 +38,8 @@ export const icons = {
   x: ['M6 6l12 12M18 6L6 18'],
   lock: [LOCK_BODY, 'M8 11V8a4 4 0 0 1 8 0v3'],
   alert: [circle(12, 12, 9), 'M12 7.5v5.5M12 16.5h.01'],
+  warning: ['M12 4l9.5 16h-19z', 'M12 10v4.5M12 17.2h.01'],
+  bell: ['M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z', 'M10 21h4'],
   clock: [circle(12, 12, 9), 'M12 7v5l3 2'],
   eye: [EYE, circle(12, 12, 3)],
   eyeOff: [EYE, circle(12, 12, 3), 'M4 4l16 16'],
