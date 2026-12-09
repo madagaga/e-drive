@@ -5,7 +5,6 @@ import {
   canResume,
   defaultForm,
   durationLabel,
-  formFromJob,
   groupSelected,
   groupSummary,
   missingWarning,
@@ -19,7 +18,9 @@ import {
   toggleGroup,
   unsupportedLines,
   validateFolder,
+  validateImportDestination,
   validateImportForm,
+  validateImportSource,
   validateUrl,
 } from './imports'
 
@@ -38,7 +39,7 @@ function report(over: Partial<ImportReport> = {}): ImportReport {
 }
 
 function validForm() {
-  return { ...defaultForm(), selected: ['takeout-001-001.zip'], photosSpace: 's1', driveSpace: 's1' }
+  return { ...defaultForm(), selected: ['takeout-001-001.zip'], space: 's1' }
 }
 
 describe('parseUrls and validateUrl', () => {
@@ -69,11 +70,10 @@ describe('validateImportForm', () => {
     expect(validateImportForm({ ...validForm(), mode: 'url', urls: 'https://x.example/a.zip' }, false)).toBeNull()
   })
 
-  it('needs a destination for what is imported', () => {
-    expect(validateImportForm({ ...validForm(), photosSpace: '' }, false)).toMatch(/Photos/)
-    expect(validateImportForm({ ...validForm(), photosEnabled: false, driveEnabled: false }, false)).toMatch(/or both/)
-    expect(validateImportForm({ ...validForm(), photosEnabled: false, photosSpace: '' }, false)).toBeNull()
-    expect(validateImportForm({ ...validForm(), driveFolder: '../up' }, false)).toMatch(/\.\./)
+  it('needs a space, and a valid folder (the root is allowed)', () => {
+    expect(validateImportForm({ ...validForm(), space: '' }, false)).toMatch(/space/)
+    expect(validateImportForm({ ...validForm(), folder: '' }, false)).toBeNull()
+    expect(validateImportForm({ ...validForm(), folder: '../up' }, false)).toMatch(/\.\./)
   })
 
   it('refuses to delete what is not an archive of the import folder', () => {
@@ -91,14 +91,30 @@ describe('validateImportForm', () => {
   })
 })
 
-describe('buildRequest and formFromJob', () => {
+describe('source and destination validation', () => {
+  it('checks the source alone', () => {
+    expect(validateImportSource(validForm(), false)).toBeNull()
+    expect(validateImportSource({ ...validForm(), selected: [] }, false)).toMatch(/archive/)
+    expect(validateImportSource({ ...validForm(), mode: 'url', urls: 'http://x.example/a.zip' }, false)).toMatch(/https/)
+    expect(validateImportSource({ ...validForm(), space: '' }, false)).toBeNull()
+  })
+
+  it('checks the destination alone', () => {
+    expect(validateImportDestination(validForm())).toBeNull()
+    expect(validateImportDestination({ ...validForm(), space: '' })).toMatch(/space/)
+    expect(validateImportDestination({ ...validForm(), folder: 'a/../b' })).toMatch(/\.\./)
+    expect(validateImportDestination({ ...validForm(), selected: [] })).toBeNull()
+  })
+})
+
+describe('buildRequest', () => {
   it('builds the request of a folder import', () => {
-    const f = { ...validForm(), driveEnabled: false, layout: 'date' as const, deleteArchives: true }
+    const f = { ...validForm(), folder: 'Takeout', deleteArchives: true }
     expect(buildRequest(f, true)).toEqual({
       dry_run: true,
       source: { kind: 'folder', root: 'import', paths: ['takeout-001-001.zip'] },
       rules: {
-        photos_space: 's1', photos_folder: 'Photos/Google', drive_space: '', drive_folder: 'Google Drive', photos_layout: 'date', albums: true, delete_archives: true,
+        photos_space: 's1', photos_folder: 'Takeout', drive_space: 's1', drive_folder: 'Takeout', photos_layout: 'albums', albums: true, delete_archives: true,
       },
     })
   })
@@ -111,19 +127,11 @@ describe('buildRequest and formFromJob', () => {
     expect(r.dry_run).toBe(false)
   })
 
-  it('has no albums without Google Photos', () => {
-    expect(buildRequest({ ...validForm(), photosEnabled: false }, false).rules.albums).toBe(false)
-  })
-
-  it('restores the form of a job', () => {
-    const f = { ...validForm(), driveEnabled: false, layout: 'date' as const, albums: false }
-    const r = buildRequest(f, true)
-    const back = formFromJob({ source: r.source, rules: r.rules })
-    expect(back.selected).toEqual(f.selected)
-    expect(back.photosSpace).toBe('s1')
-    expect(back.driveEnabled).toBe(false)
-    expect(back.layout).toBe('date')
-    expect(back.albums).toBe(false)
+  it('sends the one folder for both, and accepts the root of the space', () => {
+    const root = buildRequest(validForm(), false).rules
+    expect(root).toMatchObject({ photos_space: 's1', drive_space: 's1', photos_folder: '', drive_folder: '', photos_layout: 'albums', albums: true })
+    const sub = buildRequest({ ...validForm(), folder: '/Trips/2020' }, false).rules
+    expect(sub).toMatchObject({ photos_folder: 'Trips/2020', drive_folder: 'Trips/2020' })
   })
 })
 

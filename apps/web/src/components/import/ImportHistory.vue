@@ -6,10 +6,10 @@ import { formatDateTime } from '../../lib/format'
 import { canResume, jobKind, statusView } from '../../lib/imports'
 import Icon from '../Icon.vue'
 import ImportReportView from './ImportReportView.vue'
-import SettingsCard from './SettingsCard.vue'
+import SettingsCard from '../settings/SettingsCard.vue'
 
 const props = defineProps<{ jobs: ImportJob[]; running: boolean }>()
-const emit = defineEmits<{ changed: []; reuse: [job: ImportJob] }>()
+const emit = defineEmits<{ changed: [] }>()
 
 const open = ref<string | null>(null)
 const full = ref<ImportJob | null>(null)
@@ -49,14 +49,16 @@ function summary(j: ImportJob): string {
   const r = j.report
   if (!r) return j.error ?? ''
   const verb = j.dry_run ? 'would import' : 'imported'
-  return `${r.imported.toLocaleString('en-US')} files ${verb}${r.duplicates ? `, ${r.duplicates.toLocaleString('en-US')} already there` : ''}${r.errors ? `, ${r.errors} errors` : ''}`
+  const files = r.imported === 1 ? 'file' : 'files'
+  const errors = r.errors === 1 ? 'error' : 'errors'
+  return `${r.imported.toLocaleString('en-US')} ${files} ${verb}${r.duplicates ? `, ${r.duplicates.toLocaleString('en-US')} already there` : ''}${r.errors ? `, ${r.errors} ${errors}` : ''}`
 }
 
 void props
 </script>
 
 <template>
-  <SettingsCard v-if="jobs.length" title="History" description="The last imports and simulations, with their reports.">
+  <SettingsCard v-if="jobs.length" title="History" description="The last imports and checks, with their reports.">
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <ul class="jobs">
       <li v-for="j in jobs" :key="j.id" class="job">
@@ -73,9 +75,6 @@ void props
           <div class="btns">
             <button v-if="canResume(full)" type="button" class="btn btn-primary" :disabled="busy || running" @click="act(() => resumeImport(full!.id))">
               <Icon name="play" :size="16" />Resume
-            </button>
-            <button v-if="full.dry_run && full.status === 'done'" type="button" class="btn btn-primary" :disabled="busy || running" @click="emit('reuse', full)">
-              <Icon name="download" :size="16" />Import for real
             </button>
             <a v-if="full.report" class="btn" :href="importReportUrl(full.id)" download><Icon name="download" :size="16" />Download the report</a>
             <button v-if="full.status !== 'running'" type="button" class="btn btn-quiet" :disabled="busy" @click="act(() => deleteImport(full!.id))">

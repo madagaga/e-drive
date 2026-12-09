@@ -11,9 +11,10 @@ interface Prefs {
   sortKey: SortKey
   sortDir: SortDir
   photoZoom: PhotoZoom
+  importSkipPrepare: boolean
 }
 
-const defaults: Prefs = { view: 'grid', sortKey: 'name', sortDir: 'asc', photoZoom: 'medium' }
+const defaults: Prefs = { view: 'grid', sortKey: 'name', sortDir: 'asc', photoZoom: 'medium', importSkipPrepare: false }
 
 function load(): Prefs {
   try {
@@ -25,6 +26,7 @@ function load(): Prefs {
         sortKey: p.sortKey === 'size' || p.sortKey === 'mtime' ? p.sortKey : 'name',
         sortDir: p.sortDir === 'desc' ? 'desc' : 'asc',
         photoZoom: PHOTO_ZOOMS.find((z) => z === p.photoZoom) ?? 'medium',
+        importSkipPrepare: p.importSkipPrepare === true,
       }
     }
   } catch {
@@ -39,10 +41,12 @@ export const sortKey = ref<SortKey>(initial.sortKey)
 export const sortDir = ref<SortDir>(initial.sortDir)
 /** Row height of the Photos timeline. */
 export const photoZoom = ref<PhotoZoom>(initial.photoZoom)
+/** The import wizard opens past its first step (the Takeout how-to). */
+export const importSkipPrepare = ref<boolean>(initial.importSkipPrepare)
 
-watch([viewMode, sortKey, sortDir, photoZoom], () => {
+watch([viewMode, sortKey, sortDir, photoZoom, importSkipPrepare], () => {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ view: viewMode.value, sortKey: sortKey.value, sortDir: sortDir.value, photoZoom: photoZoom.value }))
+    localStorage.setItem(KEY, JSON.stringify({ view: viewMode.value, sortKey: sortKey.value, sortDir: sortDir.value, photoZoom: photoZoom.value, importSkipPrepare: importSkipPrepare.value }))
   } catch {
     // ignored
   }

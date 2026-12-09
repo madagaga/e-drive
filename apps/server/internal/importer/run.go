@@ -857,7 +857,9 @@ func (r *run) buildReport(ctx context.Context, j domain.ImportJob) Report {
 		for i := range rep.Destinations {
 			if rep.Destinations[i].Space == id { // photos and Drive in the same space
 				rep.Destinations[i].RequiredBytes += bytes
-				rep.Destinations[i].Folder += ", " + folder
+				if rep.Destinations[i].Folder != folder {
+					rep.Destinations[i].Folder += ", " + folder
+				}
 				return
 			}
 		}

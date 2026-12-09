@@ -4,7 +4,6 @@ import AccountTab from '../components/settings/AccountTab.vue'
 import ActivityTab from '../components/settings/ActivityTab.vue'
 import AppearanceTab from '../components/settings/AppearanceTab.vue'
 import BackupTab from '../components/settings/BackupTab.vue'
-import ImportTab from '../components/settings/ImportTab.vue'
 import ParametersTab from '../components/settings/ParametersTab.vue'
 import SecurityTab from '../components/settings/SecurityTab.vue'
 import SessionsTab from '../components/settings/SessionsTab.vue'
@@ -38,7 +37,6 @@ const panels = {
   spaces: SpacesTab,
   storage: StorageTab,
   backup: BackupTab,
-  import: ImportTab,
   system: SystemTab,
   parameters: ParametersTab,
   activity: ActivityTab,

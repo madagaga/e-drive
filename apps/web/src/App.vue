@@ -20,6 +20,7 @@ import DuplicatesView from './views/DuplicatesView.vue'
 import FavoritesView from './views/FavoritesView.vue'
 import HiddenView from './views/HiddenView.vue'
 import HomeView from './views/HomeView.vue'
+import ImportView from './views/ImportView.vue'
 import InboxView from './views/InboxView.vue'
 import LinksView from './views/LinksView.vue'
 import LoginView from './views/LoginView.vue'
@@ -91,6 +92,7 @@ watch(status, (s, old) => {
     <FavoritesView v-else-if="route.name === 'favorites'" />
     <InboxView v-else-if="route.name === 'inbox'" />
     <DuplicatesView v-else-if="route.name === 'duplicates'" />
+    <ImportView v-else-if="route.name === 'import'" />
     <ArchiveView v-else-if="route.name === 'archive'" />
     <HiddenView v-else-if="route.name === 'hidden'" />
     <SettingsView v-else-if="route.name === 'settings'" :tab="route.tab" />

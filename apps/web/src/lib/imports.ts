@@ -1,4 +1,4 @@
-// Pure helpers of the Import tab: the form and its checks, the request, summaries of progress and reports.
+// Pure helpers of the Import wizard: the form and its checks, the request, summaries of progress and reports.
 
 import type {
   ArchiveGroup,
@@ -9,7 +9,6 @@ import type {
   ImportRequest,
   ImportRoot,
   ImportStatus,
-  PhotosLayout,
 } from '../api/imports'
 import { formatSize } from './format'
 
@@ -23,14 +22,10 @@ export interface ImportForm {
   selected: string[]
   /** Addresses, one per line. */
   urls: string
-  photosEnabled: boolean
-  photosSpace: string
-  photosFolder: string
-  driveEnabled: boolean
-  driveSpace: string
-  driveFolder: string
-  layout: PhotosLayout
-  albums: boolean
+  /** Id of the destination space. */
+  space: string
+  /** Destination folder inside the space, without a leading slash; '' is the root of the space. */
+  folder: string
   deleteArchives: boolean
 }
 
@@ -40,14 +35,8 @@ export function defaultForm(): ImportForm {
     root: 'import',
     selected: [],
     urls: '',
-    photosEnabled: true,
-    photosSpace: '',
-    photosFolder: 'Photos/Google',
-    driveEnabled: true,
-    driveSpace: '',
-    driveFolder: 'Google Drive',
-    layout: 'albums',
-    albums: true,
+    space: '',
+    folder: '',
     deleteArchives: false,
   }
 }
@@ -91,8 +80,8 @@ export function validateFolder(p: string): string | null {
   return null
 }
 
-/** The first problem of the form, null when it can be started (or simulated). */
-export function validateImportForm(f: ImportForm, allowHttp: boolean): string | null {
+/** The first problem of the source (step "Source"), null when it can be used. */
+export function validateImportSource(f: ImportForm, allowHttp: boolean): string | null {
   if (f.mode === 'folder') {
     if (f.selected.length === 0) return 'Choose at least one archive or folder.'
     if (f.selected.length > MAX_SOURCES) return `Choose at most ${MAX_SOURCES} archives.`
@@ -105,26 +94,30 @@ export function validateImportForm(f: ImportForm, allowHttp: boolean): string | 
       if (p) return p
     }
   }
-  if (!f.photosEnabled && !f.driveEnabled) return 'Import Google Photos, Google Drive, or both.'
-  if (f.photosEnabled) {
-    if (f.photosSpace === '') return 'Choose the space for Google Photos.'
-    const p = validateFolder(f.photosFolder)
-    if (p) return p
-  }
-  if (f.driveEnabled) {
-    if (f.driveSpace === '') return 'Choose the space for Google Drive.'
-    const p = validateFolder(f.driveFolder)
-    if (p) return p
-  }
+  return null
+}
+
+/** The first problem of the destination (step "Destination"), null when it can be used. */
+export function validateImportDestination(f: ImportForm): string | null {
+  if (f.space === '') return 'Choose a space.'
+  const p = validateFolder(f.folder)
+  if (p) return p
   if (f.deleteArchives && (f.mode !== 'folder' || f.root !== 'import' || f.selected.some((p) => !/\.(zip|tgz|tar\.gz)$/i.test(p)))) {
     return 'Archives can only be deleted from the import folder, and not folders.'
   }
   return null
 }
 
+/** The first problem of the whole form, null when it can be started (or checked). */
+export function validateImportForm(f: ImportForm, allowHttp: boolean): string | null {
+  return validateImportSource(f, allowHttp) ?? validateImportDestination(f)
+}
 /** The request the server expects. */
 export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
   const mode: ImportMode = f.mode
+  // The server still files Photos and Drive entries separately; both go to the one folder the user picked, and the
+  // Takeout's own folders are kept (layout "albums"). The root of the space is '' (the server accepts it).
+  const folder = f.folder.trim().replace(/^\/+/, '')
   return {
     dry_run: dryRun,
     source:
@@ -132,36 +125,14 @@ export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
         ? { kind: 'folder', root: f.root, paths: [...f.selected] }
         : { kind: 'url', urls: parseUrls(f.urls) },
     rules: {
-      photos_space: f.photosEnabled ? f.photosSpace : '',
-      photos_folder: f.photosFolder.trim(),
-      drive_space: f.driveEnabled ? f.driveSpace : '',
-      drive_folder: f.driveFolder.trim(),
-      photos_layout: f.layout,
-      albums: f.photosEnabled && f.albums,
+      photos_space: f.space,
+      photos_folder: folder,
+      drive_space: f.space,
+      drive_folder: folder,
+      photos_layout: 'albums',
+      albums: true,
       delete_archives: f.mode === 'folder' && f.root === 'import' && f.deleteArchives,
     },
-  }
-}
-
-/** The form that reproduces a job (to run a simulation for real). */
-export function formFromJob(job: Pick<ImportJob, 'source' | 'rules'>): ImportForm {
-  const base = defaultForm()
-  const r = job.rules
-  return {
-    ...base,
-    mode: job.source.kind === 'url' ? 'url' : 'folder',
-    root: job.source.root ?? 'import',
-    selected: [...(job.source.paths ?? [])],
-    urls: (job.source.urls ?? []).join('\n'),
-    photosEnabled: r.photos_space !== '',
-    photosSpace: r.photos_space,
-    photosFolder: r.photos_folder,
-    driveEnabled: r.drive_space !== '',
-    driveSpace: r.drive_space,
-    driveFolder: r.drive_folder,
-    layout: r.photos_layout || 'albums',
-    albums: r.albums,
-    deleteArchives: r.delete_archives,
   }
 }
 
@@ -223,9 +194,9 @@ export function progressPercent(p: ImportProgress): number | null {
   return Math.min(100, Math.max(0, (p.done * 100) / p.total))
 }
 
-/** How to name a job in the history: "Simulation", "Import". */
+/** How to name a job in the history: "Check", "Import". */
 export function jobKind(j: Pick<ImportJob, 'dry_run'>): string {
-  return j.dry_run ? 'Simulation' : 'Import'
+  return j.dry_run ? 'Check' : 'Import'
 }
 
 export interface StatusView {
