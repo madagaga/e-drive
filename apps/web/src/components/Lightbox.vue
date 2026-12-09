@@ -764,6 +764,8 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
 
 <template>
   <div v-if="view" v-show="!closing" ref="root" class="lb" role="dialog" aria-modal="true" :aria-label="t('lightbox.viewer')" tabindex="-1">
+    <!-- Announces the new picture when the arrow keys walk the strip. -->
+    <p v-if="item" class="visually-hidden" role="status">{{ item.name }}<template v-if="positionLabel">, {{ positionLabel }}</template></p>
     <section class="main">
       <header class="bar">
         <button type="button" class="lbtn" :aria-label="t('lightbox.closeEsc')" :title="t('lightbox.closeEsc')" @click="close"><Icon name="arrowLeft" :size="22" /></button>

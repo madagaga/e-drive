@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { signOut } from '../composables/useAuth'
 import { useProfile } from '../composables/useProfile'
 import type { MenuItem } from '../composables/useMenu'
@@ -26,6 +26,19 @@ const navOpen = ref(false)
 const creating = ref(false)
 const version = ref('')
 const { menu, openBelow, close } = useMenu()
+const burger = ref<HTMLButtonElement | null>(null)
+const side = ref<HTMLElement | null>(null)
+
+// The mobile drawer: the focus moves into it when it opens and goes back to the burger when it closes.
+function openNav(): void {
+  navOpen.value = true
+  void nextTick(() => side.value?.querySelector<HTMLElement>('a[href]')?.focus())
+}
+function closeNav(): void {
+  if (!navOpen.value) return
+  navOpen.value = false
+  void nextTick(() => burger.value?.focus())
+}
 
 // Close the mobile drawer after any navigation.
 watch(path, () => {
@@ -70,8 +83,8 @@ function themeIcon(): IconName {
 <template>
   <div class="shell">
     <a class="skip" href="#main">{{ t('shell.skip') }}</a>
-    <div v-if="navOpen" class="scrim" @click="navOpen = false" />
-    <aside class="side" :class="{ open: navOpen }">
+    <div v-if="navOpen" class="scrim" aria-hidden="true" @click="closeNav" />
+    <aside ref="side" class="side" :class="{ open: navOpen }" @keydown.esc="closeNav">
       <div class="brand">
         <span class="logo"><Icon name="logo" /></span>
         <span class="wordmark">e-drive</span>
@@ -83,7 +96,7 @@ function themeIcon(): IconName {
 
     <div class="col">
       <header class="top">
-        <button type="button" class="icon-btn burger" :aria-label="t('shell.openNav')" @click="navOpen = true">
+        <button ref="burger" type="button" class="icon-btn burger" :aria-label="t('shell.openNav')" :aria-expanded="navOpen" @click="openNav">
           <Icon name="menu" :size="20" />
         </button>
         <SearchBox />
@@ -122,6 +135,10 @@ function themeIcon(): IconName {
 }
 .skip:focus {
   top: 8px;
+}
+.skip {
+  color: var(--color-accent-text);
+  font-weight: 600;
 }
 .side {
   display: flex;

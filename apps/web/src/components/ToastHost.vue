@@ -3,7 +3,7 @@ import { t } from '../i18n/shell'
 import { useToasts } from '../composables/useToasts'
 import Icon from './Icon.vue'
 
-const { toasts, dismissToast } = useToasts()
+const { toasts, dismissToast, holdToasts, releaseToasts } = useToasts()
 
 async function runAction(id: number, fn: () => void | Promise<void>): Promise<void> {
   dismissToast(id)
@@ -12,7 +12,7 @@ async function runAction(id: number, fn: () => void | Promise<void>): Promise<vo
 </script>
 
 <template>
-  <div class="host" role="status" aria-live="polite" aria-atomic="false">
+  <div class="host" role="status" aria-live="polite" aria-atomic="false" @mouseenter="holdToasts" @mouseleave="releaseToasts" @focusin="holdToasts" @focusout="releaseToasts">
     <div v-for="toast in toasts" :key="toast.id" class="toast" :class="`k-${toast.kind}`">
       <span class="msg">{{ toast.message }}</span>
       <button v-if="toast.action" type="button" class="act" @click="runAction(toast.id, toast.action.run)">
@@ -53,7 +53,7 @@ async function runAction(id: number, fn: () => void | Promise<void>): Promise<vo
 }
 .k-error {
   background: var(--color-danger);
-  color: #ffffff;
+  color: var(--color-danger-contrast);
 }
 .msg {
   flex: 1;
@@ -78,6 +78,11 @@ async function runAction(id: number, fn: () => void | Promise<void>): Promise<vo
   border-radius: 8px;
   background: transparent;
   color: inherit;
+}
+.act:focus-visible,
+.x:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
 }
 .act:hover,
 .x:hover {

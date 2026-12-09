@@ -193,7 +193,7 @@ async function dismiss(n: AppNotification, e: MouseEvent): Promise<void> {
   padding: 0 5px;
   border-radius: 9px;
   background: var(--color-danger);
-  color: #ffffff;
+  color: var(--color-danger-contrast);
   font: 700 11px/18px var(--font-sans);
   text-align: center;
 }

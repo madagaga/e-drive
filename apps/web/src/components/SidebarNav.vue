@@ -77,7 +77,7 @@ const onTrash = computed(() => route.value.name === 'trash')
     >
       <Icon name="inbox" />
       <span>{{ t('nav.inbox') }}</span>
-      <span v-if="inboxCount > 0" class="badge" :aria-label="t('nav.inboxBadge', { count: inboxCount })">{{ inboxCount > 99 ? '99+' : inboxCount }}</span>
+      <span v-if="inboxCount > 0" class="badge"><span aria-hidden="true">{{ inboxCount > 99 ? '99+' : inboxCount }}</span><span class="visually-hidden">{{ t('nav.inboxBadge', { count: inboxCount }) }}</span></span>
     </a>
     <a
       :href="favoritesUrl()"
@@ -109,7 +109,7 @@ const onTrash = computed(() => route.value.name === 'trash')
     <a :href="duplicatesUrl()" class="item" :aria-current="route.name === 'duplicates' ? 'page' : undefined" @click="onLinkClick($event, duplicatesUrl())">
       <Icon name="copy" />
       <span>{{ t('nav.duplicates') }}</span>
-      <span v-if="dupSummary && dupSummary.groups > 0" class="badge badge-warn" :aria-label="t('nav.duplicatesBadge', { count: dupSummary.groups })">{{ dupSummary.groups > 99 ? '99+' : dupSummary.groups }}</span>
+      <span v-if="dupSummary && dupSummary.groups > 0" class="badge badge-warn"><span aria-hidden="true">{{ dupSummary.groups > 99 ? '99+' : dupSummary.groups }}</span><span class="visually-hidden">{{ t('nav.duplicatesBadge', { count: dupSummary.groups }) }}</span></span>
     </a>
     <a :href="importUrl()" class="item" :aria-current="route.name === 'import' ? 'page' : undefined" @click="onLinkClick($event, importUrl())">
       <Icon name="download" />
@@ -180,6 +180,7 @@ const onTrash = computed(() => route.value.name === 'trash')
 }
 .badge-warn {
   background: var(--color-warn);
+  color: var(--color-warn-contrast);
 }
 .add {
   width: 32px;

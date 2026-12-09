@@ -30,14 +30,14 @@ defineProps<{ report: ImportReport }>()
     <ImportTreePreview v-if="report.dry_run" :report="report" />
 
     <template v-if="report.unsupported > 0">
-      <h4>{{ t('importReport.notImported') }}</h4>
+      <h3>{{ t('importReport.notImported') }}</h3>
       <ul class="plain">
         <li v-for="l in unsupportedLines(report)" :key="l">{{ l }}</li>
       </ul>
     </template>
 
     <template v-if="report.albums.length">
-      <h4>{{ t('importReport.albums') }}</h4>
+      <h3>{{ t('importReport.albums') }}</h3>
       <ul class="plain">
         <li v-for="a in report.albums" :key="a.name">
           {{ t('importReport.albumPhotos', { name: a.name, count: a.imported + a.duplicates }) }}
@@ -47,7 +47,7 @@ defineProps<{ report: ImportReport }>()
     </template>
 
     <template v-if="report.errors > 0">
-      <h4>{{ t('importReport.errors', { count: report.errors }) }}</h4>
+      <h3>{{ t('importReport.errors', { count: report.errors }) }}</h3>
       <ul class="plain errs">
         <li v-for="(e, i) in report.error_list" :key="i">
           <span class="mono">{{ e.path || e.archive }}</span>: {{ e.reason }}
@@ -57,7 +57,7 @@ defineProps<{ report: ImportReport }>()
     </template>
 
     <template v-if="report.warnings.length">
-      <h4>{{ t('importReport.notes') }}</h4>
+      <h3>{{ t('importReport.notes') }}</h3>
       <ul class="plain">
         <li v-for="w in report.warnings" :key="w">{{ w }}</li>
       </ul>
@@ -87,7 +87,7 @@ defineProps<{ report: ImportReport }>()
 .plain {
   font-weight: 400;
 }
-h4 {
+h3 {
   margin: 6px 0 0;
   font-size: 12px;
   font-weight: 700;

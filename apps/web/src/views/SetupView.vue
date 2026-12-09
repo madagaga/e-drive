@@ -162,6 +162,8 @@ function enter(to: string): void {
           v-model="confirm"
           class="input"
           :class="{ 'is-invalid': confirm !== '' && confirm !== password }"
+          :aria-invalid="confirm !== '' && confirm !== password ? 'true' : undefined"
+          :aria-describedby="passwordError ? 'pw-hint' : undefined"
           :type="showPassword ? 'text' : 'password'"
           autocomplete="new-password"
         />

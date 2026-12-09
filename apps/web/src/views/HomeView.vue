@@ -5,6 +5,7 @@ import CreateSpaceDialog from '../components/CreateSpaceDialog.vue'
 import Icon from '../components/Icon.vue'
 import { preferredSpaceId, useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/drive'
+import { t as ts } from '../i18n/shell'
 import { driveUrl } from '../router/routes'
 import { navigate } from '../router/useRoute'
 
@@ -25,6 +26,7 @@ watchEffect(() => {
 
 <template>
   <section class="home">
+    <h1 class="visually-hidden">{{ ts('title.home') }}</h1>
     <template v-if="!loaded">
       <Icon name="refresh" :size="28" class="spin" />
       <p aria-busy="true">{{ t('common.loading') }}</p>

@@ -5,7 +5,7 @@ defineProps<{ title: string; description: string }>()
 
 <template>
   <header class="tab-head">
-    <h2>{{ title }}</h2>
+    <h1>{{ title }}</h1>
     <p>{{ description }}</p>
   </header>
 </template>
@@ -14,7 +14,7 @@ defineProps<{ title: string; description: string }>()
 .tab-head {
   margin-bottom: 4px;
 }
-h2 {
+h1 {
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 600;
