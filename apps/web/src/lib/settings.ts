@@ -12,7 +12,6 @@ export type SettingsTab =
   | 'spaces'
   | 'storage'
   | 'backup'
-  | 'import'
   | 'system'
   | 'parameters'
   | 'activity'
@@ -36,7 +35,6 @@ export const INSTANCE_TABS: readonly TabDef[] = [
   { id: 'spaces', label: 'Spaces', icon: 'folder', description: 'The folders e-drive manages, and whether they are healthy.' },
   { id: 'storage', label: 'Storage', icon: 'drive', description: 'Disk space of your spaces and what e-drive keeps for itself.' },
   { id: 'backup', label: 'Backup', icon: 'archive', description: 'Copies of the databases, and an optional backup to another disk or machine.' },
-  { id: 'import', label: 'Import', icon: 'download', description: 'Bring in your Google Photos and Google Drive from a Takeout.' },
   { id: 'system', label: 'System', icon: 'server', description: 'Version, helper tools, background work and alerts.' },
   { id: 'parameters', label: 'Parameters', icon: 'sliders', description: 'Instance settings that apply without a restart.' },
   { id: 'activity', label: 'Activity', icon: 'clock', description: 'Security-relevant events on this instance. Secrets and passwords are never recorded.' },

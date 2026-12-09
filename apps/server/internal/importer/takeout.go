@@ -1,7 +1,11 @@
 package importer
 
 import (
+	"context"
+	"errors"
+	"io"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -61,6 +65,81 @@ func classify(p string) classified {
 		}
 	}
 	return c
+}
+
+// classifyPlain places an entry of anything that is not a Takeout: every file is a plain file that keeps its folder.
+func classifyPlain(p string) classified {
+	c := classified{Product: productDrive, Name: path.Base(p)}
+	if d := path.Dir(p); d != "." {
+		c.Dir = d
+	}
+	return c
+}
+
+// plainPrefix is the folder a plain (non-Takeout) item lands in: a selected folder keeps its own name, while the
+// content of an archive or a single file goes straight into the destination.
+func plainPrefix(la LocalArchive) string {
+	if la.Tree {
+		return path.Base(filepath.ToSlash(filepath.Clean(la.Path)))
+	}
+	return ""
+}
+
+// isJunk recognizes the files a drive or an operating system adds on its own: they are not imported from a plain folder.
+func isJunk(p string) bool {
+	parts := strings.Split(p, "/")
+	switch strings.ToLower(parts[len(parts)-1]) {
+	case ".ds_store", "thumbs.db", "desktop.ini":
+		return true
+	}
+	switch top := strings.ToLower(parts[0]); {
+	case len(parts) == 1:
+		return false
+	case top == "$recycle.bin", top == "system volume information", top == "lost+found", top == ".spotlight-v100",
+		top == ".fseventsd", top == ".trashes", top == ".trash", strings.HasPrefix(top, ".trash-"):
+		return true
+	}
+	return false
+}
+
+// looksTakeout says what a path tells about its source being a Google Takeout. strong: it sits in a product folder
+// of a Takeout ("Takeout/<anything>/…", "Google Photos/…", "Google Drive/…"). index: it is the index page of a Takeout.
+func looksTakeout(p string) (strong, index bool) {
+	parts := strings.Split(p, "/")
+	prefixed := len(parts) > 1 && strings.EqualFold(parts[0], "Takeout")
+	if prefixed {
+		parts = parts[1:]
+	}
+	if len(parts) == 1 {
+		return false, strings.EqualFold(parts[0], "archive_browser.html")
+	}
+	if prefixed {
+		return true, false
+	}
+	return isPhotosProduct(parts[0]) || strings.EqualFold(parts[0], "Google Drive"), false
+}
+
+// detectEntries is how many files are looked at to tell a Takeout: every part of a Takeout holds product folders from
+// its very first entries.
+const detectEntries = 500
+
+var errDetectDone = errors.New("detection done")
+
+// detectTakeout reports whether an archive or a folder is (a part of) a Google Takeout. Only the names of the first
+// entries are read; a plain folder is never mistaken for one unless it is laid out like one.
+func detectTakeout(ctx context.Context, ar Archive) bool {
+	found, n := false, 0
+	_ = ar.Walk(ctx, func(e Entry, _ io.Reader) error {
+		if strong, index := looksTakeout(e.Path); strong || index {
+			found = true
+			return errDetectDone
+		}
+		if n++; n >= detectEntries {
+			return errDetectDone
+		}
+		return nil
+	}, nil)
+	return found
 }
 
 // isPhotosProduct recognizes the Google Photos folder, which Takeout names after the language of the account

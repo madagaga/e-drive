@@ -8,10 +8,11 @@
 //   /inbox                files waiting to be sorted, all spaces
 //   /favorites            favourites of all spaces
 //   /duplicates           exact copies and similar pictures to review
+//   /import               the Google Takeout import wizard
 //   /archive              archived pictures
 //   /hidden               files hidden from the e-drive views
 //   /settings             the Settings page, on its Account tab
-//   /settings/:tab        account, security, sessions, appearance, spaces, storage, backup, import, system, parameters, activity
+//   /settings/:tab        account, security, sessions, appearance, spaces, storage, backup, system, parameters, activity
 //   /links                shared (public) links
 //   /activity             redirects to /settings/activity
 //   /s/:spaceId/*path     folder of a space (path "/" at the root)
@@ -32,6 +33,7 @@ export type Route =
   | { name: 'favorites' }
   | { name: 'inbox' }
   | { name: 'duplicates' }
+  | { name: 'import' }
   | { name: 'archive' }
   | { name: 'hidden' }
   | { name: 'settings'; tab: SettingsTab }
@@ -61,6 +63,7 @@ export function parseRoute(pathname: string): Route {
     if (head === 'favorites') return { name: 'favorites' }
     if (head === 'inbox') return { name: 'inbox' }
     if (head === 'duplicates') return { name: 'duplicates' }
+    if (head === 'import') return { name: 'import' }
     if (head === 'archive') return { name: 'archive' }
     if (head === 'hidden') return { name: 'hidden' }
     if (head === 'settings') return { name: 'settings', tab: 'account' }
@@ -123,6 +126,10 @@ export function inboxUrl(): string {
 
 export function duplicatesUrl(): string {
   return '/duplicates'
+}
+
+export function importUrl(): string {
+  return '/import'
 }
 
 export function archiveUrl(): string {

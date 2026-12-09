@@ -35,7 +35,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM alpine:3.20
 # The version of the image: the entrypoint runs an updated binary of the state directory only when it is newer.
 ARG VERSION=dev
-RUN apk add --no-cache vips-tools vips-heif ffmpeg poppler-utils rsync openssh-client ca-certificates tzdata su-exec \
+# Pull security fixes newer than the base image (e.g. musl CVE-2026-107891).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache vips-tools vips-heif ffmpeg poppler-utils rsync openssh-client ca-certificates tzdata su-exec \
  && mkdir -p /var/lib/edrive /data \
  # ssh refuses to run for a uid without a passwd entry; this one is the default PUID/PGID (see deploy/README.md for others).
  && addgroup -g 1000 edrive \

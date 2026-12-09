@@ -9,6 +9,7 @@ import {
   duplicatesUrl,
   favoritesUrl,
   hiddenUrl,
+  importUrl,
   inboxUrl,
   linksUrl,
   parseRoute,
@@ -108,6 +109,10 @@ const onTrash = computed(() => route.value.name === 'trash')
       <Icon name="copy" />
       <span>Duplicates</span>
       <span v-if="dupSummary && dupSummary.groups > 0" class="badge badge-warn" :aria-label="`${dupSummary.groups} ${dupSummary.groups === 1 ? 'group' : 'groups'} of duplicates`">{{ dupSummary.groups > 99 ? '99+' : dupSummary.groups }}</span>
+    </a>
+    <a :href="importUrl()" class="item" :aria-current="route.name === 'import' ? 'page' : undefined" @click="onLinkClick($event, importUrl())">
+      <Icon name="download" />
+      <span>Import</span>
     </a>
     <a :href="hiddenUrl()" class="item" :aria-current="route.name === 'hidden' ? 'page' : undefined" @click="onLinkClick($event, hiddenUrl())">
       <Icon name="hide" />

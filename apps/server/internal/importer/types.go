@@ -113,7 +113,32 @@ type Report struct {
 	ArchivesDeleted []string       `json:"archives_deleted"`
 	Warnings        []string       `json:"warnings"`
 	Resumed         bool           `json:"resumed"`
+	// Tree previews the folders a simulation would create (empty for a real import), see TreeNode.
+	Tree          []TreeNode `json:"tree"`
+	TreeTruncated bool       `json:"tree_truncated"`
 }
+
+// TreeNode aggregates what a simulation would write into one folder of a destination space. Only the first
+// maxTreeDepth levels below the destination folder are kept: the files below are counted in their ancestor of that level.
+type TreeNode struct {
+	// Space is the id of the destination space and SpaceName its name.
+	Space     string `json:"space"`
+	SpaceName string `json:"space_name"`
+	// Path is relative to the root of the space and uses the final names ("" is the root of the space).
+	Path string `json:"path"`
+	// Files and Bytes are the new files (and their size) that go into the folder and its deeper folders cut off.
+	Files int   `json:"files"`
+	Bytes int64 `json:"bytes"`
+	// Duplicates are the files not imported because the space already has them.
+	Duplicates int `json:"duplicates"`
+}
+
+const (
+	// maxTreeDepth is how many levels below the destination folder the preview keeps.
+	maxTreeDepth = 3
+	// maxTreeNodes bounds the memory and the size of the preview.
+	maxTreeNodes = 500
+)
 
 // ReportError is one entry that failed.
 type ReportError struct {

@@ -147,6 +147,12 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	if err != nil {
 		return nil, fmt.Errorf("open system db: %w", err)
 	}
+	if n, err := st.RelocateSpaceDBs(ctx, cfg.StateDir); err != nil {
+		st.Close()
+		return nil, fmt.Errorf("relocate space dbs: %w", err)
+	} else if n > 0 {
+		log.Info("space databases relocated to the state directory", "state_dir", cfg.StateDir, "count", n)
+	}
 	nodes := sqlite.NewSpaceDBs()
 	set, err := settings.New(ctx, settings.Config{
 		Store: st, Log: log, EnvSet: cfg.EnvSet,
@@ -236,7 +242,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	})
 	core.Import = importer.New(importer.Config{
 		Store: st, Spaces: importSpaces{spaces: spaceSvc, store: st, nodes: nodes, drivers: o.space.Drivers}, Albums: core.Albums,
-		Audit: core.Audit, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, DataDir: cfg.DataDir, AllowHTTP: cfg.ImportAllowHTTP,
+		Audit: core.Audit, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, AllowHTTP: cfg.ImportAllowHTTP,
 		MaxDownload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
 	})
 	core.Admin = admin.New(admin.Config{

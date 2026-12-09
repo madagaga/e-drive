@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { ArchiveGroup, ImportJob, ImportProgress, ImportReport } from '../api/imports'
+import type { ArchiveGroup, ImportJob, ImportProgress, ImportReport, ImportTreeNode } from '../api/imports'
 import {
   buildRequest,
+  buildTree,
+  canDeleteArchives,
+  childPath,
+  driveSummary,
+  hasArchives,
+  isArchivePath,
+  treeFolderLine,
   canResume,
   defaultForm,
   durationLabel,
-  formFromJob,
   groupSelected,
   groupSummary,
   missingWarning,
@@ -19,7 +25,9 @@ import {
   toggleGroup,
   unsupportedLines,
   validateFolder,
+  validateImportDestination,
   validateImportForm,
+  validateImportSource,
   validateUrl,
 } from './imports'
 
@@ -38,7 +46,7 @@ function report(over: Partial<ImportReport> = {}): ImportReport {
 }
 
 function validForm() {
-  return { ...defaultForm(), selected: ['takeout-001-001.zip'], photosSpace: 's1', driveSpace: 's1' }
+  return { ...defaultForm(), selected: ['takeout-001-001.zip'], space: 's1' }
 }
 
 describe('parseUrls and validateUrl', () => {
@@ -69,18 +77,16 @@ describe('validateImportForm', () => {
     expect(validateImportForm({ ...validForm(), mode: 'url', urls: 'https://x.example/a.zip' }, false)).toBeNull()
   })
 
-  it('needs a destination for what is imported', () => {
-    expect(validateImportForm({ ...validForm(), photosSpace: '' }, false)).toMatch(/Photos/)
-    expect(validateImportForm({ ...validForm(), photosEnabled: false, driveEnabled: false }, false)).toMatch(/or both/)
-    expect(validateImportForm({ ...validForm(), photosEnabled: false, photosSpace: '' }, false)).toBeNull()
-    expect(validateImportForm({ ...validForm(), driveFolder: '../up' }, false)).toMatch(/\.\./)
+  it('needs a space, and a valid folder (the root is allowed)', () => {
+    expect(validateImportForm({ ...validForm(), space: '' }, false)).toMatch(/space/)
+    expect(validateImportForm({ ...validForm(), folder: '' }, false)).toBeNull()
+    expect(validateImportForm({ ...validForm(), folder: '../up' }, false)).toMatch(/\.\./)
   })
 
-  it('refuses to delete what is not an archive of the import folder', () => {
-    expect(validateImportForm({ ...validForm(), deleteArchives: true }, false)).toBeNull()
-    expect(validateImportForm({ ...validForm(), deleteArchives: true, root: 'data' }, false)).toMatch(/import folder/)
-    expect(validateImportForm({ ...validForm(), deleteArchives: true, selected: ['extracted'] }, false)).toMatch(/not folders/)
-    expect(validateImportForm({ ...validForm(), deleteArchives: true, mode: 'url', urls: 'https://a.example/x.zip' }, false)).toMatch(/import folder/)
+  it('accepts files, folders and archives of the import folder', () => {
+    expect(validateImportForm({ ...validForm(), selected: ['docs/report.pdf', 'usb/photos'] }, false)).toBeNull()
+    expect(validateImportSource({ ...validForm(), selected: [] }, false)).toMatch(/file, folder or archive/)
+    expect(validateImportSource({ ...validForm(), selected: Array.from({ length: 201 }, (_, i) => 'f' + i) }, false)).toMatch(/at most 200/)
   })
 
   it('checks a folder', () => {
@@ -91,14 +97,78 @@ describe('validateImportForm', () => {
   })
 })
 
-describe('buildRequest and formFromJob', () => {
+describe('source and destination validation', () => {
+  it('checks the source alone', () => {
+    expect(validateImportSource(validForm(), false)).toBeNull()
+    expect(validateImportSource({ ...validForm(), selected: [] }, false)).toMatch(/archive/)
+    expect(validateImportSource({ ...validForm(), mode: 'url', urls: 'http://x.example/a.zip' }, false)).toMatch(/https/)
+    expect(validateImportSource({ ...validForm(), space: '' }, false)).toBeNull()
+  })
+
+  it('checks the destination alone', () => {
+    expect(validateImportDestination(validForm())).toBeNull()
+    expect(validateImportDestination({ ...validForm(), space: '' })).toMatch(/space/)
+    expect(validateImportDestination({ ...validForm(), folder: 'a/../b' })).toMatch(/\.\./)
+    expect(validateImportDestination({ ...validForm(), selected: [] })).toBeNull()
+  })
+})
+
+describe('deleting archives', () => {
+  it('knows an archive by its name', () => {
+    for (const p of ['a.zip', 'dir/B.ZIP', 'x.tgz', 'x.tar.gz']) expect(isArchivePath(p)).toBe(true)
+    for (const p of ['a.zip.txt', 'x.tar', 'folder', 'photo.jpg']) expect(isArchivePath(p)).toBe(false)
+  })
+
+  it('needs an archive among the chosen items of the import folder', () => {
+    expect(hasArchives({ mode: 'folder', selected: ['a.zip'] })).toBe(true)
+    expect(hasArchives({ mode: 'folder', selected: ['photo.jpg', 'usb', 'b.tgz'] })).toBe(true)
+    expect(hasArchives({ mode: 'folder', selected: ['photo.jpg', 'usb'] })).toBe(false)
+    expect(hasArchives({ mode: 'url', selected: ['a.zip'] })).toBe(false)
+  })
+
+  it('is offered only when the import folder is writable and the selection holds an archive', () => {
+    const f = { mode: 'folder' as const, selected: ['a.zip'] }
+    expect(canDeleteArchives(f, true)).toBe(true)
+    expect(canDeleteArchives(f, false)).toBe(false)
+    expect(canDeleteArchives({ ...f, selected: ['usb'] }, true)).toBe(false)
+    expect(canDeleteArchives({ mode: 'url', selected: [] }, true)).toBe(false)
+  })
+
+  it('is sent only with an archive in the request', () => {
+    const del = (over: object) => buildRequest({ ...validForm(), deleteArchives: true, ...over }, false).rules.delete_archives
+    expect(del({})).toBe(true)
+    expect(del({ selected: ['a.zip', 'notes.txt', 'usb'] })).toBe(true)
+    expect(del({ selected: ['notes.txt', 'usb'] })).toBe(false)
+  })
+})
+
+describe('listing helpers', () => {
+  it('builds the path of an entry below the folder shown', () => {
+    expect(childPath('', 'usb')).toBe('usb')
+    expect(childPath('usb/photos', '2020')).toBe('usb/photos/2020')
+  })
+
+  it('sums up a drive', () => {
+    expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: 100 * 1024 ** 3 })).toBe('256 GB, 100 GB free')
+    expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: -1 })).toBe('256 GB')
+    expect(driveSummary({ total_bytes: -1, free_bytes: -1 })).toBe('')
+  })
+})
+
+describe('buildRequest', () => {
+  it('sends a plain file, a folder and a drive as paths of the import folder', () => {
+    const r = buildRequest({ ...validForm(), selected: ['report.pdf', 'usb/DCIM', 'usb2'] }, false)
+    expect(r.source).toEqual({ kind: 'folder', root: 'import', paths: ['report.pdf', 'usb/DCIM', 'usb2'] })
+    expect(r.rules.delete_archives).toBe(false)
+  })
+
   it('builds the request of a folder import', () => {
-    const f = { ...validForm(), driveEnabled: false, layout: 'date' as const, deleteArchives: true }
+    const f = { ...validForm(), folder: 'Takeout', deleteArchives: true }
     expect(buildRequest(f, true)).toEqual({
       dry_run: true,
       source: { kind: 'folder', root: 'import', paths: ['takeout-001-001.zip'] },
       rules: {
-        photos_space: 's1', photos_folder: 'Photos/Google', drive_space: '', drive_folder: 'Google Drive', photos_layout: 'date', albums: true, delete_archives: true,
+        photos_space: 's1', photos_folder: 'Takeout', drive_space: 's1', drive_folder: 'Takeout', photos_layout: 'albums', albums: true, delete_archives: true,
       },
     })
   })
@@ -111,19 +181,11 @@ describe('buildRequest and formFromJob', () => {
     expect(r.dry_run).toBe(false)
   })
 
-  it('has no albums without Google Photos', () => {
-    expect(buildRequest({ ...validForm(), photosEnabled: false }, false).rules.albums).toBe(false)
-  })
-
-  it('restores the form of a job', () => {
-    const f = { ...validForm(), driveEnabled: false, layout: 'date' as const, albums: false }
-    const r = buildRequest(f, true)
-    const back = formFromJob({ source: r.source, rules: r.rules })
-    expect(back.selected).toEqual(f.selected)
-    expect(back.photosSpace).toBe('s1')
-    expect(back.driveEnabled).toBe(false)
-    expect(back.layout).toBe('date')
-    expect(back.albums).toBe(false)
+  it('sends the one folder for both, and accepts the root of the space', () => {
+    const root = buildRequest(validForm(), false).rules
+    expect(root).toMatchObject({ photos_space: 's1', drive_space: 's1', photos_folder: '', drive_folder: '', photos_layout: 'albums', albums: true })
+    const sub = buildRequest({ ...validForm(), folder: '/Trips/2020' }, false).rules
+    expect(sub).toMatchObject({ photos_folder: 'Trips/2020', drive_folder: 'Trips/2020' })
   })
 })
 
@@ -218,5 +280,42 @@ describe('progress and results', () => {
     expect(durationLabel(5)).toBe('5 s')
     expect(durationLabel(125)).toBe('2 min 5 s')
     expect(durationLabel(7500)).toBe('2 h 5 min')
+  })
+})
+
+describe('buildTree', () => {
+  const n = (path: string, files: number, bytes: number, duplicates = 0, space = 's'): ImportTreeNode => ({
+    space, space_name: `Space ${space}`, path, files, bytes, duplicates,
+  })
+
+  it('nests the flat list, adds the folders in between and sums the subtrees', () => {
+    const roots = buildTree([n('Takeout/Drive/Docs/sub', 1, 500), n('Takeout', 2, 10, 1), n('Takeout/Photos', 3, 30), n('Takeout/Drive/Docs', 1, 5)])
+    expect(roots).toHaveLength(1)
+    const root = roots[0]!
+    expect(root.name).toBe('Space s')
+    expect(root.files).toBe(7)
+    expect(root.bytes).toBe(545)
+    expect(root.duplicates).toBe(1)
+    const takeout = root.children[0]!
+    expect(takeout.name).toBe('Takeout')
+    expect(takeout.children.map((c) => c.name)).toEqual(['Drive', 'Photos'])
+    const drive = takeout.children[0]!
+    expect(drive.files).toBe(2) // no files of its own: the totals of Docs
+    expect(drive.children[0]!.children[0]!.name).toBe('sub')
+    expect(drive.children[0]!.children[0]!.id).toBe('s:/Takeout/Drive/Docs/sub')
+  })
+
+  it('keeps the files of the root of the space and one root per space', () => {
+    const roots = buildTree([n('', 4, 40), n('a', 1, 1, 0, 't')])
+    expect(roots.map((r) => r.name)).toEqual(['Space s', 'Space t'])
+    expect(roots[0]!.files).toBe(4)
+    expect(roots[0]!.children).toEqual([])
+    expect(roots[1]!.children[0]!.name).toBe('a')
+    expect(buildTree([])).toEqual([])
+  })
+
+  it('words a folder line', () => {
+    expect(treeFolderLine({ files: 1200, bytes: 2048, duplicates: 0 })).toBe('1,200 files, 2.0 KB')
+    expect(treeFolderLine({ files: 1, bytes: 0, duplicates: 3 })).toBe('1 file, 0 B, 3 already there')
   })
 })

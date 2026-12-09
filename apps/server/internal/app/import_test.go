@@ -174,7 +174,7 @@ func TestTakeoutImportEndToEnd(t *testing.T) {
 
 	// The overview and the archives of the import folder.
 	rec := ie.get("/api/imports")
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"import_dir":`) || !strings.Contains(rec.Body.String(), `"drive_available":false`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"import_dir":`) || !strings.Contains(rec.Body.String(), `"drive_available":false`) || !strings.Contains(rec.Body.String(), `"writable":true`) {
 		t.Fatalf("overview: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = ie.get("/api/imports/archives?root=import")
@@ -192,6 +192,10 @@ func TestTakeoutImportEndToEnd(t *testing.T) {
 	}
 	ie.code(ie.get("/api/imports/archives?root=import&path=../.."), 400)
 	ie.code(ie.get("/api/imports/archives?root=bogus"), 400)
+	ie.code(ie.get("/api/imports/archives?root=data"), 400)
+	if !strings.Contains(rec.Body.String(), `"files":[]`) || !strings.Contains(rec.Body.String(), `"folders":[]`) {
+		t.Errorf("listing without files and folders = %s", rec.Body.String())
+	}
 
 	// A simulation reports and writes nothing.
 	sim := ie.startImport(ie.importBody(true, paths, ""), 202)

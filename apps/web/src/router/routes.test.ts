@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityUrl, driveUrl, parseRoute, settingsUrl, trashUrl } from './routes'
+import { activityUrl, driveUrl, importUrl, parseRoute, settingsUrl, trashUrl } from './routes'
 
 describe('parseRoute', () => {
   it('knows the top-level routes', () => {
@@ -9,6 +9,9 @@ describe('parseRoute', () => {
     expect(parseRoute('/photos')).toEqual({ name: 'photos' })
     expect(parseRoute('/settings')).toEqual({ name: 'settings', tab: 'account' })
     expect(parseRoute('/duplicates')).toEqual({ name: 'duplicates' })
+    expect(parseRoute('/import')).toEqual({ name: 'import' })
+    expect(parseRoute('/import/x')).toEqual({ name: 'notfound' })
+    expect(parseRoute('/settings/import')).toEqual({ name: 'notfound' })
     expect(parseRoute('/archive')).toEqual({ name: 'archive' })
     expect(parseRoute('/hidden')).toEqual({ name: 'hidden' })
     expect(parseRoute('/links')).toEqual({ name: 'links' })
@@ -17,7 +20,7 @@ describe('parseRoute', () => {
   })
 
   it('addresses every settings tab', () => {
-    for (const tab of ['account', 'security', 'sessions', 'appearance', 'spaces', 'storage', 'backup', 'import', 'system', 'parameters', 'activity']) {
+    for (const tab of ['account', 'security', 'sessions', 'appearance', 'spaces', 'storage', 'backup', 'system', 'parameters', 'activity']) {
       expect(parseRoute(`/settings/${tab}`)).toEqual({ name: 'settings', tab })
       expect(parseRoute(settingsUrl(tab as never))).toEqual({ name: 'settings', tab })
     }
@@ -26,6 +29,7 @@ describe('parseRoute', () => {
     expect(parseRoute('/settings/security/extra')).toEqual({ name: 'notfound' })
     expect(settingsUrl()).toBe('/settings')
     expect(activityUrl()).toBe('/settings/activity')
+    expect(importUrl()).toBe('/import')
   })
 
   it('parses space folders', () => {

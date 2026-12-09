@@ -72,7 +72,7 @@ type Skipped struct {
 	Reason string
 }
 
-// Archive is a Takeout archive (zip, tgz) or an already extracted tree, read without extracting it to disk.
+// Archive is an archive (zip, tgz), a folder tree or a single file, read without extracting it to disk.
 type Archive interface {
 	// Walk calls file for every regular file in archive order. The reader is valid until file returns; whatever it
 	// leaves unread is skipped. skip, when not nil, is told about the entries that are not files. A bomb or a
@@ -110,6 +110,15 @@ func OpenArchive(p string, lim Limits) (Archive, error) {
 	}
 	f.Close()
 	return nil, fmt.Errorf("%s is neither a zip nor a tgz archive: %w", filepath.Base(p), domain.ErrInvalid)
+}
+
+// openLocal opens what an ArchiveSource made available: a plain file as an archive of one entry, anything else
+// through OpenArchive.
+func openLocal(la LocalArchive, lim Limits) (Archive, error) {
+	if la.File != "" {
+		return &fileArchive{path: la.Path, name: la.File, mod: la.ModTime, lim: lim}, nil
+	}
+	return OpenArchive(la.Path, lim)
 }
 
 // CleanEntryPath validates the path of an archive entry and returns it clean. A path that is absolute, that has a
@@ -329,6 +338,52 @@ func (t *tgzArchive) Walk(ctx context.Context, file func(Entry, io.Reader) error
 			return err
 		}
 	}
+}
+
+// ---- single file ------------------------------------------------------------------------------
+
+// fileArchive is a plain file (a download, a file of the import folder) seen as an archive of one entry.
+type fileArchive struct {
+	path string
+	name string
+	mod  time.Time // zero: the modification time of the file
+	lim  Limits
+}
+
+func (a *fileArchive) Close() error { return nil }
+
+func (a *fileArchive) Walk(ctx context.Context, file func(Entry, io.Reader) error, skip func(Skipped)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f, err := os.Open(a.path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	name := SanitizeName(a.name)
+	if !fi.Mode().IsRegular() {
+		if skip != nil {
+			skip(Skipped{Path: name, Kind: SkipSpecial, Reason: "not a regular file"})
+		}
+		return nil
+	}
+	g := &guard{lim: a.lim}
+	if err := g.entry(); err != nil {
+		return err
+	}
+	if err := g.declared(name, fi.Size(), 0); err != nil {
+		return err
+	}
+	mod := a.mod
+	if mod.IsZero() {
+		mod = fi.ModTime()
+	}
+	return file(Entry{Path: name, Size: fi.Size(), ModTime: mod}, &exact{r: f, left: fi.Size(), name: name})
 }
 
 // ---- tree -------------------------------------------------------------------------------------

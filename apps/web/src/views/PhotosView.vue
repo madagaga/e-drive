@@ -38,6 +38,7 @@ import {
 } from '../lib/photoLayout'
 import { applyClick, clearSelection, emptySelection, type Selection } from '../lib/selection'
 import { navigate, useRoute } from '../router/useRoute'
+import { importUrl } from '../router/routes'
 
 // The photo timeline of every space: justified rows grouped by day, virtualised (only the rows near the
 // viewport are in the DOM, positioned with transforms from a layout computed in lib/photoLayout), loaded page
@@ -637,6 +638,7 @@ const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
       <div v-else-if="empty" class="state">
         <Icon name="photos" :size="40" />
         <p class="big">No photos yet. Add a space containing images or upload some.</p>
+        <a class="btn" :href="importUrl()" @click.prevent="navigate(importUrl())"><Icon name="download" :size="16" />Import from Google Takeout</a>
       </div>
 
       <PhotosScrubber v-if="summary && summary.months.length > 0 && !isAlbum" :months="summary.months" @jump="onJump" />

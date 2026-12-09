@@ -1,15 +1,17 @@
-// Pure helpers of the Import tab: the form and its checks, the request, summaries of progress and reports.
+// Pure helpers of the Import wizard: the form and its checks, the request, summaries of progress and reports.
+// An import brings files from outside e-drive: the import folder of the server (files, folders, archives, the drives
+// the host mounted) or direct download links. The server recognizes a Google Takeout by itself.
 
 import type {
   ArchiveGroup,
+  ImportFolder,
   ImportJob,
   ImportMode,
   ImportProgress,
   ImportReport,
   ImportRequest,
-  ImportRoot,
   ImportStatus,
-  PhotosLayout,
+  ImportTreeNode,
 } from '../api/imports'
 import { formatSize } from './format'
 
@@ -18,36 +20,24 @@ export type SourceChoice = 'folder' | 'url' | 'drive'
 
 export interface ImportForm {
   mode: Exclude<SourceChoice, 'drive'>
-  root: ImportRoot
-  /** Archives or folders selected in the import folder, relative to the root. */
+  /** Files, folders or archives selected in the import folder, relative to it. */
   selected: string[]
   /** Addresses, one per line. */
   urls: string
-  photosEnabled: boolean
-  photosSpace: string
-  photosFolder: string
-  driveEnabled: boolean
-  driveSpace: string
-  driveFolder: string
-  layout: PhotosLayout
-  albums: boolean
+  /** Id of the destination space. */
+  space: string
+  /** Destination folder inside the space, without a leading slash; '' is the root of the space. */
+  folder: string
   deleteArchives: boolean
 }
 
 export function defaultForm(): ImportForm {
   return {
     mode: 'folder',
-    root: 'import',
     selected: [],
     urls: '',
-    photosEnabled: true,
-    photosSpace: '',
-    photosFolder: 'Photos/Google',
-    driveEnabled: true,
-    driveSpace: '',
-    driveFolder: 'Google Drive',
-    layout: 'albums',
-    albums: true,
+    space: '',
+    folder: '',
     deleteArchives: false,
   }
 }
@@ -91,11 +81,11 @@ export function validateFolder(p: string): string | null {
   return null
 }
 
-/** The first problem of the form, null when it can be started (or simulated). */
-export function validateImportForm(f: ImportForm, allowHttp: boolean): string | null {
+/** The first problem of the source (step "Source"), null when it can be used. */
+export function validateImportSource(f: ImportForm, allowHttp: boolean): string | null {
   if (f.mode === 'folder') {
-    if (f.selected.length === 0) return 'Choose at least one archive or folder.'
-    if (f.selected.length > MAX_SOURCES) return `Choose at most ${MAX_SOURCES} archives.`
+    if (f.selected.length === 0) return 'Choose at least one file, folder or archive.'
+    if (f.selected.length > MAX_SOURCES) return `Choose at most ${MAX_SOURCES} items.`
   } else {
     const urls = parseUrls(f.urls)
     if (urls.length === 0) return 'Paste at least one address.'
@@ -105,63 +95,58 @@ export function validateImportForm(f: ImportForm, allowHttp: boolean): string | 
       if (p) return p
     }
   }
-  if (!f.photosEnabled && !f.driveEnabled) return 'Import Google Photos, Google Drive, or both.'
-  if (f.photosEnabled) {
-    if (f.photosSpace === '') return 'Choose the space for Google Photos.'
-    const p = validateFolder(f.photosFolder)
-    if (p) return p
-  }
-  if (f.driveEnabled) {
-    if (f.driveSpace === '') return 'Choose the space for Google Drive.'
-    const p = validateFolder(f.driveFolder)
-    if (p) return p
-  }
-  if (f.deleteArchives && (f.mode !== 'folder' || f.root !== 'import' || f.selected.some((p) => !/\.(zip|tgz|tar\.gz)$/i.test(p)))) {
-    return 'Archives can only be deleted from the import folder, and not folders.'
-  }
   return null
 }
 
+/** The first problem of the destination (step "Destination"), null when it can be used. */
+export function validateImportDestination(f: ImportForm): string | null {
+  if (f.space === '') return 'Choose a space.'
+  const p = validateFolder(f.folder)
+  if (p) return p
+  // (deleteArchives is ignored by buildRequest when the selection holds no archive: the option is not offered then.)
+  return null
+}
+
+/** True for the path of an archive (zip, tgz): the only thing an import may delete. */
+export function isArchivePath(p: string): boolean {
+  return /\.(zip|tgz|tar\.gz)$/i.test(p)
+}
+
+/** True when the import reads archives from the import folder. */
+export function hasArchives(f: Pick<ImportForm, 'mode' | 'selected'>): boolean {
+  return f.mode === 'folder' && f.selected.some(isArchivePath)
+}
+
+/** Whether to offer "delete the archives": the server can write in the import folder and the selection holds archives. */
+export function canDeleteArchives(f: Pick<ImportForm, 'mode' | 'selected'>, writable: boolean): boolean {
+  return writable && hasArchives(f)
+}
+
+/** The first problem of the whole form, null when it can be started (or checked). */
+export function validateImportForm(f: ImportForm, allowHttp: boolean): string | null {
+  return validateImportSource(f, allowHttp) ?? validateImportDestination(f)
+}
 /** The request the server expects. */
 export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
   const mode: ImportMode = f.mode
+  // The server files a Takeout's Photos and Drive entries separately; both go to the one folder the user picked, and
+  // the folders of the source are kept (layout "albums"). The root of the space is '' (the server accepts it).
+  const folder = f.folder.trim().replace(/^\/+/, '')
   return {
     dry_run: dryRun,
     source:
       mode === 'folder'
-        ? { kind: 'folder', root: f.root, paths: [...f.selected] }
+        ? { kind: 'folder', root: 'import', paths: [...f.selected] }
         : { kind: 'url', urls: parseUrls(f.urls) },
     rules: {
-      photos_space: f.photosEnabled ? f.photosSpace : '',
-      photos_folder: f.photosFolder.trim(),
-      drive_space: f.driveEnabled ? f.driveSpace : '',
-      drive_folder: f.driveFolder.trim(),
-      photos_layout: f.layout,
-      albums: f.photosEnabled && f.albums,
-      delete_archives: f.mode === 'folder' && f.root === 'import' && f.deleteArchives,
+      photos_space: f.space,
+      photos_folder: folder,
+      drive_space: f.space,
+      drive_folder: folder,
+      photos_layout: 'albums',
+      albums: true,
+      delete_archives: f.deleteArchives && hasArchives(f),
     },
-  }
-}
-
-/** The form that reproduces a job (to run a simulation for real). */
-export function formFromJob(job: Pick<ImportJob, 'source' | 'rules'>): ImportForm {
-  const base = defaultForm()
-  const r = job.rules
-  return {
-    ...base,
-    mode: job.source.kind === 'url' ? 'url' : 'folder',
-    root: job.source.root ?? 'import',
-    selected: [...(job.source.paths ?? [])],
-    urls: (job.source.urls ?? []).join('\n'),
-    photosEnabled: r.photos_space !== '',
-    photosSpace: r.photos_space,
-    photosFolder: r.photos_folder,
-    driveEnabled: r.drive_space !== '',
-    driveSpace: r.drive_space,
-    driveFolder: r.drive_folder,
-    layout: r.photos_layout || 'albums',
-    albums: r.albums,
-    deleteArchives: r.delete_archives,
   }
 }
 
@@ -197,6 +182,18 @@ export function toggleGroup(g: ArchiveGroup, selected: readonly string[], on: bo
   return on ? [...rest, ...groupPaths(g)] : rest
 }
 
+/** The path of an entry of the folder `dir` of the listing ("" is the import folder itself). */
+export function childPath(dir: string, name: string): string {
+  return dir === '' ? name : `${dir}/${name}`
+}
+
+/** "256 GB, 120 GB free" for a drive; just the size when the free space is unknown, '' when nothing is known. */
+export function driveSummary(f: Pick<ImportFolder, 'total_bytes' | 'free_bytes'>): string {
+  if (f.total_bytes <= 0) return ''
+  const total = formatSize(f.total_bytes)
+  return f.free_bytes >= 0 ? `${total}, ${formatSize(f.free_bytes)} free` : total
+}
+
 /** The parent of a folder path of the listing ("" for the root). */
 export function parentFolder(p: string): string {
   const i = p.lastIndexOf('/')
@@ -223,9 +220,9 @@ export function progressPercent(p: ImportProgress): number | null {
   return Math.min(100, Math.max(0, (p.done * 100) / p.total))
 }
 
-/** How to name a job in the history: "Simulation", "Import". */
+/** How to name a job in the history: "Check", "Import". */
 export function jobKind(j: Pick<ImportJob, 'dry_run'>): string {
-  return j.dry_run ? 'Simulation' : 'Import'
+  return j.dry_run ? 'Check' : 'Import'
 }
 
 export interface StatusView {
@@ -287,6 +284,66 @@ export function spaceWarning(r: Pick<ImportReport, 'destinations'>): string {
     }
   }
   return ''
+}
+
+/** A folder of the preview, with the totals of everything below it. */
+export interface TreeFolder {
+  /** Unique in the tree. */
+  id: string
+  name: string
+  files: number
+  bytes: number
+  duplicates: number
+  children: TreeFolder[]
+}
+
+/**
+ * Builds the nested preview from the flat list of the report: one root per destination space (named after the
+ * space), then the folders, sorted by name. Folders that only hold other folders are added, and every folder
+ * shows the totals of its subtree.
+ */
+export function buildTree(nodes: readonly ImportTreeNode[]): TreeFolder[] {
+  const roots = new Map<string, TreeFolder>()
+  const mk = (id: string, name: string): TreeFolder => ({ id, name, files: 0, bytes: 0, duplicates: 0, children: [] })
+  for (const n of nodes) {
+    let root = roots.get(n.space)
+    if (!root) {
+      root = mk(`${n.space}:`, n.space_name || n.space)
+      roots.set(n.space, root)
+    }
+    const chain: TreeFolder[] = [root]
+    let cur = root
+    let id = ''
+    for (const seg of n.path.split('/').filter((s) => s !== '')) {
+      id += `/${seg}`
+      let next = cur.children.find((c) => c.name === seg)
+      if (!next) {
+        next = mk(`${n.space}:${id}`, seg)
+        cur.children.push(next)
+      }
+      chain.push(next)
+      cur = next
+    }
+    for (const f of chain) {
+      f.files += n.files
+      f.bytes += n.bytes
+      f.duplicates += n.duplicates
+    }
+  }
+  const sort = (f: TreeFolder) => {
+    f.children.sort((a, b) => a.name.localeCompare(b.name))
+    f.children.forEach(sort)
+  }
+  const out = [...roots.values()]
+  out.forEach(sort)
+  return out.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** "1,200 files, 3.4 GB, 12 already there" for a folder of the preview. */
+export function treeFolderLine(f: Pick<TreeFolder, 'files' | 'bytes' | 'duplicates'>): string {
+  const parts = f.files > 0 || f.duplicates === 0 ? [plural(f.files, 'file', 'files'), formatSize(f.bytes)] : []
+  if (f.duplicates > 0) parts.push(`${f.duplicates.toLocaleString('en-US')} already there`)
+  return parts.join(', ')
 }
 
 /** "2 min 5 s" for a duration in seconds. */
