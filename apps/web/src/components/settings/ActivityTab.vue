@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { describeError } from '../../api/client'
 import { listAudit, type AuditQuery } from '../../api/links'
 import type { AuditEvent } from '../../api/types'
+import { t } from '../../i18n/settings'
 import Icon from '../Icon.vue'
 import TabHeader from './TabHeader.vue'
 import { formatDateTime } from '../../lib/format'
@@ -56,50 +57,50 @@ onBeforeUnmount(() => ctrl?.abort())
 </script>
 
 <template>
-  <TabHeader title="Activity" description="Security-relevant events on this instance. Secrets and passwords are never recorded." />
+  <TabHeader :title="t('tab.activity.label')" :description="t('tab.activity.description')" />
   <div class="activity">
 
     <form class="filters" @submit.prevent="load()">
       <div class="field">
-        <label for="act-type">Type</label>
+        <label for="act-type">{{ t('activity.type') }}</label>
         <select id="act-type" v-model="group" class="input" @change="load()">
           <option v-for="g in ACTION_GROUPS" :key="g.id" :value="g.id">{{ g.label }}</option>
         </select>
       </div>
       <div class="field">
-        <label for="act-from">From</label>
+        <label for="act-from">{{ t('activity.from') }}</label>
         <input id="act-from" v-model="from" class="input" type="date" @change="load()" />
       </div>
       <div class="field">
-        <label for="act-to">To</label>
+        <label for="act-to">{{ t('activity.to') }}</label>
         <input id="act-to" v-model="to" class="input" type="date" @change="load()" />
       </div>
-      <button type="button" class="btn" :disabled="loading" @click="load()"><Icon name="refresh" :size="16" />Refresh</button>
+      <button type="button" class="btn" :disabled="loading" @click="load()"><Icon name="refresh" :size="16" />{{ t('common.refresh') }}</button>
     </form>
 
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load()">Try again</button>
+      <button type="button" class="btn" @click="load()">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && events.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
-      <p>Loading…</p>
+      <p>{{ t('common.loading') }}</p>
     </div>
     <div v-else-if="events.length === 0" class="state">
       <Icon name="clock" :size="40" />
-      <p class="big">No activity for these filters</p>
+      <p class="big">{{ t('activity.empty') }}</p>
     </div>
     <template v-else>
       <div class="table-wrap">
-      <table class="log" aria-label="Activity">
+      <table class="log" :aria-label="t('activity.tableAria')">
         <thead>
           <tr>
-            <th scope="col">When</th>
-            <th scope="col">Event</th>
-            <th scope="col">Who</th>
-            <th scope="col">Concerns</th>
-            <th scope="col">From</th>
+            <th scope="col">{{ t('activity.colWhen') }}</th>
+            <th scope="col">{{ t('activity.colEvent') }}</th>
+            <th scope="col">{{ t('activity.colWho') }}</th>
+            <th scope="col">{{ t('activity.colConcerns') }}</th>
+            <th scope="col">{{ t('activity.colFrom') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -107,7 +108,7 @@ onBeforeUnmount(() => ctrl?.abort())
             <td class="when">{{ formatDateTime(e.at) }}</td>
             <td>
               {{ actionLabel(e.action) }}
-              <span v-if="e.result !== 'ok'" class="res">{{ e.result === 'denied' ? 'refused' : 'failed' }}</span>
+              <span v-if="e.result !== 'ok'" class="res">{{ e.result === 'denied' ? t('activity.refused') : t('activity.failed') }}</span>
             </td>
             <td>{{ actorLabel(e.actor) }}</td>
             <td class="subject" :title="eventSubject(e)">{{ eventSubject(e) }}</td>
@@ -117,7 +118,7 @@ onBeforeUnmount(() => ctrl?.abort())
       </table>
       </div>
       <div v-if="next !== null" class="more">
-        <button type="button" class="btn" :disabled="loading" @click="load(true)">{{ loading ? 'Loading…' : 'Load more' }}</button>
+        <button type="button" class="btn" :disabled="loading" @click="load(true)">{{ loading ? t('common.loading') : t('activity.loadMore') }}</button>
       </div>
     </template>
   </div>

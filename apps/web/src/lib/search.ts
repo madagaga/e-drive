@@ -1,5 +1,6 @@
 // Pure helpers of the search feature: query normalisation, result locations, snippets, debouncing.
 import type { SearchKind } from '../api/types'
+import { t } from '../i18n/drive'
 
 /** Delay between the last keystroke and the search request. */
 export const SEARCH_DEBOUNCE_MS = 250
@@ -29,13 +30,23 @@ export function hitLocation(hit: { space_name: string; parent_path: string }): s
 }
 
 /** The type filters of the search page, in display order (the first one is "everything"). */
-export const SEARCH_KINDS: ReadonlyArray<{ id: SearchKind | ''; label: string }> = [
-  { id: '', label: 'All' },
-  { id: 'documents', label: 'Documents' },
-  { id: 'images', label: 'Images' },
-  { id: 'videos', label: 'Videos' },
-  { id: 'folders', label: 'Folders' },
-]
+export const SEARCH_KINDS: ReadonlyArray<{ id: SearchKind | '' }> = [{ id: '' }, { id: 'documents' }, { id: 'images' }, { id: 'videos' }, { id: 'folders' }]
+
+/** The label of a type filter, in the active language. */
+export function searchKindLabel(id: SearchKind | ''): string {
+  switch (id) {
+    case 'documents':
+      return t('search.kindDocuments')
+    case 'images':
+      return t('search.kindImages')
+    case 'videos':
+      return t('search.kindVideos')
+    case 'folders':
+      return t('search.kindFolders')
+    default:
+      return t('search.kindAll')
+  }
+}
 
 /** Reads the kind filter of a location search string; anything unknown means "all". */
 export function kindParam(search: string): SearchKind | '' {

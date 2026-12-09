@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../../i18n/settings'
+
 // "Confirm it is you": the current password and one second factor, shared by every
 // sensitive action of the settings page.
 const password = defineModel<string>('password', { required: true })
@@ -11,7 +13,7 @@ const uid = Math.random().toString(36).slice(2, 9)
 <template>
   <div class="reauth">
     <div class="field">
-      <label :for="`pw-${uid}`">Current password</label>
+      <label :for="`pw-${uid}`">{{ t('reauth.password') }}</label>
       <input
         :id="`pw-${uid}`"
         v-model="password"
@@ -22,7 +24,7 @@ const uid = Math.random().toString(36).slice(2, 9)
       />
     </div>
     <div class="field">
-      <label :for="`code-${uid}`">Authenticator code or recovery code</label>
+      <label :for="`code-${uid}`">{{ t('reauth.code') }}</label>
       <input
         :id="`code-${uid}`"
         v-model="code"
@@ -34,7 +36,7 @@ const uid = Math.random().toString(36).slice(2, 9)
         placeholder="123456"
         :disabled="disabled"
       />
-      <span class="hint">A code works only once: if it was just used, wait for the next one.</span>
+      <span class="hint">{{ t('reauth.hint') }}</span>
     </div>
   </div>
 </template>

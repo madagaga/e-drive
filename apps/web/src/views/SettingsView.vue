@@ -12,6 +12,7 @@ import StorageTab from '../components/settings/StorageTab.vue'
 import SystemTab from '../components/settings/SystemTab.vue'
 import Icon from '../components/Icon.vue'
 import { useInstanceStatus } from '../composables/useInstanceStatus'
+import { t } from '../i18n/settings'
 import { settingsUrl } from '../router/routes'
 import { useRoute } from '../router/useRoute'
 import { ACCOUNT_TABS, INSTANCE_TABS, type SettingsTab, type TabDef } from '../lib/settings'
@@ -21,10 +22,10 @@ const props = defineProps<{ tab: SettingsTab }>()
 const { onLinkClick } = useRoute()
 const { alerts } = useInstanceStatus()
 
-const groups: ReadonlyArray<{ id: string; label: string; tabs: readonly TabDef[] }> = [
-  { id: 'account', label: 'Account', tabs: ACCOUNT_TABS },
-  { id: 'instance', label: 'Instance', tabs: INSTANCE_TABS },
-]
+const groups = computed<ReadonlyArray<{ id: string; label: string; tabs: readonly TabDef[] }>>(() => [
+  { id: 'account', label: t('view.groupAccount'), tabs: ACCOUNT_TABS },
+  { id: 'instance', label: t('view.groupInstance'), tabs: INSTANCE_TABS },
+])
 
 // Tabs that an alert points to get a dot.
 const alertTabs = computed(() => new Set(alerts.value.map((a) => a.tab)))
@@ -47,20 +48,20 @@ const panel = computed(() => panels[props.tab])
 
 <template>
   <div class="settings">
-    <nav class="side" aria-label="Settings">
+    <nav class="side" :aria-label="t('view.nav')">
       <template v-for="g in groups" :key="g.id">
         <h2 class="group">{{ g.label }}</h2>
         <ul>
-          <li v-for="t in g.tabs" :key="t.id">
+          <li v-for="d in g.tabs" :key="d.id">
             <a
-              :href="settingsUrl(t.id)"
+              :href="settingsUrl(d.id)"
               class="tab"
-              :aria-current="tab === t.id ? 'page' : undefined"
-              @click="onLinkClick($event, settingsUrl(t.id))"
+              :aria-current="tab === d.id ? 'page' : undefined"
+              @click="onLinkClick($event, settingsUrl(d.id))"
             >
-              <Icon :name="t.icon" :size="18" />
-              <span>{{ t.label }}</span>
-              <span v-if="alertTabs.has(t.id)" class="dot" title="Needs attention"><span class="visually-hidden">needs attention</span></span>
+              <Icon :name="d.icon" :size="18" />
+              <span>{{ d.label }}</span>
+              <span v-if="alertTabs.has(d.id)" class="dot" :title="t('view.needsAttention')"><span class="visually-hidden">{{ t('view.needsAttentionHidden') }}</span></span>
             </a>
           </li>
         </ul>

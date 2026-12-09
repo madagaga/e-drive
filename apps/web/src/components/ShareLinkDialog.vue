@@ -5,6 +5,7 @@ import { createLink } from '../api/links'
 import type { ShareLink } from '../api/types'
 import { pushToast } from '../composables/useToasts'
 import { endOfDay, EXPIRY_PRESETS, expiryIn, localDay } from '../lib/links'
+import { t } from '../i18n/links'
 import AppDialog from './AppDialog.vue'
 import Icon from './Icon.vue'
 
@@ -35,15 +36,15 @@ async function submit(): Promise<void> {
   if (busy.value) return
   const exp = expiry()
   if (exp === null) {
-    error.value = 'Choose an expiry date.'
+    error.value = t('linkShare.noExpiry')
     return
   }
   if (usePassword.value && password.value.length < 8) {
-    error.value = 'The password must have at least 8 characters.'
+    error.value = t('linkShare.shortPassword')
     return
   }
   if (limitDownloads.value && (!Number.isInteger(maxDownloads.value) || maxDownloads.value < 1)) {
-    error.value = 'The download limit must be a whole number, 1 or more.'
+    error.value = t('linkShare.badLimit')
     return
   }
   busy.value = true
@@ -72,7 +73,7 @@ async function copy(): Promise<void> {
   try {
     await navigator.clipboard.writeText(url)
     copied.value = true
-    pushToast('Link copied', { kind: 'success' })
+    pushToast(t('links.copied'), { kind: 'success' })
   } catch {
     // Clipboard unavailable (insecure context): select the field so that Ctrl+C works.
     document.getElementById('share-url')?.focus()
@@ -82,66 +83,71 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <AppDialog :title="created ? 'Link created' : `Share “${node.name}”`" :busy="busy" @close="emit('close')">
+  <AppDialog :title="created ? t('linkShare.created') : t('linkShare.title', { name: node.name })" :busy="busy" @close="emit('close')">
     <template v-if="created">
       <p class="note">
-        Anyone with this link can {{ created.allow_download ? 'view and download' : 'view' }} {{ isFolder ? 'the folder' : 'the file' }}{{
-          created.has_password ? ', after entering the password' : ''
-        }}. It is shown only now: copy it before closing. If you lose it, replace the address from “Shared links”.
+        {{
+          t('linkShare.access', {
+            action: created.allow_download ? t('linkShare.actionViewDownload') : t('linkShare.actionView'),
+            target: isFolder ? t('linkShare.theFolder') : t('linkShare.theFile'),
+            after: created.has_password ? t('linkShare.afterPassword') : '',
+          })
+        }}
+        {{ t('linkShare.shownOnce') }}
       </p>
       <div class="urlrow">
-        <input id="share-url" class="input" type="text" readonly :value="created.url" aria-label="Link address" @focus="($event.target as HTMLInputElement).select()" />
-        <button type="button" class="btn btn-primary" @click="copy"><Icon name="copy" :size="16" />{{ copied ? 'Copied' : 'Copy' }}</button>
+        <input id="share-url" class="input" type="text" readonly :value="created.url" :aria-label="t('linkShare.address')" @focus="($event.target as HTMLInputElement).select()" />
+        <button type="button" class="btn btn-primary" @click="copy"><Icon name="copy" :size="16" />{{ copied ? t('linkShare.copied') : t('linkShare.copy') }}</button>
       </div>
     </template>
     <form v-else id="share-form" class="form" novalidate @submit.prevent="submit">
       <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
       <div class="field">
-        <label for="share-expiry">Link expires</label>
+        <label for="share-expiry">{{ t('linkShare.expires') }}</label>
         <div class="inline">
           <select id="share-expiry" v-model="preset" class="input">
-            <option v-for="p in EXPIRY_PRESETS" :key="p.days" :value="p.days">in {{ p.label }}</option>
-            <option value="custom">on a date…</option>
+            <option v-for="p in EXPIRY_PRESETS" :key="p.days" :value="p.days">{{ t('linkShare.expiresIn', { label: p.label }) }}</option>
+            <option value="custom">{{ t('linkShare.onDate') }}</option>
           </select>
-          <input v-if="preset === 'custom'" v-model="customDay" class="input" type="date" aria-label="Expiry date" :min="localDay(expiryIn(1))" />
+          <input v-if="preset === 'custom'" v-model="customDay" class="input" type="date" :aria-label="t('linkShare.expiryDate')" :min="localDay(expiryIn(1))" />
         </div>
       </div>
 
       <div class="field">
-        <label class="check"><input v-model="usePassword" type="checkbox" /> Protect with a password</label>
+        <label class="check"><input v-model="usePassword" type="checkbox" /> {{ t('linkShare.protect') }}</label>
         <input
           v-if="usePassword"
           v-model="password"
           class="input"
           type="password"
           autocomplete="new-password"
-          placeholder="At least 8 characters"
-          aria-label="Link password"
+          :placeholder="t('linkShare.minChars')"
+          :aria-label="t('linkShare.passwordAria')"
           maxlength="256"
         />
       </div>
 
       <div class="field">
-        <label class="check"><input v-model="limitDownloads" type="checkbox" /> Limit the number of downloads</label>
-        <input v-if="limitDownloads" v-model.number="maxDownloads" class="input narrow" type="number" min="1" max="1000000" aria-label="Maximum downloads" />
+        <label class="check"><input v-model="limitDownloads" type="checkbox" /> {{ t('linkShare.limit') }}</label>
+        <input v-if="limitDownloads" v-model.number="maxDownloads" class="input narrow" type="number" min="1" max="1000000" :aria-label="t('linkShare.maxAria')" />
       </div>
 
       <div class="field">
-        <label class="check"><input v-model="allowDownload" type="checkbox" /> Allow downloads</label>
+        <label class="check"><input v-model="allowDownload" type="checkbox" /> {{ t('linkShare.allow') }}</label>
         <p class="hint">
-          Without it, visitors can only look at {{ isFolder ? 'the files' : 'the file' }} in their browser (pictures, video, audio, PDF, text).
+          {{ t('linkShare.viewHint', { target: isFolder ? t('linkShare.theFiles') : t('linkShare.theFile') }) }}
         </p>
       </div>
     </form>
     <template #footer>
       <template v-if="created">
-        <button type="button" class="btn btn-primary" @click="emit('close')">Done</button>
+        <button type="button" class="btn btn-primary" @click="emit('close')">{{ t('linkShare.done') }}</button>
       </template>
       <template v-else>
-        <button type="button" class="btn" @click="emit('close')">Cancel</button>
+        <button type="button" class="btn" @click="emit('close')">{{ t('linkShare.cancel') }}</button>
         <button type="submit" form="share-form" class="btn btn-primary" :disabled="busy">
-          {{ busy ? 'Creating…' : 'Create link' }}
+          {{ busy ? t('linkShare.creating') : t('linkShare.create') }}
         </button>
       </template>
     </template>

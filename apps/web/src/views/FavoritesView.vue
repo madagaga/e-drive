@@ -6,6 +6,7 @@ import type { SearchHit, SkippedSpace } from '../api/types'
 import HitList from '../components/HitList.vue'
 import Icon from '../components/Icon.vue'
 import SkippedNotice from '../components/SkippedNotice.vue'
+import { t } from '../i18n/drive'
 
 const items = shallowRef<SearchHit[]>([])
 const skipped = shallowRef<SkippedSpace[]>([])
@@ -49,25 +50,25 @@ function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
 <template>
   <section class="view">
     <div class="head">
-      <h1>Favourites</h1>
+      <h1>{{ t('favorites.title') }}</h1>
     </div>
     <SkippedNotice :spaces="skipped" />
 
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load">Try again</button>
+      <button type="button" class="btn" @click="load">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
-      <p>Loading…</p>
+      <p>{{ t('common.loading') }}</p>
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="star" :size="40" />
-      <p class="big">No favourites yet</p>
-      <p>Select a file or folder and choose “Add to favourites” to find it here.</p>
+      <p class="big">{{ t('favorites.none') }}</p>
+      <p>{{ t('favorites.hint') }}</p>
     </div>
-    <HitList v-else :items="items" label="Favourites" @favorite-changed="onFavoriteChanged" />
+    <HitList v-else :items="items" :label="t('favorites.title')"@favorite-changed="onFavoriteChanged" />
   </section>
 </template>
 

@@ -7,6 +7,7 @@ import Icon from '../components/Icon.vue'
 import NodeThumb from '../components/NodeThumb.vue'
 import { refreshDuplicates } from '../composables/useDuplicates'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/drive'
 import { formatDate, formatSize } from '../lib/format'
 
 // Files hidden from the e-drive views (drive, photos, search). They are still on the disk: show them again here.
@@ -46,9 +47,9 @@ async function show(h: HiddenItem): Promise<void> {
     await unmaskNodes([{ space_id: h.space_id, node_id: h.id }])
     items.value = items.value.filter((i) => key(i) !== key(h))
     void refreshDuplicates()
-    pushToast(`“${h.name}” is visible again`, {
+    pushToast(t('hidden.visible', { name: h.name }), {
       action: {
-        label: 'Undo',
+        label: t('common.undo'),
         run: async () => {
           await maskNodes([{ space_id: h.space_id, node_id: h.id }])
           await load()
@@ -69,23 +70,23 @@ async function show(h: HiddenItem): Promise<void> {
 <template>
   <section class="view">
     <div class="head">
-      <h1>Hidden items</h1>
-      <p class="sub">Hidden from the drive, Photos and search. The files are still on the disk.</p>
+      <h1>{{ t('hidden.title') }}</h1>
+      <p class="sub">{{ t('hidden.sub') }}</p>
     </div>
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load">Try again</button>
+      <button type="button" class="btn" @click="load">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="hide" :size="40" />
-      <p class="big">Nothing is hidden</p>
+      <p class="big">{{ t('hidden.none') }}</p>
     </div>
     <div v-else class="body">
-      <ul class="rows" aria-label="Hidden items">
+      <ul class="rows" :aria-label="t('hidden.title')">
         <li v-for="h in items" :key="key(h)" class="row">
           <span class="thumb">
             <NodeThumb v-if="h.media" :space-id="h.space_id" :node-id="h.id" :media="h.media" />
@@ -93,9 +94,9 @@ async function show(h: HiddenItem): Promise<void> {
           </span>
           <span class="info">
             <span class="name" :title="h.name">{{ h.name }}</span>
-            <span class="meta">{{ h.space_name }} › {{ h.path }} · {{ formatSize(h.size) }} · hidden {{ formatDate(h.masked_at) }}</span>
+            <span class="meta">{{ t('hidden.meta', { space: h.space_name, path: h.path, size: formatSize(h.size), date: formatDate(h.masked_at) }) }}</span>
           </span>
-          <button type="button" class="btn" :disabled="busy.has(key(h))" @click="show(h)">Show again</button>
+          <button type="button" class="btn" :disabled="busy.has(key(h))" @click="show(h)">{{ t('hidden.show') }}</button>
         </li>
       </ul>
     </div>

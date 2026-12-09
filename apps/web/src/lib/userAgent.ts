@@ -1,3 +1,5 @@
+import { t } from '../i18n/userAgent'
+
 // Short device description from a User-Agent header ("Firefox on Linux").
 
 const BROWSERS: ReadonlyArray<readonly [token: string, name: string]> = [
@@ -25,15 +27,20 @@ const SYSTEMS: ReadonlyArray<readonly [token: string, name: string]> = [
 ]
 
 /** "Firefox on Linux", "Chrome", "Android app" or "Unknown device" when nothing is recognised. */
+/** True when summarizeUserAgent recognised nothing. */
+export function isUnknownAgent(ua: string): boolean {
+  return ua.trim() === '' || (!/^(Dart|okhttp)\b/.test(ua) && !BROWSERS.some(([k]) => ua.includes(k)) && !SYSTEMS.some(([k]) => ua.includes(k)))
+}
+
 export function summarizeUserAgent(ua: string): string {
-  if (ua.trim() === '') return 'Unknown device'
+  if (ua.trim() === '') return t('ua.unknown')
   // Native clients (Dart/Flutter, okhttp) identify themselves without a browser token.
   const native = /^(Dart|okhttp)\b/.exec(ua)
-  const system = SYSTEMS.find(([t]) => ua.includes(t))?.[1]
-  if (native) return system ? `e-drive app on ${system}` : 'e-drive app'
-  const browser = BROWSERS.find(([t]) => ua.includes(t))?.[1]
-  if (browser && system) return `${browser} on ${system}`
+  const system = SYSTEMS.find(([k]) => ua.includes(k))?.[1]
+  if (native) return system ? t('ua.appOn', { system }) : t('ua.app')
+  const browser = BROWSERS.find(([k]) => ua.includes(k))?.[1]
+  if (browser && system) return t('ua.browserOn', { browser, system })
   if (browser) return browser
-  if (system) return `Browser on ${system}`
-  return 'Unknown device'
+  if (system) return t('ua.someBrowserOn', { system })
+  return t('ua.unknown')
 }

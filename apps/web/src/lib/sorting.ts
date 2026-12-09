@@ -1,9 +1,19 @@
 import type { FsNode } from '../api/types'
+import { locale } from '../i18n'
 
 export type SortKey = 'name' | 'size' | 'mtime'
 export type SortDir = 'asc' | 'desc'
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+// One collator per language, built on first use: the order of names follows the active locale.
+const collators = new Map<string, Intl.Collator>()
+function collatorFor(l: string): Intl.Collator {
+  let c = collators.get(l)
+  if (!c) {
+    c = new Intl.Collator(l, { numeric: true, sensitivity: 'base' })
+    collators.set(l, c)
+  }
+  return c
+}
 
 /**
  * Returns a new array sorted by `key`, folders always first (whatever the direction).
@@ -11,6 +21,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
  * O(n log n); timestamps are parsed once per item.
  */
 export function sortNodes(nodes: readonly FsNode[], key: SortKey, dir: SortDir): FsNode[] {
+  const collator = collatorFor(locale.value)
   const sign = dir === 'asc' ? 1 : -1
   const times = key === 'mtime' ? new Map<FsNode, number>(nodes.map((n) => [n, Date.parse(n.mtime) || 0])) : null
 

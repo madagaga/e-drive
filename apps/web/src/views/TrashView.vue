@@ -9,6 +9,7 @@ import Icon from '../components/Icon.vue'
 import { pushToast } from '../composables/useToasts'
 import { rememberSpace, useSpaces } from '../composables/useSpaces'
 import { daysUntil, formatDateTime, formatSize } from '../lib/format'
+import { t } from '../i18n/drive'
 import { driveUrl } from '../router/routes'
 import { onLinkClick } from '../router/useRoute'
 
@@ -55,8 +56,8 @@ onBeforeUnmount(() => ctrl?.abort())
 
 function purgeLabel(it: TrashItem): string {
   const d = daysUntil(it.purge_after)
-  if (d <= 0) return 'Deleted permanently soon'
-  return d === 1 ? 'Deleted permanently tomorrow' : `Deleted permanently in ${d} days`
+  if (d <= 0) return t('trash.purgeSoon')
+  return d === 1 ? t('trash.purgeTomorrow') : t('trash.purgeIn', { count: d })
 }
 
 async function restore(it: TrashItem): Promise<void> {
@@ -64,7 +65,7 @@ async function restore(it: TrashItem): Promise<void> {
   try {
     const node = await restoreTrashItem(props.spaceId, it.id)
     items.value = items.value.filter((x) => x.id !== it.id)
-    pushToast(`Restored to ${node.path}`, { kind: 'success' })
+    pushToast(t('trash.restoredTo', { path: node.path }), { kind: 'success' })
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   } finally {
@@ -75,13 +76,13 @@ async function restore(it: TrashItem): Promise<void> {
 async function purge(it: TrashItem): Promise<void> {
   await purgeTrashItem(props.spaceId, it.id)
   items.value = items.value.filter((x) => x.id !== it.id)
-  pushToast(`“${it.name}” deleted permanently`)
+  pushToast(t('trash.purged', { name: it.name }))
 }
 
 async function empty(): Promise<void> {
   const res = await emptyTrash(props.spaceId)
   items.value = []
-  pushToast(res.purged === 1 ? '1 item deleted permanently' : `${res.purged} items deleted permanently`)
+  pushToast(t('trash.emptied', { count: res.purged }))
 }
 </script>
 
@@ -89,53 +90,53 @@ async function empty(): Promise<void> {
   <section class="view">
     <div class="head">
       <div class="titles">
-        <nav aria-label="Breadcrumb" class="crumbs">
-          <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? 'Space' }}</a>
+        <nav :aria-label="t('drive.breadcrumb')" class="crumbs">
+          <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? t('drive.space') }}</a>
           <Icon name="chevronRight" :size="14" />
-          <span aria-current="page">Trash</span>
+          <span aria-current="page">{{ t('trash.title') }}</span>
         </nav>
-        <h1>Trash</h1>
+        <h1>{{ t('trash.title') }}</h1>
       </div>
       <button type="button" class="btn btn-danger" :disabled="items.length === 0" @click="confirming = { kind: 'empty' }">
-        <Icon name="trash" :size="16" />Empty trash
+        <Icon name="trash" :size="16" />{{ t('trash.empty') }}
       </button>
     </div>
-    <p class="note">Items stay here for 30 days, then they are deleted permanently.</p>
+    <p class="note">{{ t('trash.note') }}</p>
 
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load">Try again</button>
+      <button type="button" class="btn" @click="load">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
-      <p>Loading…</p>
+      <p>{{ t('common.loading') }}</p>
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="trash" :size="40" />
-      <p class="big">The trash is empty</p>
+      <p class="big">{{ t('trash.isEmpty') }}</p>
     </div>
-    <ul v-else class="list" aria-label="Trashed items">
+    <ul v-else class="list" :aria-label="t('trash.items')">
       <li v-for="it in items" :key="it.id" class="row">
         <FileIcon :name="it.name" :folder="it.is_dir" size="sm" />
         <div class="info">
           <span class="name" :title="it.name">{{ it.name }}</span>
-          <span class="meta" :title="it.original_path">From {{ it.original_path }}</span>
+          <span class="meta" :title="it.original_path">{{ t('trash.from', { path: it.original_path }) }}</span>
         </div>
         <span class="size">{{ it.is_dir ? '' : formatSize(it.size) }}</span>
         <div class="dates">
-          <span>Deleted {{ formatDateTime(it.trashed_at) }}</span>
+          <span>{{ t('trash.deleted', { when: formatDateTime(it.trashed_at) }) }}</span>
           <span class="purge" :title="formatDateTime(it.purge_after)">{{ purgeLabel(it) }}</span>
         </div>
         <div class="actions">
           <button type="button" class="btn" :disabled="busyId === it.id" @click="restore(it)">
-            <Icon name="restore" :size="16" />Restore
+            <Icon name="restore" :size="16" />{{ t('trash.restore') }}
           </button>
           <button
             type="button"
             class="icon-btn danger"
-            :aria-label="`Delete ${it.name} permanently`"
-            title="Delete permanently"
+            :aria-label="t('trash.deleteAria', { name: it.name })"
+            :title="t('trash.deleteTitle')"
             @click="confirming = { kind: 'purge', item: it }"
           >
             <Icon name="trash" :size="18" />
@@ -146,24 +147,24 @@ async function empty(): Promise<void> {
 
     <ConfirmDialog
       v-if="confirming?.kind === 'purge'"
-      title="Delete permanently?"
-      confirm="Delete permanently"
+      :title="t('trash.purgeAsk')"
+      :confirm="t('trash.purgeConfirm')"
       :action="() => purge((confirming as { item: TrashItem }).item)"
       @close="confirming = null"
     >
       <p class="msg">
-        “{{ confirming.item.name }}” will be deleted for good. This cannot be undone.
+        {{ t('trash.purgeMsg', { name: confirming.item.name }) }}
       </p>
     </ConfirmDialog>
     <ConfirmDialog
       v-else-if="confirming?.kind === 'empty'"
-      title="Empty the trash?"
-      confirm="Empty trash"
+      :title="t('trash.emptyAsk')"
+      :confirm="t('trash.emptyConfirm')"
       :action="empty"
       @close="confirming = null"
     >
       <p class="msg">
-        {{ items.length === 1 ? '1 item' : `All ${items.length} items` }} will be deleted permanently. This cannot be undone.
+        {{ t('trash.emptyMsg', { count: items.length }) }}
       </p>
     </ConfirmDialog>
   </section>

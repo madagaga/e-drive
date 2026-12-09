@@ -70,7 +70,7 @@ language of the first render):
 
 - English stays the source: write the English text first, keep it as it is today. Do not rewrite English wording.
 - French: address the user with **"vous"**, short and plain, no jargon, same register as the English.
-  Keep product words as they are used in the shell: space = "espace", trash = "corbeille", inbox = "À trier",
+  Keep product words as they are used in the shell: space = "espace", trash = "corbeille", inbox = "À ranger",
   favourites = "favoris", sign in = "se connecter", settings = "paramètres".
 - French typography: a **no-break space** (` `) before `:` `;` `!` `?` and inside `« »` (`« texte »`);
   use the ellipsis character `…` and the typographic apostrophe `’` (a plain `'` is acceptable but be consistent

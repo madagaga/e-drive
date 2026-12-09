@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { getVersion } from '../../api/client'
 import type { VersionInfo } from '../../api/types'
+import { t } from '../../i18n/settings'
 import SettingsCard from './SettingsCard.vue'
 
 const info = ref<VersionInfo | null>(null)
@@ -13,12 +14,12 @@ getVersion()
 </script>
 
 <template>
-  <SettingsCard title="About">
+  <SettingsCard :title="t('about.title')">
     <dl class="about">
-      <dt>Version</dt>
-      <dd>{{ info ? info.version : failed ? 'unavailable' : '…' }}</dd>
+      <dt>{{ t('about.version') }}</dt>
+      <dd>{{ info ? info.version : failed ? t('about.unavailable') : '…' }}</dd>
       <template v-if="info">
-        <dt>Instance</dt>
+        <dt>{{ t('about.instance') }}</dt>
         <dd class="mono">{{ info.instance_id }}</dd>
       </template>
     </dl>

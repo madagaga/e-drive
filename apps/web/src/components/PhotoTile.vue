@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PhotoItem } from '../api/types'
+import { t } from '../i18n/photos'
 import Icon from './Icon.vue'
 import NodeThumb from './NodeThumb.vue'
 
@@ -29,7 +30,11 @@ const emit = defineEmits<{
   drop: [e: DragEvent]
 }>()
 
-const label = computed(() => `${props.item.kind === 'video' ? 'Video' : 'Photo'} ${props.item.name}${props.item.favorite ? ', favourite' : ''}`)
+const label = computed(() => {
+  const params = { name: props.item.name }
+  if (props.item.kind === 'video') return props.item.favorite ? t('tile.videoFavourite', params) : t('tile.video', params)
+  return props.item.favorite ? t('tile.photoFavourite', params) : t('tile.photo', params)
+})
 </script>
 
 <template>
@@ -52,10 +57,10 @@ const label = computed(() => `${props.item.kind === 'video' ? 'Video' : 'Photo'}
   >
     <span class="ph"><Icon :name="item.kind === 'video' ? 'play' : 'photos'" :size="Math.min(32, Math.round(h / 3))" /></span>
     <NodeThumb :space-id="item.space_id" :node-id="item.id" :media="item" />
-    <button type="button" class="check" :aria-label="selected ? `Deselect ${item.name}` : `Select ${item.name}`" :aria-pressed="selected" @click.stop="emit('check', $event)">
+    <button type="button" class="check" :aria-label="selected ? t('tile.deselect', { name: item.name }) : t('tile.select', { name: item.name })" :aria-pressed="selected" @click.stop="emit('check', $event)">
       <Icon name="check" :size="14" />
     </button>
-    <span v-if="item.favorite" class="fav" role="img" aria-label="Favourite"><Icon name="star" :size="16" filled /></span>
+    <span v-if="item.favorite" class="fav" role="img" :aria-label="t('tile.favourite')"><Icon name="star" :size="16" filled /></span>
   </div>
 </template>
 

@@ -11,6 +11,7 @@ import {
 } from '../../api/backup'
 import { describeError } from '../../api/client'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/backup'
 import {
   BOUNDS,
   authorizedKeysCommand,
@@ -88,7 +89,7 @@ async function save(enable?: boolean): Promise<void> {
   error.value = null
   try {
     emit('update', await putBackupConfig(cfg))
-    pushToast(enable === undefined ? 'Backup settings saved' : enable ? 'Backup turned on' : 'Backup turned off', { kind: 'success' })
+    pushToast(enable === undefined ? t('destination.savedSettings') : enable ? t('destination.turnedOn') : t('destination.turnedOff'), { kind: 'success' })
   } catch (e) {
     error.value = describeError(e)
   } finally {
@@ -109,12 +110,12 @@ async function makeKey(): Promise<void> {
   }
 }
 
-async function copyText(text: string, what: string): Promise<void> {
+async function copyText(text: string, copied: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
-    pushToast(`${what} copied`, { kind: 'success' })
+    pushToast(copied, { kind: 'success' })
   } catch {
-    pushToast('Copy failed: select the text and copy it by hand.', { kind: 'error' })
+    pushToast(t('destination.copyFailed'), { kind: 'error' })
   }
 }
 
@@ -122,7 +123,7 @@ async function test(): Promise<void> {
   const cfg = { ...form(), enabled: false }
   const p = validateBackupConfig(cfg)
   if (p || cfg.dest === '') {
-    error.value = p ?? 'Choose where to back up to.'
+    error.value = p ?? t('validate.chooseDest')
     return
   }
   testing.value = true
@@ -145,7 +146,7 @@ async function accept(): Promise<void> {
   error.value = null
   try {
     await acceptBackupHostKey(draft.host.trim(), draft.port, hk.fingerprint)
-    pushToast('Host key accepted', { kind: 'success' })
+    pushToast(t('destination.hostKeyAccepted'), { kind: 'success' })
   } catch (e) {
     error.value = describeError(e)
     busy.value = false
@@ -158,18 +159,18 @@ async function accept(): Promise<void> {
 
 <template>
   <SettingsCard
-    title="Backup to another disk or machine"
-    description="Dated snapshots of the databases, the state folder and the spaces you choose, with rsync. Unchanged files take no extra room. Off by default."
+    :title="t('destination.title')"
+    :description="t('destination.description')"
   >
     <div v-if="!rsyncOk" class="alert alert-warn" role="status">
       <Icon name="alert" />
-      <span>rsync is not installed on this machine, so the integrated backup cannot be turned on. The official image includes it; on another install add the rsync package (and openssh-client for a remote machine).</span>
+      <span>{{ t('destination.rsyncMissing') }}</span>
     </div>
 
     <div class="row switchrow">
       <div>
-        <strong>Back up automatically</strong>
-        <p class="hint">Every day at {{ formatHour(overview.config.hour) }}, plus "Back up now". {{ retentionSummary(overview.config) }} are kept.</p>
+        <strong>{{ t('destination.auto') }}</strong>
+        <p class="hint">{{ t('destination.scheduleHint', { hour: formatHour(overview.config.hour), summary: retentionSummary(overview.config) }) }}</p>
       </div>
       <label class="switch">
         <input
@@ -179,32 +180,32 @@ async function accept(): Promise<void> {
           :disabled="busy || (!enabled && (!toolsOk || problem !== null || draft.dest === ''))"
           @change="save(($event.target as HTMLInputElement).checked)"
         />
-        <span>{{ enabled ? 'On' : 'Off' }}</span>
+        <span>{{ enabled ? t('destination.on') : t('destination.off') }}</span>
       </label>
     </div>
-    <p v-if="!enabled && draft.dest === ''" class="hint">Choose a destination below to be able to turn it on.</p>
-    <p v-else-if="!enabled && isSSH && !overview.host_key_accepted" class="hint">Test the connection and accept the host key before turning it on.</p>
+    <p v-if="!enabled && draft.dest === ''" class="hint">{{ t('destination.chooseHint') }}</p>
+    <p v-else-if="!enabled && isSSH && !overview.host_key_accepted" class="hint">{{ t('destination.sshHint') }}</p>
 
-    <h3>Where to</h3>
+    <h3>{{ t('destination.whereTo') }}</h3>
     <div class="grid">
-      <label for="bk-dest">Destination</label>
+      <label for="bk-dest">{{ t('destination.destination') }}</label>
       <select id="bk-dest" v-model="draft.dest" class="input">
-        <option value="">Choose…</option>
-        <option value="local">A disk or share mounted on this machine</option>
-        <option value="ssh">Another machine over SSH</option>
+        <option value="">{{ t('destination.choose') }}</option>
+        <option value="local">{{ t('destination.optLocal') }}</option>
+        <option value="ssh">{{ t('destination.optSsh') }}</option>
       </select>
 
       <template v-if="isSSH">
-        <label for="bk-host">Machine</label>
+        <label for="bk-host">{{ t('destination.machine') }}</label>
         <input id="bk-host" v-model="draft.host" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="nas.local" />
-        <label for="bk-port">SSH port</label>
+        <label for="bk-port">{{ t('destination.sshPort') }}</label>
         <input id="bk-port" v-model.number="draft.port" class="input short" type="number" min="1" max="65535" />
-        <label for="bk-user">User</label>
+        <label for="bk-user">{{ t('destination.user') }}</label>
         <input id="bk-user" v-model="draft.user" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="backup" />
       </template>
 
       <template v-if="draft.dest !== ''">
-        <label for="bk-path">{{ isSSH ? 'Folder on the machine' : 'Folder' }}</label>
+        <label for="bk-path">{{ isSSH ? t('destination.folderRemote') : t('destination.folder') }}</label>
         <div class="field">
           <input
             id="bk-path"
@@ -216,36 +217,36 @@ async function accept(): Promise<void> {
             :placeholder="isSSH ? '/srv/e-drive-backup' : '/backup'"
           />
           <p class="hint">
-            <template v-if="isSSH">An absolute path, without spaces. e-drive creates its own folder inside it.</template>
-            <template v-else>A folder of a disk mounted into the container (for example /backup). e-drive creates its own folder inside it.</template>
+            <template v-if="isSSH">{{ t('destination.pathHintSsh') }}</template>
+            <template v-else>{{ t('destination.pathHintLocal') }}</template>
           </p>
         </div>
       </template>
     </div>
 
     <template v-if="isSSH">
-      <h3>SSH key</h3>
+      <h3>{{ t('destination.sshKey') }}</h3>
       <template v-if="publicKey">
-        <p class="hint">Add this public key to <span class="mono">~/.ssh/authorized_keys</span> of that user on the machine. The private key stays on this server.</p>
-        <textarea class="input key mono" rows="3" readonly aria-label="Public key" :value="publicKey" />
+        <p class="hint">{{ t('destination.addKey', { file: '~/.ssh/authorized_keys' }) }}</p>
+        <textarea class="input key mono" rows="3" readonly :aria-label="t('destination.publicKey')" :value="publicKey" />
         <div class="btns">
-          <button type="button" class="btn" @click="copyText(publicKey, 'Public key')"><Icon name="copy" :size="16" />Copy key</button>
-          <button type="button" class="btn btn-quiet" @click="copyText(authorizedKeysCommand(publicKey), 'Command')">Copy as a command</button>
+          <button type="button" class="btn" @click="copyText(publicKey, t('destination.keyCopied'))"><Icon name="copy" :size="16" />{{ t('destination.copyKey') }}</button>
+          <button type="button" class="btn btn-quiet" @click="copyText(authorizedKeysCommand(publicKey), t('destination.commandCopied'))">{{ t('destination.copyCommand') }}</button>
         </div>
       </template>
       <template v-else>
-        <p class="hint">e-drive needs its own SSH key to log in to the machine. Generate it, then add the public key to the machine.</p>
+        <p class="hint">{{ t('destination.needKey') }}</p>
         <div class="btns">
-          <button type="button" class="btn" :disabled="busy || !sshOk" @click="makeKey"><Icon name="lock" :size="16" />Generate key</button>
+          <button type="button" class="btn" :disabled="busy || !sshOk" @click="makeKey"><Icon name="lock" :size="16" />{{ t('destination.generateKey') }}</button>
         </div>
-        <p v-if="!sshOk" class="hint warn">ssh is not installed on this machine.</p>
+        <p v-if="!sshOk" class="hint warn">{{ t('destination.sshMissing') }}</p>
       </template>
     </template>
 
     <template v-if="draft.dest !== ''">
       <div class="btns">
         <button type="button" class="btn" :disabled="testing || busy || !rsyncOk" @click="test">
-          <Icon name="refresh" :size="16" />{{ testing ? 'Testing…' : 'Test connection' }}
+          <Icon name="refresh" :size="16" />{{ testing ? t('destination.testing') : t('destination.test') }}
         </button>
       </div>
       <div v-if="testResult" class="result" :class="testResult.ok ? 'ok' : 'bad'" role="status">
@@ -254,22 +255,22 @@ async function accept(): Promise<void> {
           <p>{{ testResult.message }}</p>
           <template v-if="hostKey && hostKey.state !== 'trusted'">
             <dl class="fp">
-              <dt>Fingerprint</dt>
+              <dt>{{ t('destination.fingerprint') }}</dt>
               <dd class="mono">{{ hostKey.fingerprint }}</dd>
-              <dt>Type</dt>
+              <dt>{{ t('destination.keyType') }}</dt>
               <dd>{{ hostKey.type }}</dd>
             </dl>
-            <p class="hint">Compare it with <span class="mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</span> on the machine.</p>
+            <p class="hint">{{ t('destination.compare', { command: 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' }) }}</p>
             <button type="button" class="btn" :class="hostKey.state === 'changed' ? 'btn-danger' : 'btn-primary'" :disabled="busy" @click="accept">
-              {{ hostKey.state === 'changed' ? 'Accept the new key' : 'Accept this host key' }}
+              {{ hostKey.state === 'changed' ? t('destination.acceptNew') : t('destination.acceptThis') }}
             </button>
           </template>
         </div>
       </div>
     </template>
 
-    <h3>What to back up</h3>
-    <p class="hint">The databases and the state folder (thumbnails and temporary files excluded) are always included.</p>
+    <h3>{{ t('destination.whatTitle') }}</h3>
+    <p class="hint">{{ t('destination.alwaysIncluded') }}</p>
     <ul v-if="overview.spaces.length" class="spaces">
       <li v-for="s in overview.spaces" :key="s.id">
         <label>
@@ -279,28 +280,28 @@ async function accept(): Promise<void> {
         </label>
       </li>
     </ul>
-    <p v-else class="hint">There is no space yet.</p>
+    <p v-else class="hint">{{ t('destination.noSpace') }}</p>
 
-    <h3>Schedule and retention</h3>
+    <h3>{{ t('destination.scheduleTitle') }}</h3>
     <div class="grid">
-      <label for="bk-hour">Start at</label>
+      <label for="bk-hour">{{ t('destination.startAt') }}</label>
       <select id="bk-hour" v-model.number="draft.hour" class="input short">
         <option v-for="h in hours" :key="h" :value="h">{{ formatHour(h) }}</option>
       </select>
-      <label for="bk-daily">Daily snapshots</label>
+      <label for="bk-daily">{{ t('destination.daily') }}</label>
       <input id="bk-daily" :value="draft.keep_daily" class="input short" type="number" :min="BOUNDS.keep_daily.min" :max="BOUNDS.keep_daily.max" @input="draft.keep_daily = num(($event.target as HTMLInputElement).value)" />
-      <label for="bk-weekly">Weekly snapshots</label>
+      <label for="bk-weekly">{{ t('destination.weekly') }}</label>
       <input id="bk-weekly" :value="draft.keep_weekly" class="input short" type="number" :min="BOUNDS.keep_weekly.min" :max="BOUNDS.keep_weekly.max" @input="draft.keep_weekly = num(($event.target as HTMLInputElement).value)" />
-      <label for="bk-monthly">Monthly snapshots</label>
+      <label for="bk-monthly">{{ t('destination.monthly') }}</label>
       <input id="bk-monthly" :value="draft.keep_monthly" class="input short" type="number" :min="BOUNDS.keep_monthly.min" :max="BOUNDS.keep_monthly.max" @input="draft.keep_monthly = num(($event.target as HTMLInputElement).value)" />
     </div>
-    <p class="hint">Old snapshots are removed only after a backup has succeeded.</p>
+    <p class="hint">{{ t('destination.oldRemoved') }}</p>
 
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <p v-else-if="dirty && problem" class="err" role="alert">{{ problem }}</p>
     <div v-if="dirty" class="btns">
-      <button type="button" class="btn btn-primary" :disabled="busy || problem !== null" @click="save()">{{ busy ? 'Saving…' : 'Save settings' }}</button>
-      <button type="button" class="btn btn-quiet" :disabled="busy" @click="Object.assign(draft, clone(overview.config))">Discard changes</button>
+      <button type="button" class="btn btn-primary" :disabled="busy || problem !== null" @click="save()">{{ busy ? t('destination.saving') : t('destination.saveSettings') }}</button>
+      <button type="button" class="btn btn-quiet" :disabled="busy" @click="Object.assign(draft, clone(overview.config))">{{ t('destination.discard') }}</button>
     </div>
   </SettingsCard>
 </template>

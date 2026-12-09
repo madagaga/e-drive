@@ -4,6 +4,7 @@ import { describeError } from '../../api/client'
 import { useProfile } from '../../composables/useProfile'
 import { useSpaces } from '../../composables/useSpaces'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/settings'
 import { avatarInitial } from '../../lib/settings'
 import { driveUrl } from '../../router/routes'
 import { useRoute } from '../../router/useRoute'
@@ -36,7 +37,7 @@ async function save(): Promise<void> {
   error.value = null
   try {
     await saveDisplayName(name.value.trim())
-    pushToast('Name saved', { kind: 'success' })
+    pushToast(t('account.nameSaved'), { kind: 'success' })
   } catch (e) {
     error.value = describeError(e)
   } finally {
@@ -45,21 +46,21 @@ async function save(): Promise<void> {
 }
 
 function stateOf(s: { status: string; read_only: boolean }): string | null {
-  if (s.status === 'offline') return 'Offline'
-  if (s.status === 'suspended') return 'Suspended'
-  if (s.read_only) return 'Read-only'
+  if (s.status === 'offline') return t('status.offline')
+  if (s.status === 'suspended') return t('status.suspended')
+  if (s.read_only) return t('status.readOnly')
   return null
 }
 </script>
 
 <template>
-  <TabHeader title="Account" description="Your name and the spaces you own." />
+  <TabHeader :title="t('tab.account.label')" :description="t('tab.account.description')" />
 
-  <SettingsCard title="Profile" description="This instance has a single owner. Your name only appears in this app.">
+  <SettingsCard :title="t('account.profileTitle')" :description="t('account.profileDescription')">
     <form class="profile" novalidate @submit.prevent="save">
       <span class="avatar" aria-hidden="true">{{ preview }}</span>
       <div class="field grow">
-        <label for="display-name">Display name</label>
+        <label for="display-name">{{ t('account.displayName') }}</label>
         <input
           id="display-name"
           v-model="name"
@@ -68,11 +69,11 @@ function stateOf(s: { status: string; read_only: boolean }): string | null {
           type="text"
           autocomplete="name"
           :maxlength="MAX_NAME * 2"
-          placeholder="Your name"
+          :placeholder="t('account.namePlaceholder')"
         />
-        <small v-if="tooLong" class="err">At most {{ MAX_NAME }} characters.</small>
+        <small v-if="tooLong" class="err">{{ t('account.tooLong', { max: MAX_NAME }) }}</small>
       </div>
-      <button type="submit" class="btn btn-primary" :disabled="!dirty || tooLong || busy">{{ busy ? 'Saving…' : 'Save' }}</button>
+      <button type="submit" class="btn btn-primary" :disabled="!dirty || tooLong || busy">{{ busy ? t('common.saving') : t('common.save') }}</button>
     </form>
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
@@ -80,15 +81,15 @@ function stateOf(s: { status: string; read_only: boolean }): string | null {
     </div>
   </SettingsCard>
 
-  <SettingsCard title="Your spaces" description="The folders you have added. Manage them in Instance, Spaces.">
-    <ul v-if="spaces.length > 0" class="spaces" aria-label="Spaces">
+  <SettingsCard :title="t('account.spacesTitle')" :description="t('account.spacesDescription')">
+    <ul v-if="spaces.length > 0" class="spaces" :aria-label="t('account.spacesAria')">
       <li v-for="s in spaces" :key="s.id">
         <Icon name="folder" />
         <a :href="driveUrl(s.id)" @click="onLinkClick($event, driveUrl(s.id))">{{ s.name }}</a>
         <span v-if="stateOf(s)" class="tag" :class="{ warn: s.status !== 'active' }">{{ stateOf(s) }}</span>
       </li>
     </ul>
-    <p v-else-if="loaded" class="muted">You have not added a space yet.</p>
+    <p v-else-if="loaded" class="muted">{{ t('account.noSpaces') }}</p>
   </SettingsCard>
 </template>
 

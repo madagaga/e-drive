@@ -3,6 +3,7 @@ import { describeError } from '../api/client'
 import { addFavorite, removeFavorite } from '../api/spaces'
 import type { SearchHit } from '../api/types'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/drive'
 import { formatDateTime, formatSize } from '../lib/format'
 import { openNode } from '../lib/openNode'
 import { hitLocation, snippetParts } from '../lib/search'
@@ -38,13 +39,13 @@ async function toggleFavorite(h: SearchHit): Promise<void> {
 <template>
   <ul class="list" :aria-label="label">
     <li v-for="h in items" :key="key(h)" class="row" @dblclick="openNode(h.space_id, h.node)">
-      <a class="main" :href="reveal(h)" :title="`Show in ${hitLocation(h)}`" @click="onLinkClick($event, reveal(h))">
+      <a class="main" :href="reveal(h)" :title="t('hit.showIn', { location: hitLocation(h) })" @click="onLinkClick($event, reveal(h))">
         <FileIcon :name="h.node.name" :folder="h.node.kind === 'folder'" size="sm" />
         <span class="info">
           <span class="name">{{ h.node.name }}</span>
           <span class="where">{{ hitLocation(h) }}</span>
           <span v-if="h.match === 'content' && h.snippet" class="snippet">
-            <span class="in-content">In content</span>
+            <span class="in-content">{{ t('hit.inContent') }}</span>
             <template v-for="(p, i) in snippetParts(h.snippet)" :key="i"
               ><mark v-if="p.mark">{{ p.text }}</mark
               ><template v-else>{{ p.text }}</template></template
@@ -60,8 +61,8 @@ async function toggleFavorite(h: SearchHit): Promise<void> {
           class="icon-btn fav"
           :class="{ on: h.node.favorite }"
           :aria-pressed="h.node.favorite"
-          :aria-label="h.node.favorite ? `Remove ${h.node.name} from favourites` : `Add ${h.node.name} to favourites`"
-          :title="h.node.favorite ? 'Remove from favourites' : 'Add to favourites'"
+          :aria-label="h.node.favorite ? t('hit.removeFavouriteAria', { name: h.node.name }) : t('hit.addFavouriteAria', { name: h.node.name })"
+          :title="h.node.favorite ? t('common.removeFavourite') : t('common.addFavourite')"
           @click="toggleFavorite(h)"
         >
           <Icon name="star" :size="18" :filled="h.node.favorite" />
@@ -69,8 +70,8 @@ async function toggleFavorite(h: SearchHit): Promise<void> {
         <button
           type="button"
           class="icon-btn"
-          :aria-label="h.node.kind === 'folder' ? `Open ${h.node.name}` : `Open or download ${h.node.name}`"
-          :title="h.node.kind === 'folder' ? 'Open folder' : 'Open or download'"
+          :aria-label="h.node.kind === 'folder' ? t('hit.openFolderAria', { name: h.node.name }) : t('hit.openFileAria', { name: h.node.name })"
+          :title="h.node.kind === 'folder' ? t('hit.openFolder') : t('hit.openFile')"
           @click="openNode(h.space_id, h.node)"
         >
           <Icon :name="h.node.kind === 'folder' ? 'folder' : 'external'" :size="18" />
@@ -78,8 +79,8 @@ async function toggleFavorite(h: SearchHit): Promise<void> {
         <button
           type="button"
           class="icon-btn"
-          :aria-label="`Show ${h.node.name} in its folder`"
-          title="Show in folder"
+          :aria-label="t('hit.revealAria', { name: h.node.name })"
+          :title="t('hit.reveal')"
           @click="navigate(reveal(h))"
         >
           <Icon name="folderMove" :size="18" />

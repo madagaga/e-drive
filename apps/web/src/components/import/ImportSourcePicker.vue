@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { listImportArchives, type ImportFolder, type ImportListing, type ImportOverview } from '../../api/imports'
 import { describeError } from '../../api/client'
+import { t } from '../../i18n/import'
 import { formatSize } from '../../lib/format'
 import {
   childPath,
@@ -25,11 +26,11 @@ const error = ref<string | null>(null)
 
 const hasImportDir = computed(() => props.settings.import_dir !== null)
 
-const choices: { id: SourceChoice; label: string; hint: string }[] = [
-  { id: 'folder', label: 'Import folder or drive', hint: 'Files, folders and archives of this server, or a drive plugged into it.' },
-  { id: 'url', label: 'A link', hint: 'Any direct download link, one per line.' },
-  { id: 'drive', label: 'Google Drive', hint: 'Needs an OAuth client of your own: not available yet.' },
-]
+const choices = computed<{ id: SourceChoice; label: string; hint: string }[]>(() => [
+  { id: 'folder', label: t('importSource.folder'), hint: t('importSource.folderHint') },
+  { id: 'url', label: t('importSource.url'), hint: t('importSource.urlChoiceHint') },
+  { id: 'drive', label: t('importSource.drive'), hint: t('importSource.driveHint') },
+])
 
 function choose(id: SourceChoice): void {
   if (id === 'drive' || props.disabled) return
@@ -75,7 +76,7 @@ function toggleEntry(p: string, on: boolean): void {
 const checked = (e: Event): boolean => (e.target as HTMLInputElement).checked
 
 const crumbs = computed(() => {
-  const out = [{ name: 'Import folder', path: '' }]
+  const out = [{ name: t('importSource.root'), path: '' }]
   let acc = ''
   for (const part of path.value.split('/').filter(Boolean)) {
     acc = childPath(acc, part)
@@ -96,7 +97,7 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
 
 <template>
   <div class="picker">
-    <div class="choices" role="radiogroup" aria-label="Where the files come from">
+    <div class="choices" role="radiogroup" :aria-label="t('importSource.origin')">
       <button
         v-for="c in choices"
         :key="c.id"
@@ -115,38 +116,35 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
 
     <template v-if="form.mode === 'folder'">
       <div v-if="!hasImportDir" class="help">
-        <p>
-          No import folder is configured. Mount a folder or a drive of the host at <span class="mono">/import</span> and set
-          <span class="mono">EDRIVE_IMPORT_DIR=/import</span>. With Docker Compose, add this volume to the e-drive service:
-        </p>
+        <p>{{ t('importSource.noDir') }}</p>
         <pre class="mono">- /media:/import:ro,rslave</pre>
-        <p>Drives plugged into the host then appear here as drives. Use a link instead if the files are online.</p>
+        <p>{{ t('importSource.noDirDrives') }}</p>
       </div>
 
       <template v-else>
-        <nav class="crumbs" aria-label="Folder">
+        <nav class="crumbs" :aria-label="t('importSource.folderNav')">
           <template v-for="(c, i) in crumbs" :key="c.path">
             <span v-if="i > 0" aria-hidden="true">/</span>
             <button type="button" class="crumb" :disabled="i === crumbs.length - 1" @click="path = c.path">{{ c.name }}</button>
           </template>
-          <button v-if="path !== ''" type="button" class="btn btn-quiet up" @click="path = parentFolder(path)">Up</button>
+          <button v-if="path !== ''" type="button" class="btn btn-quiet up" @click="path = parentFolder(path)">{{ t('importSource.up') }}</button>
         </nav>
 
         <p v-if="error" class="err" role="alert">{{ error }}</p>
-        <p v-else-if="loading && !listing" class="hint" role="status">Loading…</p>
+        <p v-else-if="loading && !listing" class="hint" role="status">{{ t('importSource.loading') }}</p>
         <template v-else-if="listing">
-          <ul v-if="drives.length" class="drives" aria-label="Drives">
+          <ul v-if="drives.length" class="drives" :aria-label="t('importSource.drives')">
             <li v-for="d in drives" :key="d.name" class="drive">
               <Icon name="drive" :size="20" />
               <div class="dinfo">
                 <span class="name">{{ d.name }}</span>
                 <small v-if="driveSummary(d)">{{ driveSummary(d) }}</small>
               </div>
-              <label class="check" :title="`Import all of ${d.name}`">
-                <input type="checkbox" :checked="form.selected.includes(childPath(path, d.name))" :disabled="disabled" :aria-label="`Import all of ${d.name}`" @change="toggleEntry(childPath(path, d.name), checked($event))" />
-                <small>All</small>
+              <label class="check" :title="t('importSource.importAll', { name: d.name })">
+                <input type="checkbox" :checked="form.selected.includes(childPath(path, d.name))" :disabled="disabled" :aria-label="t('importSource.importAll', { name: d.name })" @change="toggleEntry(childPath(path, d.name), checked($event))" />
+                <small>{{ t('importSource.all') }}</small>
               </label>
-              <button type="button" class="btn" :disabled="disabled" @click="open(d.name)">Open</button>
+              <button type="button" class="btn" :disabled="disabled" @click="open(d.name)">{{ t('importSource.open') }}</button>
             </li>
           </ul>
 
@@ -158,7 +156,7 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
                 <span class="name">{{ g.name }}</span>
                 <small>{{ groupSummary(g) }}</small>
               </label>
-              <p v-if="missingWarning(g)" class="warn">{{ missingWarning(g) }} Add it too, or what it holds is missing.</p>
+              <p v-if="missingWarning(g)" class="warn">{{ missingWarning(g) }} {{ t('importSource.missingHint') }}</p>
               <ul v-if="g.parts.length > 1" class="parts">
                 <li v-for="p in g.parts" :key="p.path">{{ p.name }} <small>{{ formatSize(p.size) }}</small></li>
               </ul>
@@ -168,9 +166,9 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
                 <input type="checkbox" :checked="form.selected.includes(childPath(path, f.name))" :disabled="disabled" @change="toggleEntry(childPath(path, f.name), checked($event))" />
                 <Icon name="folder" :size="16" />
                 <span class="name">{{ f.name }}</span>
-                <small>folder</small>
+                <small>{{ t('importSource.folderTag') }}</small>
               </label>
-              <button type="button" class="btn btn-quiet" :disabled="disabled" @click="open(f.name)">Open</button>
+              <button type="button" class="btn btn-quiet" :disabled="disabled" @click="open(f.name)">{{ t('importSource.open') }}</button>
             </li>
             <li v-for="f in listing.files" :key="f.path" class="item">
               <label class="check">
@@ -181,14 +179,14 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
               </label>
             </li>
           </ul>
-          <p v-else-if="empty" class="hint">Nothing here. Copy files, folders or archives into the import folder, or plug in a drive.</p>
+          <p v-else-if="empty" class="hint">{{ t('importSource.empty') }}</p>
         </template>
-        <p v-if="form.selected.length" class="hint">{{ form.selected.length }} selected.</p>
+        <p v-if="form.selected.length" class="hint">{{ t('importSource.selected', { count: form.selected.length }) }}</p>
       </template>
     </template>
 
     <template v-else-if="form.mode === 'url'">
-      <label for="imp-urls" class="lbl">Links (one per line)</label>
+      <label for="imp-urls" class="lbl">{{ t('importSource.urlsLabel') }}</label>
       <textarea
         id="imp-urls"
         v-model="form.urls"
@@ -200,8 +198,9 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
         :disabled="disabled"
       />
       <p class="hint">
-        Each link must download a file or an archive straight away, without signing in: a public file server, a Dropbox share link. The links that Google e-mails you need your Google session and do not work here.
-        Private and local addresses are refused<template v-if="!settings.allow_http">, and so is plain http</template>. An interrupted download is resumed. Up to {{ formatSize(settings.max_download) }} per file.
+        {{ t('importSource.urlHint') }}
+        {{ settings.allow_http ? t('importSource.urlRefused') : t('importSource.urlRefusedHttp') }}
+        {{ t('importSource.urlHintEnd', { max: formatSize(settings.max_download) }) }}
       </p>
     </template>
   </div>

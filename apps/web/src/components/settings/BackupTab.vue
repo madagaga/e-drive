@@ -2,6 +2,8 @@
 import { onBeforeUnmount, watch } from 'vue'
 import { getBackup, type BackupOverview } from '../../api/backup'
 import { useLoader } from '../../composables/useLoader'
+import { t } from '../../i18n/backup'
+import { t as ts } from '../../i18n/settings'
 import Icon from '../Icon.vue'
 import BackupDatabases from './BackupDatabases.vue'
 import BackupDestination from './BackupDestination.vue'
@@ -35,21 +37,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <TabHeader title="Backup" description="Copies of the databases, and an optional backup to another disk or machine." />
+  <TabHeader :title="ts('tab.backup.label')" :description="ts('tab.backup.description')" />
 
   <div v-if="error" class="alert alert-error" role="alert">
     <Icon name="alert" />
     <span>{{ error }}</span>
-    <button type="button" class="btn" @click="reload()">Try again</button>
+    <button type="button" class="btn" @click="reload()">{{ t('tab.tryAgain') }}</button>
   </div>
-  <p v-else-if="loading && data === null" class="muted" role="status">Loading…</p>
+  <p v-else-if="loading && data === null" class="muted" role="status">{{ t('tab.loading') }}</p>
 
   <template v-if="data">
-    <SettingsCard title="Good to know">
+    <SettingsCard :title="t('tab.notesTitle')">
       <ul class="notes">
-        <li>A RAID is not a backup: a deleted file, a corrupted one or ransomware is copied to every disk at once. Keep a separate copy.</li>
-        <li>Copies are not encrypted. For a destination you do not control, back up with restic on the host instead (see the deployment guide).</li>
-        <li>Only a restore you have tried is a backup. Restore a file from a snapshot now and then.</li>
+        <li>{{ t('tab.note1') }}</li>
+        <li>{{ t('tab.note2') }}</li>
+        <li>{{ t('tab.note3') }}</li>
       </ul>
     </SettingsCard>
 

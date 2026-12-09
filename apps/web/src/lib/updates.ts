@@ -1,5 +1,7 @@
 // Pure helpers of the Updates section of the settings.
 
+import { t } from '../i18n/settings'
+
 /** Parses "1.2.3" or "v1.2.3"; null for anything else (a local build is "dev"). */
 export function parseSemver(v: string): [number, number, number] | null {
   const m = /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/.exec(v.trim())
@@ -22,17 +24,17 @@ export function compareSemver(a: string, b: string): number | null {
 export function describeBlockReason(reason: string): string {
   switch (reason) {
     case 'image update required':
-      return 'Image update required: run docker compose pull, then docker compose up -d.'
+      return t('updates.imageRequired')
     case 'not running from the e-drive image':
-      return 'The binary can only be updated when e-drive runs from its image.'
+      return t('updates.blockedNotImage')
     case 'unsupported platform':
-      return 'No binary is published for this platform.'
+      return t('updates.blockedPlatform')
     case 'state directory is not writable':
-      return 'The state directory is not writable, so the binary cannot be replaced.'
+      return t('updates.blockedState')
     case 'image version unknown':
-      return 'This image has no release version, so compatibility cannot be checked.'
+      return t('updates.blockedUnknownImage')
     case 'development build':
-      return 'This is a development build.'
+      return t('updates.blockedDev')
     default:
       return reason
   }

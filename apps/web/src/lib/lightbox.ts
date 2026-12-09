@@ -1,6 +1,8 @@
 // Pure helpers of the lightbox: URL state, neighbours, zoom and swipe maths. Nothing here touches the DOM.
 
 import type { FsNode, MediaInfo } from '../api/types'
+import { formatNumber } from '../i18n'
+import { t } from '../i18n/photos'
 
 /** What the lightbox needs to know about a picture or video; PhotoItem fits, FsNode converts with itemFromNode(). */
 export interface LightboxItem {
@@ -266,20 +268,21 @@ export function swipeOf(dx: number, dy: number, ms: number): Swipe {
 export function megapixels(w: number | null, h: number | null): string {
   if (!w || !h) return ''
   const mp = (w * h) / 1_000_000
-  return `${mp >= 10 ? mp.toFixed(0) : mp.toFixed(1)} MP`
+  const digits = mp >= 10 ? 0 : 1
+  return t('lightbox.megapixels', { value: formatNumber(mp, { minimumFractionDigits: digits, maximumFractionDigits: digits }) })
 }
 
 /** Label of a source of a capture time. */
 export function takenSourceLabel(src: 'exif' | 'sidecar' | 'file' | 'upload' | null): string {
   switch (src) {
     case 'exif':
-      return 'From the photo’s metadata'
+      return t('lightbox.takenExif')
     case 'sidecar':
-      return 'From the metadata imported with the photo'
+      return t('lightbox.takenSidecar')
     case 'file':
-      return 'From the file’s modification time'
+      return t('lightbox.takenFile')
     case 'upload':
-      return 'From the date it was added'
+      return t('lightbox.takenUpload')
     default:
       return ''
   }

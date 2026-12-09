@@ -13,6 +13,8 @@ import type {
   ImportStatus,
   ImportTreeNode,
 } from '../api/imports'
+import { formatNumber } from '../i18n'
+import { t } from '../i18n/import'
 import { formatSize } from './format'
 
 /** The ways an import can start; "drive" (Google Drive over OAuth) is shown but not available. */
@@ -64,32 +66,32 @@ export function validateUrl(raw: string, allowHttp: boolean): string | null {
   try {
     u = new URL(raw)
   } catch {
-    return `"${raw}" is not an address.`
+    return t('imports.notAddress', { raw })
   }
   if (u.protocol !== 'https:' && !(allowHttp && u.protocol === 'http:')) {
-    return `Only https addresses are accepted${allowHttp ? ' (and http)' : ''}: "${raw}".`
+    return t(allowHttp ? 'imports.onlyHttpsHttp' : 'imports.onlyHttps', { raw })
   }
-  if (u.hostname === '') return `The address has no host: "${raw}".`
-  if (u.username !== '' || u.password !== '') return 'An address must not contain a user name or a password.'
+  if (u.hostname === '') return t('imports.noHost', { raw })
+  if (u.username !== '' || u.password !== '') return t('imports.credentials')
   return null
 }
 
 /** A folder path of a space: no "..", no backslash. */
 export function validateFolder(p: string): string | null {
-  const t = p.trim()
-  if (/[\\\u0000-\u001f]/.test(t) || t.split('/').includes('..')) return 'A folder cannot contain "..", a backslash or control characters.'
+  const trimmed = p.trim()
+  if (/[\\\u0000-\u001f]/.test(trimmed) || trimmed.split('/').includes('..')) return t('imports.badFolder')
   return null
 }
 
 /** The first problem of the source (step "Source"), null when it can be used. */
 export function validateImportSource(f: ImportForm, allowHttp: boolean): string | null {
   if (f.mode === 'folder') {
-    if (f.selected.length === 0) return 'Choose at least one file, folder or archive.'
-    if (f.selected.length > MAX_SOURCES) return `Choose at most ${MAX_SOURCES} items.`
+    if (f.selected.length === 0) return t('imports.chooseItems')
+    if (f.selected.length > MAX_SOURCES) return t('imports.maxItems', { max: MAX_SOURCES })
   } else {
     const urls = parseUrls(f.urls)
-    if (urls.length === 0) return 'Paste at least one address.'
-    if (urls.length > MAX_SOURCES) return `Give at most ${MAX_SOURCES} addresses.`
+    if (urls.length === 0) return t('imports.pasteOne')
+    if (urls.length > MAX_SOURCES) return t('imports.maxUrls', { max: MAX_SOURCES })
     for (const u of urls) {
       const p = validateUrl(u, allowHttp)
       if (p) return p
@@ -100,7 +102,7 @@ export function validateImportSource(f: ImportForm, allowHttp: boolean): string 
 
 /** The first problem of the destination (step "Destination"), null when it can be used. */
 export function validateImportDestination(f: ImportForm): string | null {
-  if (f.space === '') return 'Choose a space.'
+  if (f.space === '') return t('imports.chooseSpace')
   const p = validateFolder(f.folder)
   if (p) return p
   // (deleteArchives is ignored by buildRequest when the selection holds no archive: the option is not offered then.)
@@ -155,16 +157,15 @@ export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
 /** "3 parts, 4.2 GB". */
 export function groupSummary(g: ArchiveGroup): string {
   const n = g.parts.length
-  return `${n} ${n === 1 ? 'file' : 'parts'}, ${formatSize(g.size)}`
+  return t('imports.groupSummary', { count: n, size: formatSize(g.size) })
 }
 
 /** A warning for a group whose sequence has gaps ("part 2 is missing"), '' when complete. */
 export function missingWarning(g: ArchiveGroup): string {
   if (g.missing.length === 0) return ''
   const list = g.missing.map((n) => String(n).padStart(3, '0'))
-  return g.missing.length === 1 ? `Part ${list[0]} is missing.` : `Parts ${list.join(', ')} are missing.`
+  return g.missing.length === 1 ? t('imports.missingOne', { parts: list[0] ?? '' }) : t('imports.missingMany', { parts: list.join(', ') })
 }
-
 /** The paths of every part of a group. */
 export function groupPaths(g: ArchiveGroup): string[] {
   return g.parts.map((p) => p.path)
@@ -191,9 +192,8 @@ export function childPath(dir: string, name: string): string {
 export function driveSummary(f: Pick<ImportFolder, 'total_bytes' | 'free_bytes'>): string {
   if (f.total_bytes <= 0) return ''
   const total = formatSize(f.total_bytes)
-  return f.free_bytes >= 0 ? `${total}, ${formatSize(f.free_bytes)} free` : total
+  return f.free_bytes >= 0 ? t('imports.driveFree', { total, free: formatSize(f.free_bytes) }) : total
 }
-
 /** The parent of a folder path of the listing ("" for the root). */
 export function parentFolder(p: string): string {
   const i = p.lastIndexOf('/')
@@ -202,18 +202,24 @@ export function parentFolder(p: string): string {
 
 // ---- Progress and results ---------------------------------------------------------------------
 
+/** The phase names the server sends; any other one is shown as it is. */
+const PHASES = ['Starting', 'Preparing', 'Downloading', 'Importing', 'Simulating'] as const
+function phaseLabel(phase: string): string {
+  return (PHASES as readonly string[]).includes(phase) ? t(`imports.phase.${phase as (typeof PHASES)[number]}`) : phase
+}
+
 /** One line for the running job: "Importing: 120 of 4,000 files (1.2 GB)". */
 export function progressLine(p: ImportProgress): string {
   if (p.phase === 'Downloading') {
-    return `Downloading ${p.item}${p.bytes > 0 ? ` (${formatSize(p.bytes)})` : ''}`
+    return p.bytes > 0 ? t('imports.downloadingSize', { item: p.item, size: formatSize(p.bytes) }) : t('imports.downloading', { item: p.item })
   }
+  const phase = phaseLabel(p.phase)
   if (p.total > 0) {
-    const size = p.bytes > 0 ? ` (${formatSize(p.bytes)})` : ''
-    return `${p.phase}: ${p.done.toLocaleString('en-US')} of ${p.total.toLocaleString('en-US')} files${size}`
+    const params = { phase, done: formatNumber(p.done), total: formatNumber(p.total), size: formatSize(p.bytes) }
+    return p.bytes > 0 ? t('imports.filesDoneSize', params) : t('imports.filesDone', params)
   }
-  return p.item ? `${p.phase}: ${p.item}` : p.phase
+  return p.item ? t('imports.phaseItem', { phase, item: p.item }) : phase
 }
-
 /** Share of the files handled, 0-100; null while the total is not known. */
 export function progressPercent(p: ImportProgress): number | null {
   if (p.total <= 0) return null
@@ -222,7 +228,7 @@ export function progressPercent(p: ImportProgress): number | null {
 
 /** How to name a job in the history: "Check", "Import". */
 export function jobKind(j: Pick<ImportJob, 'dry_run'>): string {
-  return j.dry_run ? 'Check' : 'Import'
+  return j.dry_run ? t('imports.kindCheck') : t('imports.kindImport')
 }
 
 export interface StatusView {
@@ -235,37 +241,53 @@ export function statusView(j: Pick<ImportJob, 'status' | 'report'>): StatusView 
   const s: ImportStatus = j.status
   switch (s) {
     case 'running':
-      return { tone: 'run', text: 'Running' }
+      return { tone: 'run', text: t('imports.status.running') }
     case 'done':
-      return j.report && j.report.errors > 0 ? { tone: 'warn', text: 'Finished with errors' } : { tone: 'ok', text: 'Finished' }
+      return j.report && j.report.errors > 0
+        ? { tone: 'warn', text: t('imports.status.doneErrors') }
+        : { tone: 'ok', text: t('imports.status.done') }
     case 'canceled':
-      return { tone: 'warn', text: 'Canceled' }
+      return { tone: 'warn', text: t('imports.status.canceled') }
     case 'interrupted':
-      return { tone: 'warn', text: 'Interrupted' }
+      return { tone: 'warn', text: t('imports.status.interrupted') }
     default:
-      return { tone: 'bad', text: 'Failed' }
+      return { tone: 'bad', text: t('imports.status.failed') }
   }
 }
 
+/** The state of a job as a lowercase word, for a sentence ("did not finish (canceled)"). */
+export function statusWord(status: ImportStatus): string {
+  switch (status) {
+    case 'running':
+      return t('imports.word.running')
+    case 'done':
+      return t('imports.word.done')
+    case 'canceled':
+      return t('imports.word.canceled')
+    case 'interrupted':
+      return t('imports.word.interrupted')
+    default:
+      return t('imports.word.failed')
+  }
+}
 /** A real job that stopped before the end can be resumed. */
 export function canResume(j: Pick<ImportJob, 'status' | 'dry_run'>): boolean {
   return !j.dry_run && (j.status === 'interrupted' || j.status === 'canceled' || j.status === 'failed')
 }
 
-function plural(n: number, one: string, many: string): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
-}
-
 /** The lines that sum up a report. A simulation speaks in the conditional. */
 export function reportLines(r: ImportReport): string[] {
   const out: string[] = []
-  const verb = r.dry_run ? 'would be imported' : 'imported'
-  out.push(`${plural(r.imported, 'file', 'files')} ${verb} (${formatSize(r.imported_bytes)})`)
-  if (r.duplicates > 0) out.push(`${plural(r.duplicates, 'file', 'files')} skipped: the same content is already there (${formatSize(r.duplicate_bytes)})`)
-  if (r.unsupported > 0) out.push(`${plural(r.unsupported, 'entry', 'entries')} not imported`)
-  if (r.metadata_files > 0) out.push(`${plural(r.metadata_files, 'metadata file', 'metadata files')} read, kept in the database only`)
-  if (r.albums.length > 0) out.push(`${plural(r.albums.length, 'album', 'albums')}${r.dry_run ? '' : ` (${r.albums_created} created)`}`)
-  if (r.errors > 0) out.push(`${plural(r.errors, 'error', 'errors')}`)
+  const num = (n: number) => formatNumber(n)
+  out.push(t(r.dry_run ? 'imports.wouldImport' : 'imports.imported', { count: r.imported, num: num(r.imported), size: formatSize(r.imported_bytes) }))
+  if (r.duplicates > 0) out.push(t('imports.skipped', { count: r.duplicates, num: num(r.duplicates), size: formatSize(r.duplicate_bytes) }))
+  if (r.unsupported > 0) out.push(t('imports.unsupported', { count: r.unsupported, num: num(r.unsupported) }))
+  if (r.metadata_files > 0) out.push(t('imports.metadata', { count: r.metadata_files, num: num(r.metadata_files) }))
+  if (r.albums.length > 0) {
+    const n = r.albums.length
+    out.push(r.dry_run ? t('imports.albums', { count: n, num: num(n) }) : t('imports.albumsCreated', { count: n, num: num(n), created: r.albums_created }))
+  }
+  if (r.errors > 0) out.push(t('imports.errors', { count: r.errors, num: num(r.errors) }))
   return out
 }
 
@@ -273,14 +295,13 @@ export function reportLines(r: ImportReport): string[] {
 export function unsupportedLines(r: Pick<ImportReport, 'unsupported_by'>): string[] {
   return Object.entries(r.unsupported_by)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([reason, n]) => `${reason}: ${n.toLocaleString('en-US')}`)
+    .map(([reason, n]) => t('imports.reasonCount', { reason, num: formatNumber(n) }))
 }
-
 /** A warning when a destination does not have room for what the import needs; '' otherwise. */
 export function spaceWarning(r: Pick<ImportReport, 'destinations'>): string {
   for (const d of r.destinations) {
     if (d.free_bytes >= 0 && d.required_bytes > d.free_bytes) {
-      return `${d.space_name} has ${formatSize(d.free_bytes)} free and the import needs ${formatSize(d.required_bytes)}.`
+      return t('imports.spaceWarning', { space: d.space_name, free: formatSize(d.free_bytes), needed: formatSize(d.required_bytes) })
     }
   }
   return ''
@@ -341,15 +362,18 @@ export function buildTree(nodes: readonly ImportTreeNode[]): TreeFolder[] {
 
 /** "1,200 files, 3.4 GB, 12 already there" for a folder of the preview. */
 export function treeFolderLine(f: Pick<TreeFolder, 'files' | 'bytes' | 'duplicates'>): string {
-  const parts = f.files > 0 || f.duplicates === 0 ? [plural(f.files, 'file', 'files'), formatSize(f.bytes)] : []
-  if (f.duplicates > 0) parts.push(`${f.duplicates.toLocaleString('en-US')} already there`)
+  const parts =
+    f.files > 0 || f.duplicates === 0
+      ? [t('imports.treeFiles', { count: f.files, num: formatNumber(f.files) }), formatSize(f.bytes)]
+      : []
+  if (f.duplicates > 0) parts.push(t('imports.treeAlready', { count: f.duplicates, num: formatNumber(f.duplicates) }))
   return parts.join(', ')
 }
 
 /** "2 min 5 s" for a duration in seconds. */
 export function durationLabel(seconds: number): string {
   const s = Math.max(0, Math.round(seconds))
-  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`
-  if (s >= 60) return `${Math.floor(s / 60)} min ${s % 60} s`
-  return `${s} s`
+  if (s >= 3600) return t('imports.durationHours', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) })
+  if (s >= 60) return t('imports.durationMinutes', { m: Math.floor(s / 60), s: s % 60 })
+  return t('imports.durationSeconds', { s })
 }

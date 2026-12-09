@@ -1,4 +1,5 @@
 import type { DuplicateGroup, DuplicateMember, DuplicatesSummary, FileRef } from '../api/duplicates'
+import { t } from '../i18n/duplicates'
 import { formatSize } from './format'
 
 /** Identity of a member inside the page (a node id is only unique within its space). */
@@ -52,26 +53,25 @@ export function choiceOf(g: DuplicateGroup, keep: ReadonlySet<string>): Choice {
 
 /** "1 kept · 2 copies to the trash · 12.0 MB can be freed", or a note when everything is kept. */
 export function choiceSummary(c: Choice): string {
-  if (c.discarded.length === 0) return 'Everything is kept: nothing goes to the trash.'
-  const copies = c.discarded.length === 1 ? '1 copy' : `${c.discarded.length} copies`
-  return `${c.kept.length} kept · ${copies} to the trash · ${formatSize(c.bytes)} can be freed`
+  if (c.discarded.length === 0) return t('duplicates.keptAll')
+  return t('duplicates.choiceSummary', { kept: c.kept.length, count: c.discarded.length, size: formatSize(c.bytes) })
 }
 
 /** "4.2 GB can be freed", or "Nothing to free". */
 export function reclaimableText(bytes: number): string {
-  return bytes > 0 ? `${formatSize(bytes)} can be freed` : 'Nothing to free'
+  return bytes > 0 ? t('duplicates.canFree', { size: formatSize(bytes) }) : t('duplicates.nothingToFree')
 }
 
 /** Header line of the page: "37 groups · 4.2 GB can be freed". */
 export function headerLine(s: DuplicatesSummary): string {
   const n = s.groups
-  const groups = n === 1 ? '1 group' : `${n} groups`
-  return n === 0 ? 'No duplicates found' : `${groups} · ${reclaimableText(s.reclaimable_bytes)}`
+  return n === 0 ? t('duplicates.none') : t('duplicates.headerLine', { count: n, reclaim: reclaimableText(s.reclaimable_bytes) })
 }
 
 /** The reminder that the space is not freed at once. */
-export const TRASH_NOTE = 'Space is freed only when the trash is emptied (or after 30 days).'
-
+export function trashNote(): string {
+  return t('duplicates.trashNote')
+}
 /** Name shown for a group in the list: the suggested original. */
 export function groupName(g: DuplicateGroup): string {
   return (g.members.find((m) => m.suggested) ?? g.members[0])?.name ?? ''
@@ -80,9 +80,8 @@ export function groupName(g: DuplicateGroup): string {
 /** "3 copies · 2 spaces" */
 export function groupMeta(g: DuplicateGroup): string {
   const spaces = new Set(g.members.map((m) => m.space_id)).size
-  const copies = g.kind === 'exact' ? 'copies' : 'versions'
-  const parts = [`${g.members.length} ${copies}`]
-  if (spaces > 1) parts.push(`${spaces} spaces`)
+  const parts = [t(g.kind === 'exact' ? 'duplicates.copies' : 'duplicates.versions', { count: g.members.length })]
+  if (spaces > 1) parts.push(t('duplicates.spaces', { count: spaces }))
   else if (g.members[0]) parts.push(g.members[0].space_name)
   return parts.join(' · ')
 }
@@ -99,13 +98,14 @@ export function canArchive(g: DuplicateGroup): boolean {
 /** "3 new duplicate groups found", or null when nothing new appeared since `seen` (null = first look: no message). */
 export function newGroupsMessage(seen: number | null, now: number): string | null {
   if (seen === null || now <= seen) return null
-  const n = now - seen
-  return n === 1 ? '1 new duplicate group found' : `${n} new duplicate groups found`
+  return t('duplicates.newGroups', { count: now - seen })
 }
 
 /** Text of the confirmation of the batch action. */
 export function batchPreviewText(r: { groups: number; files: number; bytes: number }): string {
-  const groups = r.groups === 1 ? '1 exact group' : `${r.groups} exact groups`
-  const files = r.files === 1 ? '1 copy' : `${r.files} copies`
-  return `Keep the suggested original of ${groups} and move ${files} (${formatSize(r.bytes)}) to the trash.`
+  return t('duplicates.batchPreview', {
+    groups: t('duplicates.exactGroups', { count: r.groups }),
+    files: t('duplicates.copies', { count: r.files }),
+    size: formatSize(r.bytes),
+  })
 }

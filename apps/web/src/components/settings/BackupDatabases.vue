@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { describeError } from '../../api/client'
 import { putBackupConfig, runDatabaseCopy, type BackupOverview } from '../../api/backup'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/backup'
 import { BOUNDS, runOutcome } from '../../lib/backup'
 import { formatDateTime, formatSize } from '../../lib/format'
 import Icon from '../Icon.vue'
@@ -26,7 +27,7 @@ const keepDirty = computed(() => keepValue.value !== props.overview.config.db_co
 const keepError = computed(() =>
   Number.isInteger(keepValue.value) && keepValue.value >= BOUNDS.db_copies.min && keepValue.value <= BOUNDS.db_copies.max
     ? null
-    : `Keep between ${BOUNDS.db_copies.min} and ${BOUNDS.db_copies.max} copies.`,
+    : t('databases.keepError', BOUNDS.db_copies),
 )
 
 async function copyNow(): Promise<void> {
@@ -48,7 +49,7 @@ async function saveKeep(): Promise<void> {
   error.value = null
   try {
     emit('update', await putBackupConfig({ db_copies: keepValue.value }))
-    pushToast('Number of copies saved', { kind: 'success' })
+    pushToast(t('databases.saved'), { kind: 'success' })
   } catch (e) {
     error.value = describeError(e)
   } finally {
@@ -59,35 +60,35 @@ async function saveKeep(): Promise<void> {
 
 <template>
   <SettingsCard
-    title="Database copies"
-    description="Every night e-drive makes a consistent copy of its databases (accounts, sharing, albums, indexes) in its state folder. This does not depend on the backup below."
+    :title="t('databases.title')"
+    :description="t('databases.description')"
   >
     <dl class="facts">
-      <dt>Last copy</dt>
+      <dt>{{ t('databases.lastCopy') }}</dt>
       <dd>
         <template v-if="db.last_at">{{ formatDateTime(db.last_at) }}</template>
-        <template v-else>None yet</template>
+        <template v-else>{{ t('databases.none') }}</template>
         <span v-if="db.last_run && outcome.tone !== 'ok'" class="tone" :class="outcome.tone">{{ outcome.text }}</span>
       </dd>
-      <dt>Copies kept</dt>
+      <dt>{{ t('databases.kept') }}</dt>
       <dd>{{ db.count }} ({{ formatSize(db.size) }})</dd>
-      <dt>Next copy</dt>
+      <dt>{{ t('databases.next') }}</dt>
       <dd>{{ formatDateTime(db.next_at) }}</dd>
     </dl>
     <p v-if="db.last_run?.error" class="warn">{{ db.last_run.error }}</p>
 
     <form class="keep" novalidate @submit.prevent="saveKeep">
-      <label for="db-copies">Keep the last</label>
+      <label for="db-copies">{{ t('databases.keepLabel') }}</label>
       <input id="db-copies" v-model="keep" class="input num" type="text" inputmode="numeric" :disabled="busy" />
-      <span>copies</span>
-      <button v-if="keepDirty" type="submit" class="btn btn-primary" :disabled="busy || keepError !== null">Save</button>
+      <span>{{ t('databases.keepUnit') }}</span>
+      <button v-if="keepDirty" type="submit" class="btn btn-primary" :disabled="busy || keepError !== null">{{ t('databases.save') }}</button>
     </form>
     <p v-if="keepDirty && keepError" class="err" role="alert">{{ keepError }}</p>
     <p v-if="error" class="err" role="alert">{{ error }}</p>
 
     <div class="actions">
       <button type="button" class="btn" :disabled="busy || copying" @click="copyNow">
-        <Icon name="copy" :size="16" />{{ copying && overview.running?.kind === 'db' ? 'Copying…' : 'Copy now' }}
+        <Icon name="copy" :size="16" />{{ copying && overview.running?.kind === 'db' ? t('databases.copying') : t('databases.copyNow') }}
       </button>
     </div>
   </SettingsCard>

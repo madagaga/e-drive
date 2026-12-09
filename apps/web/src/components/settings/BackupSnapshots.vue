@@ -11,6 +11,7 @@ import {
 import { describeError } from '../../api/client'
 import { useLoader } from '../../composables/useLoader'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/backup'
 import { breadcrumbs, joinPath, restoreFolderName, snapshotLabel } from '../../lib/backup'
 import { formatSize } from '../../lib/format'
 import Icon from '../Icon.vue'
@@ -93,8 +94,8 @@ async function restore(): Promise<void> {
   problem.value = null
   try {
     const r = await restoreFromBackupSnapshot(snapshot.value, space.value.id, confirm.value.path)
-    const skipped = r.skipped > 0 ? `, ${r.skipped} skipped` : ''
-    pushToast(`Restored ${r.files} ${r.files === 1 ? 'file' : 'files'} (${formatSize(r.bytes)}) into "${r.folder}" of ${space.value.name}${skipped}`, {
+    const params = { count: r.files, size: formatSize(r.bytes), folder: r.folder, space: space.value.name, skipped: r.skipped }
+    pushToast(t(r.skipped > 0 ? 'snapshots.restoredSkipped' : 'snapshots.restored', params), {
       kind: 'success',
       timeout: 10000,
     })
@@ -109,32 +110,32 @@ async function restore(): Promise<void> {
 
 <template>
   <SettingsCard
-    title="Snapshots"
-    description="Each snapshot is a full copy of the day it was made. Restoring puts a file or folder back into its space in a new folder; nothing is overwritten."
+    :title="t('snapshots.title')"
+    :description="t('snapshots.description')"
   >
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
       <span>{{ error }}</span>
-      <button type="button" class="btn" @click="reload()">Try again</button>
+      <button type="button" class="btn" @click="reload()">{{ t('tab.tryAgain') }}</button>
     </div>
-    <p v-else-if="loading && snapshots === null" class="muted" role="status">Reading the destination…</p>
-    <p v-else-if="snapshots && snapshots.length === 0" class="muted">No snapshot yet.</p>
+    <p v-else-if="loading && snapshots === null" class="muted" role="status">{{ t('snapshots.readingDestination') }}</p>
+    <p v-else-if="snapshots && snapshots.length === 0" class="muted">{{ t('snapshots.none') }}</p>
 
     <ul v-if="snapshots && snapshots.length" class="snaps">
       <li v-for="s in snapshots" :key="s.name" :class="{ current: s.name === snapshot }">
         <span class="when">{{ snapshotLabel(s.name) }}</span>
-        <span v-if="s.latest" class="badge">latest</span>
-        <button v-if="s.name !== snapshot" type="button" class="btn btn-quiet" :disabled="busy" @click="open(s.name)">Browse</button>
-        <button v-else type="button" class="btn btn-quiet" @click="close">Close</button>
+        <span v-if="s.latest" class="badge">{{ t('snapshots.latest') }}</span>
+        <button v-if="s.name !== snapshot" type="button" class="btn btn-quiet" :disabled="busy" @click="open(s.name)">{{ t('snapshots.browse') }}</button>
+        <button v-else type="button" class="btn btn-quiet" @click="close">{{ t('snapshots.close') }}</button>
       </li>
     </ul>
 
-    <section v-if="snapshot" class="browser" aria-label="Snapshot contents">
+    <section v-if="snapshot" class="browser" :aria-label="t('snapshots.contentsAria')">
       <p v-if="problem" class="err" role="alert">{{ problem }}</p>
 
       <template v-if="!space">
-        <p v-if="busy" class="muted" role="status">Reading…</p>
-        <p v-else-if="spaces.length === 0 && !problem" class="muted">This snapshot holds no space.</p>
+        <p v-if="busy" class="muted" role="status">{{ t('snapshots.reading') }}</p>
+        <p v-else-if="spaces.length === 0 && !problem" class="muted">{{ t('snapshots.noSpace') }}</p>
         <ul v-else class="choose">
           <li v-for="s in spaces" :key="s.id">
             <button type="button" class="btn" @click="choose(s)"><Icon name="folder" :size="16" />{{ s.name }}</button>
@@ -143,42 +144,39 @@ async function restore(): Promise<void> {
       </template>
 
       <template v-else>
-        <nav class="crumbs" aria-label="Folder">
+        <nav class="crumbs" :aria-label="t('snapshots.folderAria')">
           <template v-for="(c, i) in breadcrumbs(path, space.name)" :key="c.path">
             <span v-if="i > 0" class="sep" aria-hidden="true">/</span>
             <button type="button" class="crumb" :disabled="busy" @click="go(c.path)">{{ c.name }}</button>
           </template>
           <button type="button" class="btn btn-quiet here" :disabled="busy || restoring" @click="ask(null)">
-            <Icon name="restore" :size="16" />Restore this {{ path === '' ? 'space' : 'folder' }}
+            <Icon name="restore" :size="16" />{{ path === '' ? t('snapshots.restoreSpace') : t('snapshots.restoreFolder') }}
           </button>
         </nav>
 
-        <p v-if="busy" class="muted" role="status">Reading…</p>
-        <p v-else-if="entries.length === 0 && !problem" class="muted">This folder is empty.</p>
+        <p v-if="busy" class="muted" role="status">{{ t('snapshots.reading') }}</p>
+        <p v-else-if="entries.length === 0 && !problem" class="muted">{{ t('snapshots.empty') }}</p>
         <ul v-else class="entries">
           <li v-for="e in entries" :key="e.name">
             <button v-if="e.dir" type="button" class="name dir" @click="go(joinPath(path, e.name))"><Icon name="folder" :size="16" />{{ e.name }}</button>
             <span v-else class="name"><Icon name="download" :size="16" />{{ e.name }}</span>
             <span class="size">{{ e.dir ? '' : formatSize(e.size) }}</span>
-            <button type="button" class="btn btn-quiet" :disabled="restoring" :aria-label="`Restore ${e.name}`" @click="ask(e)">Restore</button>
+            <button type="button" class="btn btn-quiet" :disabled="restoring" :aria-label="t('snapshots.restoreItemAria', { name: e.name })" @click="ask(e)">{{ t('snapshots.restore') }}</button>
           </li>
         </ul>
 
-        <div v-if="confirm" class="confirm" role="alertdialog" aria-label="Confirm the restore">
-          <p>
-            Restore <strong>{{ confirm.label }}</strong> into the folder <strong>{{ restoreFolderName(snapshot) }}</strong> of {{ space.name }}?
-            Existing files are not touched.
-          </p>
+        <div v-if="confirm" class="confirm" role="alertdialog" :aria-label="t('snapshots.confirmAria')">
+          <p>{{ t('snapshots.confirmText', { item: confirm.label, folder: restoreFolderName(snapshot), space: space.name }) }}</p>
           <div class="btns">
-            <button type="button" class="btn btn-primary" :disabled="restoring" @click="restore">{{ restoring ? 'Restoring…' : 'Restore' }}</button>
-            <button type="button" class="btn btn-quiet" :disabled="restoring" @click="confirm = null">Cancel</button>
+            <button type="button" class="btn btn-primary" :disabled="restoring" @click="restore">{{ restoring ? t('snapshots.restoring') : t('snapshots.restore') }}</button>
+            <button type="button" class="btn btn-quiet" :disabled="restoring" @click="confirm = null">{{ t('snapshots.cancel') }}</button>
           </div>
         </div>
       </template>
     </section>
 
     <div class="btns">
-      <button type="button" class="btn" :disabled="loading" @click="reload()"><Icon name="refresh" :size="16" />Refresh</button>
+      <button type="button" class="btn" :disabled="loading" @click="reload()"><Icon name="refresh" :size="16" />{{ t('snapshots.refresh') }}</button>
     </div>
   </SettingsCard>
 </template>

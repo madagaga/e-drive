@@ -1,4 +1,5 @@
 // Pure helpers for Live Photos, video codecs and the "similar photos" strip of the lightbox.
+import { t } from '../i18n/photos'
 
 /** How long a finger must stay down on a Live Photo before its video plays. */
 export const LONG_PRESS_MS = 450
@@ -84,12 +85,12 @@ export function canPlayCodec(mime: string, codec: string | null | undefined, can
 
 /** "Similar photos (3)", or just the title while they are being looked for. */
 export function similarTitle(count: number | null): string {
-  return count === null ? 'Similar photos' : `Similar photos (${count})`
+  return count === null ? t('similar.title') : t('similar.titleCount', { count })
 }
 
 /** A few words for the Hamming distance of two perceptual hashes. */
 export function similarityLabel(distance: number): string {
-  if (distance === 0) return 'Identical'
-  if (distance <= 3) return 'Nearly identical'
-  return 'Similar'
+  if (distance === 0) return t('similar.identical')
+  if (distance <= 3) return t('similar.nearly')
+  return t('similar.similar')
 }

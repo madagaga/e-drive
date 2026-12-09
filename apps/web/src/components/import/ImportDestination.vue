@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { describeError } from '../../api/client'
 import { createFolder, listNodes } from '../../api/spaces'
 import type { FsNode, Space } from '../../api/types'
+import { t } from '../../i18n/import'
 import { crumbs, parentOf } from '../../lib/paths'
 import { canDeleteArchives, type ImportForm } from '../../lib/imports'
 import { settingsUrl } from '../../router/routes'
@@ -116,18 +117,18 @@ async function submitCreate(): Promise<void> {
     <div v-if="writable.length === 0" class="alert alert-warn" role="status">
       <Icon name="alert" />
       <span>
-        There is no space that accepts new files. Create one in
-        <a :href="settingsUrl('spaces')" @click="onLinkClick($event, settingsUrl('spaces'))">Settings, Spaces</a> first.
+        {{ t('importDest.noSpace') }} {{ t('importDest.createIn') }}
+        <a :href="settingsUrl('spaces')" @click="onLinkClick($event, settingsUrl('spaces'))">{{ t('importDest.createLink') }}</a>{{ t('importDest.createAfter') }}
       </span>
     </div>
 
-    <select v-model="form.space" class="input space" aria-label="Space" :disabled="disabled">
-      <option value="">Choose a space…</option>
+    <select v-model="form.space" class="input space" :aria-label="t('importDest.space')" :disabled="disabled">
+      <option value="">{{ t('importDest.chooseSpace') }}</option>
       <option v-for="s in writable" :key="s.id" :value="s.id">{{ s.name }}</option>
     </select>
 
     <template v-if="space">
-      <nav class="trail" aria-label="Destination folder">
+      <nav class="trail" :aria-label="t('importDest.trail')">
         <button type="button" class="crumb" :aria-current="cwd === '/' ? 'location' : undefined" :disabled="disabled" @click="cwd = '/'">
           {{ space.name }}
         </button>
@@ -140,11 +141,11 @@ async function submitCreate(): Promise<void> {
       </nav>
 
       <div v-if="listError" class="alert alert-error" role="alert">{{ listError }}</div>
-      <ul class="list" :aria-busy="loading" aria-label="Subfolders">
+      <ul class="list" :aria-busy="loading" :aria-label="t('importDest.subfolders')">
         <li v-if="cwd !== '/'">
           <button type="button" class="row" :disabled="disabled" @click="cwd = parentOf(cwd)">
             <Icon name="arrowLeft" :size="16" />
-            <span>Up one level</span>
+            <span>{{ t('importDest.up') }}</span>
           </button>
         </li>
         <li v-for="f in folders" :key="f.id">
@@ -154,32 +155,32 @@ async function submitCreate(): Promise<void> {
             <Icon name="chevronRight" :size="14" />
           </button>
         </li>
-        <li v-if="!loading && !listError && folders.length === 0" class="empty">No subfolders here.</li>
+        <li v-if="!loading && !listError && folders.length === 0" class="empty">{{ t('importDest.noSubfolders') }}</li>
       </ul>
 
       <form v-if="creating" class="create" @submit.prevent="submitCreate">
-        <input v-model="newName" class="input" type="text" aria-label="Name of the new folder" placeholder="Folder name" spellcheck="false" :disabled="createBusy" autofocus />
-        <button type="submit" class="btn btn-primary" :disabled="createBusy || newName.trim() === ''">{{ createBusy ? 'Creating…' : 'Create' }}</button>
-        <button type="button" class="btn" :disabled="createBusy" @click="cancelCreate">Cancel</button>
+        <input v-model="newName" class="input" type="text" :aria-label="t('importDest.newFolderName')" :placeholder="t('importDest.folderName')" spellcheck="false" :disabled="createBusy" autofocus />
+        <button type="submit" class="btn btn-primary" :disabled="createBusy || newName.trim() === ''">{{ createBusy ? t('importDest.creating') : t('importDest.create') }}</button>
+        <button type="button" class="btn" :disabled="createBusy" @click="cancelCreate">{{ t('importDest.cancel') }}</button>
       </form>
       <div v-else class="btns">
         <button type="button" class="btn" :disabled="disabled" @click="startCreate">
           <Icon name="folderPlus" :size="16" />
-          New folder
+          {{ t('importDest.newFolder') }}
         </button>
       </div>
       <div v-if="createError" class="alert alert-error" role="alert">{{ createError }}</div>
 
-      <p class="target">Files will be copied into <strong>{{ target }}</strong></p>
+      <p class="target">{{ t('importDest.target', { target }) }}</p>
     </template>
 
     <p class="hint">
-      A file whose content is already in the space is skipped. An existing name gets a numeric suffix, nothing is overwritten.
+      {{ t('importDest.hint') }}
     </p>
 
     <label v-if="canDelete" class="radio del">
       <input v-model="form.deleteArchives" type="checkbox" :disabled="disabled" />
-      <span>Delete the archives from the import folder when everything was imported without an error</span>
+      <span>{{ t('importDest.deleteArchives') }}</span>
     </label>
   </div>
 </template>

@@ -4,6 +4,7 @@ import { describeError } from '../api/client'
 import { updateLink, type UpdateLinkInput } from '../api/links'
 import type { ShareLink } from '../api/types'
 import { endOfDay, localDay } from '../lib/links'
+import { t } from '../i18n/links'
 import AppDialog from './AppDialog.vue'
 
 // Changes the options of a link: expiry (also to bring an expired link back), download limit, password,
@@ -27,21 +28,21 @@ async function submit(): Promise<void> {
   if (day.value !== localDay(props.link.expires_at)) {
     const exp = endOfDay(day.value)
     if (exp === null) {
-      error.value = 'Choose an expiry date.'
+      error.value = t('linkEdit.noExpiry')
       return
     }
     patch.expires_at = exp
   }
   const wanted = limit.value ?? 0
   if (!Number.isInteger(wanted) || wanted < 0) {
-    error.value = 'The download limit must be a whole number, or empty for no limit.'
+    error.value = t('linkEdit.badLimit')
     return
   }
   if (wanted !== props.link.max_downloads) patch.max_downloads = wanted
   if (allowDownload.value !== props.link.allow_download) patch.allow_download = allowDownload.value
   if (passwordMode.value === 'set') {
     if (password.value.length < 8) {
-      error.value = 'The password must have at least 8 characters.'
+      error.value = t('linkEdit.shortPassword')
       return
     }
     patch.password = password.value
@@ -64,32 +65,32 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <AppDialog :title="`Edit link to “${link.name}”`" :busy="busy" @close="emit('close')">
+  <AppDialog :title="t('linkEdit.title', { name: link.name })" :busy="busy" @close="emit('close')">
     <form id="edit-link-form" class="form" novalidate @submit.prevent="submit">
       <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
       <div class="field">
-        <label for="edit-expiry">Expires on</label>
+        <label for="edit-expiry">{{ t('linkEdit.expires') }}</label>
         <input id="edit-expiry" v-model="day" class="input" type="date" />
       </div>
       <div class="field">
-        <label for="edit-limit">Download limit</label>
-        <input id="edit-limit" v-model.number="limit" class="input narrow" type="number" min="1" max="1000000" placeholder="None" />
-        <p class="hint">{{ link.downloads }} used so far. Empty means no limit.</p>
+        <label for="edit-limit">{{ t('linkEdit.limit') }}</label>
+        <input id="edit-limit" v-model.number="limit" class="input narrow" type="number" min="1" max="1000000" :placeholder="t('linkEdit.none')" />
+        <p class="hint">{{ t('linkEdit.used', { count: link.downloads }) }}</p>
       </div>
       <div class="field">
-        <label class="check"><input v-model="allowDownload" type="checkbox" /> Allow downloads</label>
+        <label class="check"><input v-model="allowDownload" type="checkbox" /> {{ t('linkEdit.allow') }}</label>
       </div>
       <fieldset class="field pw">
-        <legend class="label">Password</legend>
-        <label class="check"><input v-model="passwordMode" type="radio" value="keep" /> {{ link.has_password ? 'Keep the current password' : 'No password' }}</label>
-        <label class="check"><input v-model="passwordMode" type="radio" value="set" /> {{ link.has_password ? 'Set a new password' : 'Protect with a password' }}</label>
-        <input v-if="passwordMode === 'set'" v-model="password" class="input" type="password" autocomplete="new-password" placeholder="At least 8 characters" aria-label="New password" maxlength="256" />
-        <label v-if="link.has_password" class="check"><input v-model="passwordMode" type="radio" value="remove" /> Remove the password</label>
+        <legend class="label">{{ t('linkEdit.password') }}</legend>
+        <label class="check"><input v-model="passwordMode" type="radio" value="keep" /> {{ link.has_password ? t('linkEdit.keep') : t('linkEdit.noPassword') }}</label>
+        <label class="check"><input v-model="passwordMode" type="radio" value="set" /> {{ link.has_password ? t('linkEdit.setNew') : t('linkEdit.protect') }}</label>
+        <input v-if="passwordMode === 'set'" v-model="password" class="input" type="password" autocomplete="new-password" :placeholder="t('linkEdit.minChars')" :aria-label="t('linkEdit.newPassword')" maxlength="256" />
+        <label v-if="link.has_password" class="check"><input v-model="passwordMode" type="radio" value="remove" /> {{ t('linkEdit.remove') }}</label>
       </fieldset>
     </form>
     <template #footer>
-      <button type="button" class="btn" @click="emit('close')">Cancel</button>
-      <button type="submit" form="edit-link-form" class="btn btn-primary" :disabled="busy">{{ busy ? 'Saving…' : 'Save' }}</button>
+      <button type="button" class="btn" @click="emit('close')">{{ t('linkEdit.cancel') }}</button>
+      <button type="submit" form="edit-link-form" class="btn btn-primary" :disabled="busy">{{ busy ? t('linkEdit.saving') : t('linkEdit.save') }}</button>
     </template>
   </AppDialog>
 </template>

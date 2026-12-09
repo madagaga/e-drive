@@ -4,6 +4,7 @@ import { describeError } from '../../api/client'
 import { listSettings, putSetting, type Setting } from '../../api/settings'
 import { useLoader } from '../../composables/useLoader'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/settings'
 import { formatSettingValue, joinValue, splitValue, unitsOf, validateValue } from '../../lib/settings'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
@@ -60,7 +61,7 @@ async function save(s: Setting, value: string | null): Promise<void> {
     const next = await putSetting(s.key, value)
     if (data.value) data.value = { ...data.value, items: data.value.items.map((x) => (x.key === s.key ? next : x)) }
     resetDraft(next)
-    pushToast(`${s.label} saved`, { kind: 'success' })
+    pushToast(t('parameters.saved', { label: s.label }), { kind: 'success' })
   } catch (e) {
     d.error = describeError(e)
     void reload()
@@ -72,7 +73,7 @@ async function save(s: Setting, value: string | null): Promise<void> {
 function saveDraft(s: Setting): Promise<void> {
   const v = draftValue(s)
   if (v === null) {
-    draftOf(s).error = 'Enter a whole number.'
+    draftOf(s).error = t('validate.wholeNumber')
     return Promise.resolve()
   }
   return save(s, v)
@@ -84,30 +85,30 @@ function resetToDefault(s: Setting): Promise<void> {
 </script>
 
 <template>
-  <TabHeader title="Parameters" description="Instance settings that apply without a restart." />
+  <TabHeader :title="t('tab.parameters.label')" :description="t('tab.parameters.description')" />
 
   <div v-if="error" class="alert alert-error" role="alert">
     <Icon name="alert" />
     <span>{{ error }}</span>
-    <button type="button" class="btn" @click="reload()">Try again</button>
+    <button type="button" class="btn" @click="reload()">{{ t('common.tryAgain') }}</button>
   </div>
-  <p v-else-if="loading && data === null" class="muted" role="status">Loading…</p>
+  <p v-else-if="loading && data === null" class="muted" role="status">{{ t('common.loading') }}</p>
 
   <template v-if="data">
-    <SettingsCard title="Editable" description="A value set by an environment variable is locked: change the variable and restart to edit it. Every change is recorded in the activity log.">
+    <SettingsCard :title="t('parameters.editable')" :description="t('parameters.editableDescription')">
       <ul class="params">
         <li v-for="s in data.items" :key="s.key" class="param">
           <div class="info">
             <label :for="`p-${s.key}`" class="label">{{ s.label }}</label>
             <p class="desc">{{ s.description }}</p>
-            <p v-if="s.locked" class="lock"><Icon name="lock" :size="13" />Set by {{ s.env }} ({{ formatSettingValue(s) }})</p>
-            <p v-else-if="s.source === 'stored'" class="note">Default: {{ formatSettingValue({ ...s, value: s.default }) }}</p>
+            <p v-if="s.locked" class="lock"><Icon name="lock" :size="13" />{{ t('parameters.lockedBy', { env: s.env, value: formatSettingValue(s) }) }}</p>
+            <p v-else-if="s.source === 'stored'" class="note">{{ t('parameters.default', { value: formatSettingValue({ ...s, value: s.default }) }) }}</p>
           </div>
 
           <form class="control" novalidate @submit.prevent="saveDraft(s)">
             <label v-if="s.kind === 'bool'" class="switch">
               <input :id="`p-${s.key}`" v-model="draftOf(s).on" type="checkbox" role="switch" :disabled="s.locked || draftOf(s).busy" />
-              <span>{{ draftOf(s).on ? 'On' : 'Off' }}</span>
+              <span>{{ draftOf(s).on ? t('value.on') : t('value.off') }}</span>
             </label>
             <template v-else>
               <input
@@ -119,14 +120,14 @@ function resetToDefault(s: Setting): Promise<void> {
                 inputmode="decimal"
                 :disabled="s.locked || draftOf(s).busy"
               />
-              <select v-if="unitsOf(s.kind).length > 1" v-model="draftOf(s).unit" class="input unit" :aria-label="`${s.label} unit`" :disabled="s.locked || draftOf(s).busy">
-                <option v-for="u in unitsOf(s.kind)" :key="u.label" :value="u.label">{{ u.label }}</option>
+              <select v-if="unitsOf(s.kind).length > 1" v-model="draftOf(s).unit" class="input unit" :aria-label="t('parameters.unitAria', { label: s.label })" :disabled="s.locked || draftOf(s).busy">
+                <option v-for="u in unitsOf(s.kind)" :key="u.id" :value="u.id">{{ u.label }}</option>
               </select>
               <span v-else class="unit-fixed">{{ unitsOf(s.kind)[0]?.label }}</span>
             </template>
             <template v-if="!s.locked">
-              <button v-if="dirty(s)" type="submit" class="btn btn-primary" :disabled="draftOf(s).busy">{{ draftOf(s).busy ? 'Saving…' : 'Save' }}</button>
-              <button v-else-if="s.source === 'stored'" type="button" class="btn btn-quiet" :disabled="draftOf(s).busy" @click="resetToDefault(s)">Reset</button>
+              <button v-if="dirty(s)" type="submit" class="btn btn-primary" :disabled="draftOf(s).busy">{{ draftOf(s).busy ? t('common.saving') : t('common.save') }}</button>
+              <button v-else-if="s.source === 'stored'" type="button" class="btn btn-quiet" :disabled="draftOf(s).busy" @click="resetToDefault(s)">{{ t('parameters.reset') }}</button>
             </template>
             <Icon v-else name="lock" :size="16" />
           </form>
@@ -135,7 +136,7 @@ function resetToDefault(s: Setting): Promise<void> {
       </ul>
     </SettingsCard>
 
-    <SettingsCard title="Fixed at start" description="These can only be set through environment variables, and need a restart to change.">
+    <SettingsCard :title="t('parameters.fixed')" :description="t('parameters.fixedDescription')">
       <dl class="startup">
         <template v-for="x in data.startup" :key="x.key">
           <dt>{{ x.label }}</dt>

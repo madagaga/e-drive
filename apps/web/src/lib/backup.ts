@@ -1,6 +1,7 @@
 // Pure helpers of the Backup tab: checks that mirror the server's, snapshot names, summaries of runs.
 
 import type { BackupConfig, BackupProgress, BackupRun } from '../api/backup'
+import { t } from '../i18n/backup'
 import { formatSize } from './format'
 
 const REMOTE_PATH_RE = /^\/[A-Za-z0-9._@%+=,:/-]*$/
@@ -18,15 +19,15 @@ export const BOUNDS = {
 
 /** True when a path on the remote machine is absolute, free of "..", and uses only the characters the server accepts. */
 export function isValidRemotePath(p: string): boolean {
-  const t = p.trim()
-  return REMOTE_PATH_RE.test(t) && t !== '/' && !t.split('/').includes('..')
+  const s = p.trim()
+  return REMOTE_PATH_RE.test(s) && s !== '/' && !s.split('/').includes('..')
 }
 
 function isValidLocalPath(p: string): boolean {
-  const t = p.trim()
+  const s = p.trim()
   // Absolute on a Unix machine (the container) or on Windows.
-  const abs = t.startsWith('/') || /^[A-Za-z]:[\\/]/.test(t)
-  return abs && !/[\u0000-\u001f]/.test(t) && !t.split(/[\\/]/).includes('..') && !/^([A-Za-z]:)?[\\/]?$/.test(t)
+  const abs = s.startsWith('/') || /^[A-Za-z]:[\\/]/.test(s)
+  return abs && !/[\u0000-\u001f]/.test(s) && !s.split(/[\\/]/).includes('..') && !/^([A-Za-z]:)?[\\/]?$/.test(s)
 }
 
 function inRange(v: number, b: { min: number; max: number }): boolean {
@@ -35,17 +36,17 @@ function inRange(v: number, b: { min: number; max: number }): boolean {
 
 /** The first problem of a configuration, null when it can be saved. Enabled configurations need a destination. */
 export function validateBackupConfig(c: BackupConfig): string | null {
-  if (!Number.isInteger(c.hour) || c.hour < 0 || c.hour > 23) return 'The hour must be between 0 and 23.'
-  if (!inRange(c.keep_daily, BOUNDS.keep_daily)) return `Daily snapshots: keep between ${BOUNDS.keep_daily.min} and ${BOUNDS.keep_daily.max}.`
-  if (!inRange(c.keep_weekly, BOUNDS.keep_weekly)) return `Weekly snapshots: keep between ${BOUNDS.keep_weekly.min} and ${BOUNDS.keep_weekly.max}.`
-  if (!inRange(c.keep_monthly, BOUNDS.keep_monthly)) return `Monthly snapshots: keep between ${BOUNDS.keep_monthly.min} and ${BOUNDS.keep_monthly.max}.`
-  if (!inRange(c.db_copies, BOUNDS.db_copies)) return `Database copies: keep between ${BOUNDS.db_copies.min} and ${BOUNDS.db_copies.max}.`
-  if (c.dest === '') return c.enabled ? 'Choose where to back up to.' : null
-  if (c.dest === 'local') return isValidLocalPath(c.path) ? null : 'Enter the absolute path of a folder, for example /backup.'
-  if (!HOST_RE.test(c.host.trim())) return 'Enter the name or IPv4 address of the machine.'
-  if (!USER_RE.test(c.user.trim())) return 'Enter the user name on the machine.'
-  if (!Number.isInteger(c.port) || c.port < 1 || c.port > 65535) return 'The port must be between 1 and 65535.'
-  if (!isValidRemotePath(c.path)) return 'The remote folder must be absolute and use only letters, digits and . _ - @ % + = , : / (no spaces).'
+  if (!Number.isInteger(c.hour) || c.hour < 0 || c.hour > 23) return t('validate.hour')
+  if (!inRange(c.keep_daily, BOUNDS.keep_daily)) return t('validate.daily', BOUNDS.keep_daily)
+  if (!inRange(c.keep_weekly, BOUNDS.keep_weekly)) return t('validate.weekly', BOUNDS.keep_weekly)
+  if (!inRange(c.keep_monthly, BOUNDS.keep_monthly)) return t('validate.monthly', BOUNDS.keep_monthly)
+  if (!inRange(c.db_copies, BOUNDS.db_copies)) return t('validate.copies', BOUNDS.db_copies)
+  if (c.dest === '') return c.enabled ? t('validate.chooseDest') : null
+  if (c.dest === 'local') return isValidLocalPath(c.path) ? null : t('validate.localPath')
+  if (!HOST_RE.test(c.host.trim())) return t('validate.host')
+  if (!USER_RE.test(c.user.trim())) return t('validate.user')
+  if (!Number.isInteger(c.port) || c.port < 1 || c.port > 65535) return t('validate.port')
+  if (!isValidRemotePath(c.path)) return t('validate.remotePath')
   return null
 }
 
@@ -72,11 +73,13 @@ export function formatHour(h: number): string {
 
 /** "7 daily, 4 weekly and 6 monthly snapshots". */
 export function retentionSummary(c: Pick<BackupConfig, 'keep_daily' | 'keep_weekly' | 'keep_monthly'>): string {
-  const parts = [`${c.keep_daily} daily`]
-  if (c.keep_weekly > 0) parts.push(`${c.keep_weekly} weekly`)
-  if (c.keep_monthly > 0) parts.push(`${c.keep_monthly} monthly`)
-  const list = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
-  return `${list} ${parts.length === 1 && c.keep_daily === 1 ? 'snapshot' : 'snapshots'}`
+  const d = c.keep_daily
+  const w = c.keep_weekly
+  const m = c.keep_monthly
+  if (w > 0 && m > 0) return t('retention.dwm', { d, w, m })
+  if (w > 0) return t('retention.dw', { d, w })
+  if (m > 0) return t('retention.dm', { d, m })
+  return t('retention.d', { d, count: d })
 }
 
 /** The date of a snapshot name ("2026-12-08T030000", server local time); null when it is not one. */
@@ -94,7 +97,7 @@ export function snapshotLabel(name: string): string {
   return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : name
 }
 
-/** The folder a restore creates in the space: "Restored 2026-12-08". */
+/** The folder a restore creates in the space: "Restored 2026-12-08". The server names it, so it is not translated. */
 export function restoreFolderName(snapshot: string): string {
   const m = SNAPSHOT_RE.exec(snapshot)
   return m ? `Restored ${m[1]}-${m[2]}-${m[3]}` : 'Restored'
@@ -107,14 +110,14 @@ export interface Outcome {
 
 /** How to present the last run. A successful run with warnings is shown as such. */
 export function runOutcome(run: BackupRun | null): Outcome {
-  if (!run) return { tone: 'none', text: 'Never run' }
+  if (!run) return { tone: 'none', text: t('outcome.never') }
   switch (run.result) {
     case 'ok':
-      return run.error ? { tone: 'warn', text: 'Succeeded with warnings' } : { tone: 'ok', text: 'Succeeded' }
+      return run.error ? { tone: 'warn', text: t('outcome.warnings') } : { tone: 'ok', text: t('outcome.ok') }
     case 'canceled':
-      return { tone: 'warn', text: 'Canceled' }
+      return { tone: 'warn', text: t('outcome.canceled') }
     default:
-      return { tone: 'bad', text: 'Failed' }
+      return { tone: 'bad', text: t('outcome.failed') }
   }
 }
 

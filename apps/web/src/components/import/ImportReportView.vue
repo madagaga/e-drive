@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ImportReport } from '../../api/imports'
 import { durationLabel, reportLines, spaceWarning, unsupportedLines } from '../../lib/imports'
+import { t } from '../../i18n/import'
 import { formatSize } from '../../lib/format'
 import ImportTreePreview from './ImportTreePreview.vue'
 
@@ -13,7 +14,7 @@ defineProps<{ report: ImportReport }>()
       <li v-for="l in reportLines(report)" :key="l">{{ l }}</li>
     </ul>
     <p class="meta">
-      {{ report.archives.length }} {{ report.archives.length === 1 ? 'archive' : 'archives' }} read in {{ durationLabel(report.duration_seconds) }}<template v-if="report.resumed"> (resumed)</template>.
+      {{ t(report.resumed ? 'importReport.archivesReadResumed' : 'importReport.archivesRead', { count: report.archives.length, duration: durationLabel(report.duration_seconds) }) }}
     </p>
 
     <p v-if="spaceWarning(report)" class="warn" role="status">{{ spaceWarning(report) }}</p>
@@ -21,7 +22,7 @@ defineProps<{ report: ImportReport }>()
       <template v-for="d in report.destinations" :key="d.space">
         <dt>{{ d.space_name }} <span class="muted">{{ d.folder }}</span></dt>
         <dd>
-          {{ report.dry_run ? 'needs' : 'received' }} {{ formatSize(d.required_bytes) }}<template v-if="d.free_bytes >= 0">, {{ formatSize(d.free_bytes) }} free</template>
+          {{ t(report.dry_run ? (d.free_bytes >= 0 ? 'importReport.needsFree' : 'importReport.needs') : d.free_bytes >= 0 ? 'importReport.receivedFree' : 'importReport.received', { size: formatSize(d.required_bytes), free: formatSize(Math.max(0, d.free_bytes)) }) }}
         </dd>
       </template>
     </dl>
@@ -29,39 +30,39 @@ defineProps<{ report: ImportReport }>()
     <ImportTreePreview v-if="report.dry_run" :report="report" />
 
     <template v-if="report.unsupported > 0">
-      <h4>Not imported</h4>
+      <h4>{{ t('importReport.notImported') }}</h4>
       <ul class="plain">
         <li v-for="l in unsupportedLines(report)" :key="l">{{ l }}</li>
       </ul>
     </template>
 
     <template v-if="report.albums.length">
-      <h4>Albums</h4>
+      <h4>{{ t('importReport.albums') }}</h4>
       <ul class="plain">
         <li v-for="a in report.albums" :key="a.name">
-          {{ a.name }}: {{ a.imported + a.duplicates }} {{ a.imported + a.duplicates === 1 ? 'photo' : 'photos' }}
-          <span v-if="a.duplicates" class="muted">({{ a.duplicates }} already there)</span>
+          {{ t('importReport.albumPhotos', { name: a.name, count: a.imported + a.duplicates }) }}
+          <span v-if="a.duplicates" class="muted">{{ t('importReport.albumAlready', { count: a.duplicates }) }}</span>
         </li>
       </ul>
     </template>
 
     <template v-if="report.errors > 0">
-      <h4>Errors ({{ report.errors }})</h4>
+      <h4>{{ t('importReport.errors', { count: report.errors }) }}</h4>
       <ul class="plain errs">
         <li v-for="(e, i) in report.error_list" :key="i">
           <span class="mono">{{ e.path || e.archive }}</span>: {{ e.reason }}
         </li>
       </ul>
-      <p v-if="report.errors_truncated || report.error_list.length < report.errors" class="muted">Only the first {{ report.error_list.length }} are listed here; download the report for them.</p>
+      <p v-if="report.errors_truncated || report.error_list.length < report.errors" class="muted">{{ t('importReport.errorsTruncated', { count: report.error_list.length }) }}</p>
     </template>
 
     <template v-if="report.warnings.length">
-      <h4>Notes</h4>
+      <h4>{{ t('importReport.notes') }}</h4>
       <ul class="plain">
         <li v-for="w in report.warnings" :key="w">{{ w }}</li>
       </ul>
     </template>
-    <p v-if="report.archives_deleted.length" class="muted">Archives deleted: {{ report.archives_deleted.join(', ') }}.</p>
+    <p v-if="report.archives_deleted.length" class="muted">{{ t('importReport.archivesDeleted', { list: report.archives_deleted.join(', ') }) }}</p>
   </div>
 </template>
 

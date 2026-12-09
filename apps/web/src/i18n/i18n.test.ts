@@ -84,7 +84,7 @@ describe('messages', () => {
   })
   it('has a French entry for every key of the shell and notification catalogs', () => {
     setLocalePref('fr')
-    expect(shell('nav.inboxBadge', { count: 3 })).toBe('3 fichiers à trier')
+    expect(shell('nav.inboxBadge', { count: 3 })).toBe('3 fichiers à ranger')
     expect(relativeTime(new Date(Date.now() - 5 * 60_000).toISOString())).toBe('il y a 5 min')
   })
 })

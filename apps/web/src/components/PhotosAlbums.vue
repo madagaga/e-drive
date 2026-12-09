@@ -4,6 +4,7 @@ import { createAlbum, listAlbums } from '../api/albums'
 import { describeError } from '../api/client'
 import { getPhotosSummary, listFolderAlbums } from '../api/photos'
 import type { Album, FolderAlbum, SkippedSpace } from '../api/types'
+import { t } from '../i18n/photos'
 import { formatDate } from '../lib/format'
 import { folderAlbumUrl, virtualAlbumUrl, yearUrl, yearsOf } from '../lib/albums'
 import { navigate, onLinkClick } from '../router/useRoute'
@@ -46,7 +47,7 @@ function range(a: FolderAlbum): string {
 }
 
 function items(n: number): string {
-  return n === 1 ? '1 item' : `${n} items`
+  return t('photos.items', { count: n })
 }
 
 async function create(name: string): Promise<void> {
@@ -61,13 +62,13 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
   <div class="albums">
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" :size="16" /><span>{{ error }}</span>
-      <button type="button" class="btn" @click="load">Try again</button>
+      <button type="button" class="btn" @click="load">{{ t('photos.tryAgain') }}</button>
     </div>
     <SkippedNotice :spaces="skipped" />
-    <p v-if="folders === null" class="state" aria-busy="true"><Icon name="refresh" :size="24" class="spin" />Loading…</p>
+    <p v-if="folders === null" class="state" aria-busy="true"><Icon name="refresh" :size="24" class="spin" />{{ t('photos.loading') }}</p>
     <template v-else>
       <section v-if="years.length > 0" aria-labelledby="by-year">
-        <h2 id="by-year">By year</h2>
+        <h2 id="by-year">{{ t('albums.byYear') }}</h2>
         <div class="chips">
           <a v-for="y in years" :key="y.year" class="year" :href="yearUrl(y.year)" @click="onLinkClick($event, yearUrl(y.year))">
             <strong>{{ y.year }}</strong><span>{{ items(y.count) }}</span>
@@ -77,10 +78,10 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
 
       <section aria-labelledby="mine">
         <div class="head">
-          <h2 id="mine">My albums</h2>
-          <button type="button" class="btn" @click="creating = true"><Icon name="plus" :size="16" />New album</button>
+          <h2 id="mine">{{ t('albums.mine') }}</h2>
+          <button type="button" class="btn" @click="creating = true"><Icon name="plus" :size="16" />{{ t('albums.new') }}</button>
         </div>
-        <p v-if="albums && albums.length === 0" class="hint">Albums gather photos from any folder without moving them. Create one here, or add photos to an album from the selection bar or the viewer.</p>
+        <p v-if="albums && albums.length === 0" class="hint">{{ t('albums.mineHint') }}</p>
         <ul v-else class="grid">
           <li v-for="a in albums" :key="a.id">
             <a class="card" :href="virtualAlbumUrl(a.id)" @click="onLinkClick($event, virtualAlbumUrl(a.id))">
@@ -96,8 +97,8 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
       </section>
 
       <section aria-labelledby="folders">
-        <h2 id="folders">Folders</h2>
-        <p v-if="folders.length === 0" class="hint">Every folder that contains photos or videos shows up here by itself.</p>
+        <h2 id="folders">{{ t('albums.folders') }}</h2>
+        <p v-if="folders.length === 0" class="hint">{{ t('albums.foldersHint') }}</p>
         <ul v-else class="grid">
           <li v-for="f in folders" :key="`${f.space_id}:${f.path}`">
             <a class="card" :href="folderAlbumUrl(f.space_id, f.path)" @click="onLinkClick($event, folderAlbumUrl(f.space_id, f.path))">
@@ -109,10 +110,10 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
           </li>
         </ul>
       </section>
-      <p v-if="empty && !error" class="hint">Nothing to show yet.</p>
+      <p v-if="empty && !error" class="hint">{{ t('albums.nothing') }}</p>
     </template>
 
-    <NameDialog v-if="creating" title="New album" label="Album name" confirm="Create" :action="create" @close="creating = false" />
+    <NameDialog v-if="creating" :title="t('albums.new')" :label="t('photos.albumName')" :confirm="t('albums.create')" :action="create" @close="creating = false" />
   </div>
 </template>
 

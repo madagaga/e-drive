@@ -7,6 +7,8 @@ import type { MediaDetail, SimilarResult } from '../api/types'
 import { closeLightbox, lightboxClosedByUrl, showInLightbox, useLightboxContext } from '../composables/useLightbox'
 import { pushToast } from '../composables/useToasts'
 import { virtualAlbumUrl } from '../lib/albums'
+import { formatDateStyle } from '../i18n'
+import { t } from '../i18n/photos'
 import { formatSize } from '../lib/format'
 import {
   MAX_ZOOM,
@@ -93,7 +95,7 @@ let previousFocus: Element | null = null
 
 // ---- Which picture ----------------------------------------------------------------------
 
-const positionLabel = computed(() => (index.value >= 0 ? `${index.value + 1} of ${items.value.length}` : ''))
+const positionLabel = computed(() => (index.value >= 0 ? t('lightbox.position', { index: index.value + 1, total: items.value.length }) : ''))
 const hasPrev = computed(() => index.value > 0)
 const hasNext = computed(() => index.value >= 0 && index.value < items.value.length - 1)
 
@@ -247,7 +249,7 @@ async function showCurrent(): Promise<void> {
   originalWanted.value = false
   originalLoaded.value = false
   // The codec is known from the file header: a video this browser cannot decode is reported without loading it.
-  videoFailed.value = !!it && it.kind === 'video' && !canPlayCodec(it.mime, it.codec, (t) => document.createElement('video').canPlayType(t))
+  videoFailed.value = !!it && it.kind === 'video' && !canPlayCodec(it.mime, it.codec, (type) => document.createElement('video').canPlayType(type))
   if (!it || it.kind !== 'image') return
   const key = cacheKey(it)
   const hit = cache.get(key)
@@ -493,7 +495,7 @@ async function toggleFavorite(): Promise<void> {
     else await removeFavorite(it.space_id, it.id)
     patchStandalone(it, { favorite: add })
     ctx.value.onChange?.({ type: 'favorite', item: it, value: add })
-    pushToast(add ? 'Added to favourites' : 'Removed from favourites')
+    pushToast(add ? t('lightbox.favAdded') : t('lightbox.favRemoved'))
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   } finally {
@@ -536,23 +538,23 @@ async function trash(): Promise<void> {
   busy.value = true
   const next = index.value >= 0 ? (items.value[index.value + 1] ?? items.value[index.value - 1] ?? null) : null
   try {
-    const t = await trashNode(it.space_id, it.path)
+    const trashed = await trashNode(it.space_id, it.path)
     // Move on first, so that the view dropping the picture does not leave the lightbox on one that is gone.
     if (next) showInLightbox(next)
     else close()
     const onChange = ctx.value.onChange
     onChange?.({ type: 'trash', item: it })
-    pushToast(`“${it.name}” moved to trash`, {
+    pushToast(t('lightbox.trashed', { name: it.name }), {
       timeout: 10_000,
       action: {
-        label: 'Undo',
+        label: t('common.undo'),
         run: async () => {
           try {
-            await restoreTrashItem(it.space_id, t.id)
+            await restoreTrashItem(it.space_id, trashed.id)
             onChange?.({ type: 'restore', item: it })
-            pushToast('Item restored', { kind: 'success' })
+            pushToast(t('lightbox.restored'), { kind: 'success' })
           } catch (e) {
-            pushToast(`Could not restore: ${describeError(e)}`, { kind: 'error' })
+            pushToast(t('lightbox.restoreFailed', { error: describeError(e) }), { kind: 'error' })
           }
         },
       },
@@ -604,14 +606,11 @@ watch(() => [item.value ? itemKey(item.value) : '', infoOpen.value, item.value?.
   void loadDetail()
 }, { immediate: true })
 
-const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
-const timeFmt = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
-const shortFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const taken = computed(() => {
   const d = item.value?.taken_at ? new Date(item.value.taken_at) : null
   return d && !Number.isNaN(d.getTime()) ? d : null
 })
-const headline = computed(() => (taken.value ? shortFmt.format(taken.value) : (item.value?.name ?? '')))
+const headline = computed(() => (taken.value ? formatDateStyle(taken.value, { dateStyle: 'medium', timeStyle: 'short' }) : (item.value?.name ?? '')))
 const camera = computed(() => cameraLabel(detail.value?.camera_make ?? null, detail.value?.camera_model ?? null))
 const dimensions = computed(() => {
   const d = detail.value
@@ -653,8 +652,8 @@ watch(index, () => {
 
 // ---- Keyboard ---------------------------------------------------------------------------
 
-function typing(t: EventTarget | null): boolean {
-  return t instanceof HTMLElement && t.closest('input, textarea, select, [contenteditable="true"], dialog') !== null
+function typing(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"], dialog') !== null
 }
 
 function onKeydown(e: KeyboardEvent): void {
@@ -764,10 +763,10 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
 </script>
 
 <template>
-  <div v-if="view" v-show="!closing" ref="root" class="lb" role="dialog" aria-modal="true" aria-label="Photo viewer" tabindex="-1">
+  <div v-if="view" v-show="!closing" ref="root" class="lb" role="dialog" aria-modal="true" :aria-label="t('lightbox.viewer')" tabindex="-1">
     <section class="main">
       <header class="bar">
-        <button type="button" class="lbtn" aria-label="Close (Esc)" title="Close (Esc)" @click="close"><Icon name="arrowLeft" :size="22" /></button>
+        <button type="button" class="lbtn" :aria-label="t('lightbox.closeEsc')" :title="t('lightbox.closeEsc')" @click="close"><Icon name="arrowLeft" :size="22" /></button>
         <div class="title">
           <span class="when">{{ headline }}</span>
           <span v-if="item" class="sub">{{ item.name }}<template v-if="positionLabel"> · {{ positionLabel }}</template></span>
@@ -778,23 +777,23 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
             type="button"
             class="lbtn"
             :aria-pressed="item.favorite"
-            :aria-label="item.favorite ? 'Remove from favourites (F)' : 'Add to favourites (F)'"
-            :title="item.favorite ? 'Remove from favourites (F)' : 'Add to favourites (F)'"
+            :aria-label="item.favorite ? t('lightbox.favRemoveKey') : t('lightbox.favAddKey')"
+            :title="item.favorite ? t('lightbox.favRemoveKey') : t('lightbox.favAddKey')"
             :disabled="busy"
             @click="toggleFavorite"
           >
             <Icon name="star" :size="22" :filled="item.favorite" />
           </button>
           <template v-if="item.kind === 'image'">
-            <button type="button" class="lbtn" aria-label="Rotate left" title="Rotate left" :disabled="busy" @click="rotate('left')"><Icon name="rotateLeft" :size="22" /></button>
-            <button type="button" class="lbtn" aria-label="Rotate right" title="Rotate right" :disabled="busy" @click="rotate('right')"><Icon name="rotateRight" :size="22" /></button>
+            <button type="button" class="lbtn" :aria-label="t('lightbox.rotateLeft')" :title="t('lightbox.rotateLeft')" :disabled="busy" @click="rotate('left')"><Icon name="rotateLeft" :size="22" /></button>
+            <button type="button" class="lbtn" :aria-label="t('lightbox.rotateRight')" :title="t('lightbox.rotateRight')" :disabled="busy" @click="rotate('right')"><Icon name="rotateRight" :size="22" /></button>
           </template>
-          <button type="button" class="lbtn" aria-label="Add to album…" title="Add to album…" @click="picker = true"><Icon name="albumAdd" :size="22" /></button>
-          <button type="button" class="lbtn" aria-label="Share link…" title="Share link…" @click="sharing = true"><Icon name="link" :size="22" /></button>
-          <button type="button" class="lbtn" aria-label="Download the original" title="Download the original" @click="download"><Icon name="download" :size="22" /></button>
-          <button type="button" class="lbtn" aria-label="Show in its folder" title="Show in its folder" @click="openFolder"><Icon name="folder" :size="22" /></button>
-          <button type="button" class="lbtn" aria-label="Move to trash" title="Move to trash" :disabled="busy" @click="trash"><Icon name="trash" :size="22" /></button>
-          <button type="button" class="lbtn" :class="{ on: infoOpen }" :aria-pressed="infoOpen" aria-label="Information (I)" title="Information (I)" @click="infoOpen = !infoOpen">
+          <button type="button" class="lbtn" :aria-label="t('lightbox.addToAlbum')" :title="t('lightbox.addToAlbum')" @click="picker = true"><Icon name="albumAdd" :size="22" /></button>
+          <button type="button" class="lbtn" :aria-label="t('lightbox.share')" :title="t('lightbox.share')" @click="sharing = true"><Icon name="link" :size="22" /></button>
+          <button type="button" class="lbtn" :aria-label="t('lightbox.downloadOriginal')" :title="t('lightbox.downloadOriginal')" @click="download"><Icon name="download" :size="22" /></button>
+          <button type="button" class="lbtn" :aria-label="t('lightbox.showInFolder')" :title="t('lightbox.showInFolder')" @click="openFolder"><Icon name="folder" :size="22" /></button>
+          <button type="button" class="lbtn" :aria-label="t('lightbox.trash')" :title="t('lightbox.trash')" :disabled="busy" @click="trash"><Icon name="trash" :size="22" /></button>
+          <button type="button" class="lbtn" :class="{ on: infoOpen }" :aria-pressed="infoOpen" :aria-label="t('lightbox.infoKey')" :title="t('lightbox.infoKey')" @click="infoOpen = !infoOpen">
             <Icon name="info" :size="22" />
           </button>
         </template>
@@ -849,8 +848,8 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
             type="button"
             class="live-badge"
             :class="{ on: !!liveSrc }"
-            aria-label="Live Photo: play"
-            title="Live Photo: hover to play"
+            :aria-label="t('lightbox.liveAria')"
+            :title="t('lightbox.liveTitle')"
             @pointerenter="(e: PointerEvent) => e.pointerType === 'mouse' && startLive()"
             @pointerleave="(e: PointerEvent) => e.pointerType === 'mouse' && stopLive()"
             @click.stop="liveSrc ? stopLive() : startLive()"
@@ -859,11 +858,11 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
           >
             <Icon name="play" :size="12" filled />LIVE
           </button>
-          <div v-if="loading && !unsupported" class="spin-wrap" role="status" aria-label="Loading the picture"><Icon name="refresh" :size="28" class="spin" /></div>
+          <div v-if="loading && !unsupported" class="spin-wrap" role="status" :aria-label="t('lightbox.loadingPicture')"><Icon name="refresh" :size="28" class="spin" /></div>
           <div v-if="unsupported" class="msg" role="alert">
             <Icon name="alert" :size="32" />
-            <p>This format can’t be previewed in this browser.</p>
-            <button type="button" class="btn" @click="download"><Icon name="download" />Download</button>
+            <p>{{ t('lightbox.noPreview') }}</p>
+            <button type="button" class="btn" @click="download"><Icon name="download" />{{ t('lightbox.download') }}</button>
           </div>
         </template>
         <template v-else-if="item && item.kind === 'video'">
@@ -881,26 +880,26 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
           />
           <div v-else class="msg" role="alert">
             <Icon name="alert" :size="32" />
-            <p>This format can’t be played in this browser.</p>
-            <button type="button" class="btn" @click="download"><Icon name="download" />Download</button>
+            <p>{{ t('lightbox.noPlay') }}</p>
+            <button type="button" class="btn" @click="download"><Icon name="download" />{{ t('lightbox.download') }}</button>
           </div>
         </template>
         <div v-else-if="standaloneError" class="msg" role="alert">
           <Icon name="alert" :size="32" />
           <p>{{ standaloneError }}</p>
-          <button type="button" class="btn" @click="close">Close</button>
+          <button type="button" class="btn" @click="close">{{ t('lightbox.close') }}</button>
         </div>
-        <div v-else class="spin-wrap" role="status" aria-label="Loading"><Icon name="refresh" :size="28" class="spin" /></div>
+        <div v-else class="spin-wrap" role="status" :aria-label="t('lightbox.loading')"><Icon name="refresh" :size="28" class="spin" /></div>
 
-        <button v-if="hasPrev" type="button" class="nav prev" aria-label="Previous (←)" title="Previous (←)" @click.stop="step(-1)" @pointerdown.stop @dblclick.stop>
+        <button v-if="hasPrev" type="button" class="nav prev" :aria-label="t('lightbox.prev')" :title="t('lightbox.prev')" @click.stop="step(-1)" @pointerdown.stop @dblclick.stop>
           <Icon name="chevronLeft" :size="26" />
         </button>
-        <button v-if="hasNext" type="button" class="nav next" aria-label="Next (→)" title="Next (→)" @click.stop="step(1)" @pointerdown.stop @dblclick.stop>
+        <button v-if="hasNext" type="button" class="nav next" :aria-label="t('lightbox.next')" :title="t('lightbox.next')" @click.stop="step(1)" @pointerdown.stop @dblclick.stop>
           <Icon name="chevronRight" :size="26" />
         </button>
       </div>
 
-      <div v-if="strip.length > 1" class="strip" role="group" aria-label="Pictures around this one">
+      <div v-if="strip.length > 1" class="strip" role="group" :aria-label="t('lightbox.around')">
         <button
           v-for="s in strip"
           :key="itemKey(s.item)"
@@ -908,7 +907,7 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
           class="frame"
           :class="{ current: s.i === index }"
           :data-current="s.i === index"
-          :aria-label="`${s.item.name}, ${s.i + 1} of ${items.length}`"
+          :aria-label="t('lightbox.frame', { name: s.item.name, index: s.i + 1, total: items.length })"
           :aria-current="s.i === index ? 'true' : undefined"
           @click="go(s.i)"
         >
@@ -919,14 +918,14 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
       </div>
     </section>
 
-    <aside v-if="infoOpen && item" class="info" aria-label="Information">
-      <h2>Information</h2>
+    <aside v-if="infoOpen && item" class="info" :aria-label="t('lightbox.info')">
+      <h2>{{ t('lightbox.info') }}</h2>
       <p v-if="detailError" class="err" role="alert">{{ detailError }}</p>
       <div v-if="taken" class="row">
         <Icon name="calendar" :size="20" />
         <div>
-          <span>{{ dateFmt.format(taken) }}</span>
-          <span class="dim">{{ timeFmt.format(taken) }}<template v-if="detail?.taken_source"> · {{ takenSourceLabel(detail.taken_source) }}</template></span>
+          <span>{{ formatDateStyle(taken, { dateStyle: 'full' }) }}</span>
+          <span class="dim">{{ formatDateStyle(taken, { timeStyle: 'short' }) }}<template v-if="detail?.taken_source"> · {{ takenSourceLabel(detail.taken_source) }}</template></span>
         </div>
       </div>
       <div class="row">
@@ -934,7 +933,7 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
         <div>
           <span class="wrap">{{ item.name }}</span>
           <span v-if="dimensions" class="dim">{{ dimensions }}</span>
-          <span v-else-if="!detail && !detailError" class="dim">Loading…</span>
+          <span v-else-if="!detail && !detailError" class="dim">{{ t('lightbox.loadingDots') }}</span>
         </div>
       </div>
       <div v-if="camera" class="row">
@@ -947,14 +946,14 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
         <Icon name="folder" :size="20" />
         <div>
           <a :href="revealUrl(detail.space_id, detail.folder_path, detail.id)" @click="openFolderLink">{{ folderLabel }}</a>
-          <span class="dim">Space: {{ detail.space_name }}</span>
+          <span class="dim">{{ t('lightbox.space', { name: detail.space_name }) }}</span>
         </div>
       </div>
       <div v-if="detail" class="albums">
-        <h3>Albums</h3>
+        <h3>{{ t('lightbox.albums') }}</h3>
         <div class="chips">
           <a v-for="a in detail.albums" :key="a.id" class="chip" :href="virtualAlbumUrl(a.id)" @click="openAlbum(a.id, $event)">{{ a.name }}</a>
-          <button type="button" class="chip add" @click="picker = true">+ Add</button>
+          <button type="button" class="chip add" @click="picker = true">{{ t('lightbox.addChip') }}</button>
         </div>
       </div>
       <div v-if="item.kind === 'image' && similar && similar.items.length > 0" class="similar">
@@ -965,8 +964,8 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
             :key="s.space_id + '/' + s.id"
             type="button"
             class="sim"
-            :title="`${s.name} - ${similarityLabel(s.distance)}`"
-            :aria-label="`${s.name}, ${similarityLabel(s.distance).toLowerCase()}`"
+            :title="t('lightbox.similarTitle', { name: s.name, label: similarityLabel(s.distance) })"
+            :aria-label="t('lightbox.similarAria', { name: s.name, label: similarityLabel(s.distance).toLowerCase() })"
             @click="openSimilar(s)"
           >
             <img v-if="s.has_thumb && s.thumb_key" :src="thumbUrl(s.space_id, s.id, s.thumb_key)" alt="" loading="lazy" draggable="false" />
@@ -974,7 +973,7 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
           </button>
         </div>
       </div>
-      <p class="keys"><kbd>←</kbd><kbd>→</kbd> navigate <kbd>Space</kbd> play <kbd>F</kbd> favourite <kbd>I</kbd> info <kbd>Esc</kbd> close</p>
+      <p class="keys"><kbd>←</kbd><kbd>→</kbd> {{ t('lightbox.keyNavigate') }} <kbd>{{ t('lightbox.keySpace') }}</kbd> {{ t('lightbox.keyPlay') }} <kbd>F</kbd> {{ t('lightbox.keyFavourite') }} <kbd>I</kbd> {{ t('lightbox.keyInfo') }} <kbd>{{ t('lightbox.keyEsc') }}</kbd> {{ t('lightbox.keyClose') }}</p>
     </aside>
 
     <ShareLinkDialog

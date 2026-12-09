@@ -36,6 +36,7 @@ import {
   sectionTop,
   type PhotoZoom,
 } from '../lib/photoLayout'
+import { t } from '../i18n/photos'
 import { applyClick, clearSelection, emptySelection, type Selection } from '../lib/selection'
 import { navigate, useRoute } from '../router/useRoute'
 import { importUrl } from '../router/routes'
@@ -48,7 +49,7 @@ import { importUrl } from '../router/routes'
 
 const OVERSCAN = 600 // px rendered above and below the viewport
 const PAGE_LIMIT = 300
-const ZOOM_LABELS: Record<PhotoZoom, string> = { small: 'Small', medium: 'Medium', large: 'Large' }
+const zoomLabel = (z: PhotoZoom): string => (z === 'small' ? t('photos.zoomSmall') : z === 'medium' ? t('photos.zoomMedium') : t('photos.zoomLarge'))
 
 const { search } = useRoute()
 const source = computed(() => parsePhotosSource(search.value))
@@ -299,7 +300,7 @@ async function toggleFavorite(): Promise<void> {
   }
   if (changed.size > 0) pager.update((all) => all.map((it) => (changed.has(photoKey(it)) ? { ...it, favorite: add } : it)))
   if (firstError !== null) pushToast(describeError(firstError), { kind: 'error' })
-  else if (changed.size > 0) pushToast(add ? (changed.size === 1 ? 'Added to favourites' : `${changed.size} items added to favourites`) : 'Removed from favourites')
+  else if (changed.size > 0) pushToast(add ? t('photos.favAdded', { count: changed.size }) : t('photos.favRemoved'))
 }
 
 function downloadSelected(): void {
@@ -323,31 +324,31 @@ async function trashSelected(): Promise<void> {
   sel.value = clearSelection()
   if (gone.size > 0) pager.update((all) => all.filter((it) => !gone.has(photoKey(it))))
   if (trashed.length > 0) {
-    pushToast(trashed.length === 1 ? `“${trashed[0]?.item.name}” moved to trash` : `${trashed.length} items moved to trash`, {
+    pushToast(trashed.length === 1 ? t('photos.trashed', { name: trashed[0]?.item.name ?? '' }) : t('photos.trashedMany', { count: trashed.length }), {
       timeout: 10_000,
-      action: { label: 'Undo', run: () => undoTrash(trashed) },
+      action: { label: t('common.undo'), run: () => undoTrash(trashed) },
     })
     void loadSummary()
   }
   if (firstError !== null) {
-    pushToast(`${targets.length - trashed.length} item(s) could not be moved to trash: ${describeError(firstError)}`, { kind: 'error' })
+    pushToast(t('photos.trashFailed', { count: targets.length - trashed.length, error: describeError(firstError) }), { kind: 'error' })
   }
 }
 
 async function undoTrash(trashed: Array<{ spaceId: string; item: TrashItem }>): Promise<void> {
   let restored = 0
   let firstError: unknown = null
-  for (const t of trashed) {
+  for (const entry of trashed) {
     try {
-      await restoreTrashItem(t.spaceId, t.item.id)
+      await restoreTrashItem(entry.spaceId, entry.item.id)
       restored++
     } catch (e) {
       firstError ??= e
     }
   }
   if (alive && restored > 0) await reload()
-  if (firstError !== null) pushToast(`Could not restore everything: ${describeError(firstError)}`, { kind: 'error' })
-  else pushToast(restored === 1 ? 'Item restored' : `${restored} items restored`, { kind: 'success' })
+  if (firstError !== null) pushToast(t('photos.restoreFailed', { error: describeError(firstError) }), { kind: 'error' })
+  else pushToast(t('photos.restored', { count: restored }), { kind: 'success' })
 }
 
 // ---- Albums -------------------------------------------------------------------------------
@@ -358,9 +359,9 @@ const folderName = computed(() => {
   const s = source.value
   if (s.kind !== 'folder') return ''
   const segs = s.path.split('/').filter(Boolean)
-  return segs[segs.length - 1] ?? 'Folder'
+  return segs[segs.length - 1] ?? t('photos.folder')
 })
-const title = computed(() => (isAlbum.value ? albumName.value || 'Album' : isFolder.value ? folderName.value : 'Photos'))
+const title = computed(() => (isAlbum.value ? albumName.value || t('photos.album') : isFolder.value ? folderName.value : t('photos.title')))
 const single = computed(() => (sel.value.ids.size === 1 ? (selectedItems()[0] ?? null) : null))
 
 async function removeSelectedFromAlbum(): Promise<void> {
@@ -371,7 +372,7 @@ async function removeSelectedFromAlbum(): Promise<void> {
     const gone = new Set(targets.map(photoKey))
     sel.value = clearSelection()
     pager.update((all) => all.filter((it) => !gone.has(photoKey(it))))
-    pushToast(targets.length === 1 ? 'Removed from the album' : `${targets.length} items removed from the album`)
+    pushToast(t('photos.removedFromAlbum', { count: targets.length }))
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   }
@@ -384,7 +385,7 @@ async function makeCover(): Promise<void> {
     await setAlbumCover(albumId.value, refOf(it))
     if (albumView.value) albumView.value = { ...albumView.value, cover_id: it.id }
     sel.value = clearSelection()
-    pushToast('Cover changed', { kind: 'success' })
+    pushToast(t('photos.coverChanged'), { kind: 'success' })
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   }
@@ -397,7 +398,7 @@ async function rename(name: string): Promise<void> {
 
 async function removeAlbum(): Promise<void> {
   await deleteAlbum(albumId.value)
-  pushToast('Album deleted. Its photos were not touched.')
+  pushToast(t('photos.albumDeleted'))
   navigate(albumsTabUrl())
 }
 
@@ -432,7 +433,7 @@ async function onDrop(it: PhotoItem, e: DragEvent): Promise<void> {
   try {
     await reorderAlbum(albumId.value, orderPayload(next))
   } catch (err) {
-    pushToast(`Could not save the new order: ${describeError(err)}`, { kind: 'error' })
+    pushToast(t('photos.orderFailed', { error: describeError(err) }), { kind: 'error' })
     void reload()
   }
 }
@@ -504,51 +505,50 @@ const empty = computed(() => {
   if (busy.value || items.value.length > 0 || loadError.value) return false
   return isAlbum.value ? true : summary.value !== null && summary.value.total === 0
 })
-const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
 </script>
 
 <template>
   <section class="view" :style="{ '--photos-pad': `${pad}px` }">
     <header class="head" :class="{ selecting }">
       <template v-if="selecting">
-        <button type="button" class="icon-btn" aria-label="Clear selection" title="Clear selection (Esc)" @click="sel = clearSelection()">
+        <button type="button" class="icon-btn" :aria-label="t('photos.clearSelection')" :title="t('photos.clearSelectionEsc')" @click="sel = clearSelection()">
           <Icon name="x" />
         </button>
-        <span class="count" role="status">{{ sel.ids.size }} selected</span>
+        <span class="count" role="status">{{ t('photos.selected', { count: sel.ids.size }) }}</span>
         <span class="grow" />
         <button type="button" class="btn" :aria-pressed="allFavorite" @click="toggleFavorite">
-          <Icon name="star" :filled="allFavorite" />{{ allFavorite ? 'Unfavourite' : 'Favourite' }}
+          <Icon name="star" :filled="allFavorite" />{{ allFavorite ? t('photos.unfavourite') : t('photos.favourite') }}
         </button>
-        <button type="button" class="btn" @click="dialog = 'addToAlbum'"><Icon name="albumAdd" />Add to album…</button>
-        <button v-if="isAlbum && single" type="button" class="btn" @click="makeCover">Use as cover</button>
-        <button v-if="isAlbum" type="button" class="btn" @click="removeSelectedFromAlbum"><Icon name="x" />Remove from album</button>
-        <button type="button" class="btn" @click="downloadSelected"><Icon name="download" />Download</button>
-        <button type="button" class="btn" @click="trashSelected"><Icon name="trash" />Move to trash</button>
+        <button type="button" class="btn" @click="dialog = 'addToAlbum'"><Icon name="albumAdd" />{{ t('photos.addToAlbum') }}</button>
+        <button v-if="isAlbum && single" type="button" class="btn" @click="makeCover">{{ t('photos.useAsCover') }}</button>
+        <button v-if="isAlbum" type="button" class="btn" @click="removeSelectedFromAlbum"><Icon name="x" />{{ t('photos.removeFromAlbum') }}</button>
+        <button type="button" class="btn" @click="downloadSelected"><Icon name="download" />{{ t('photos.download') }}</button>
+        <button type="button" class="btn" @click="trashSelected"><Icon name="trash" />{{ t('photos.trash') }}</button>
       </template>
       <template v-else>
-        <a v-if="isAlbum || isFolder" class="back" :href="albumsTabUrl()" aria-label="Back to the albums" title="Back to the albums" @click.prevent="navigate(albumsTabUrl())">
+        <a v-if="isAlbum || isFolder" class="back" :href="albumsTabUrl()" :aria-label="t('photos.backToAlbums')" :title="t('photos.backToAlbums')" @click.prevent="navigate(albumsTabUrl())">
           <Icon name="arrowLeft" />
         </a>
         <h1>{{ title }}</h1>
-        <div v-if="!isAlbum && !isFolder" class="tabs" role="tablist" aria-label="Photos">
-          <button type="button" role="tab" :aria-selected="!showsAlbums" @click="navigate(timelineUrl())">Timeline</button>
-          <button type="button" role="tab" :aria-selected="showsAlbums" @click="navigate(albumsTabUrl())">Albums</button>
+        <div v-if="!isAlbum && !isFolder" class="tabs" role="tablist" :aria-label="t('photos.title')">
+          <button type="button" role="tab" :aria-selected="!showsAlbums" @click="navigate(timelineUrl())">{{ t('photos.timeline') }}</button>
+          <button type="button" role="tab" :aria-selected="showsAlbums" @click="navigate(albumsTabUrl())">{{ t('photos.albums') }}</button>
         </div>
         <span v-if="!showsAlbums && items.length > 0 && indexing > 0" class="note" role="status">
-          <Icon name="refresh" :size="14" class="spin" />Indexing {{ photosLabel(indexing) }}…
+          <Icon name="refresh" :size="14" class="spin" />{{ t('photos.indexing', { count: indexing }) }}
         </span>
         <span v-else-if="!showsAlbums && items.length > 0 && thumbsPending > 0" class="note" role="status">
-          <Icon name="refresh" :size="14" class="spin" />Generating thumbnails: {{ thumbsPending }} left
+          <Icon name="refresh" :size="14" class="spin" />{{ t('photos.thumbsLeft', { count: thumbsPending }) }}
         </span>
         <span class="grow" />
         <template v-if="isAlbum && albumView">
-          <button type="button" class="btn" @click="dialog = 'rename'"><Icon name="pencil" />Rename</button>
-          <button type="button" class="btn" @click="dialog = 'delete'"><Icon name="trash" />Delete album</button>
+          <button type="button" class="btn" @click="dialog = 'rename'"><Icon name="pencil" />{{ t('photos.rename') }}</button>
+          <button type="button" class="btn" @click="dialog = 'delete'"><Icon name="trash" />{{ t('photos.deleteAlbum') }}</button>
         </template>
-        <button v-if="fromDate && !showsAlbums" type="button" class="btn" @click="reload()"><Icon name="arrowUp" />Jump to newest</button>
-        <div v-if="!showsAlbums" class="zoom" role="group" aria-label="Thumbnail size">
+        <button v-if="fromDate && !showsAlbums" type="button" class="btn" @click="reload()"><Icon name="arrowUp" />{{ t('photos.jumpNewest') }}</button>
+        <div v-if="!showsAlbums" class="zoom" role="group" :aria-label="t('photos.zoomGroup')">
           <button v-for="z in PHOTO_ZOOMS" :key="z" type="button" :aria-pressed="photoZoom === z" @click="setZoom(z)">
-            {{ ZOOM_LABELS[z] }}
+            {{ zoomLabel(z) }}
           </button>
         </div>
       </template>
@@ -559,8 +559,8 @@ const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
     <SkippedNotice v-if="!showsAlbums" :spaces="skipped" />
     <div v-if="stale && !showsAlbums" class="alert alert-info fresh" role="status">
       <Icon name="photos" :size="16" />
-      <span>New photos are available.</span>
-      <button type="button" class="btn" @click="reload()">Refresh</button>
+      <span>{{ t('photos.fresh') }}</span>
+      <button type="button" class="btn" @click="reload()">{{ t('photos.refresh') }}</button>
     </div>
 
     <div v-show="!showsAlbums" class="body">
@@ -570,28 +570,28 @@ const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
           <template v-for="(b, k) in visible" :key="firstBlock + k">
             <div v-if="b.kind === 'row'" class="blk" :style="{ transform: `translateY(${b.y}px)`, height: `${b.h}px` }">
               <PhotoTile
-                v-for="t in b.tiles"
-                :key="photoKey(items[t.i] as PhotoItem)"
-                :item="items[t.i] as PhotoItem"
-                :x="t.x"
-                :w="t.w"
+                v-for="tile in b.tiles"
+                :key="photoKey(items[tile.i] as PhotoItem)"
+                :item="items[tile.i] as PhotoItem"
+                :x="tile.x"
+                :w="tile.w"
                 :h="b.h"
-                :selected="sel.ids.has(photoKey(items[t.i] as PhotoItem))"
+                :selected="sel.ids.has(photoKey(items[tile.i] as PhotoItem))"
                 :selecting="selecting"
                 :draggable="isAlbum"
-                :dropping="dropKey === photoKey(items[t.i] as PhotoItem)"
-                @activate="onActivate(items[t.i] as PhotoItem, $event)"
-                @check="select(items[t.i] as PhotoItem, $event, true)"
-                @dragstart="onDragStart(items[t.i] as PhotoItem, $event)"
-                @dragover="onDragOver(items[t.i] as PhotoItem, $event)"
+                :dropping="dropKey === photoKey(items[tile.i] as PhotoItem)"
+                @activate="onActivate(items[tile.i] as PhotoItem, $event)"
+                @check="select(items[tile.i] as PhotoItem, $event, true)"
+                @dragstart="onDragStart(items[tile.i] as PhotoItem, $event)"
+                @dragover="onDragOver(items[tile.i] as PhotoItem, $event)"
                 @dragend="onDragEnd"
-                @drop="onDrop(items[t.i] as PhotoItem, $event)"
+                @drop="onDrop(items[tile.i] as PhotoItem, $event)"
               />
             </div>
             <div v-else-if="b.kind === 'day'" class="blk day" :style="{ transform: `translateY(${b.y}px)`, height: `${b.h}px` }">
               <h2>{{ b.label }}</h2>
-              <span v-if="b.count !== null" class="muted">{{ b.count === 1 ? '1 item' : `${b.count} items` }}</span>
-              <button type="button" class="pick" :aria-label="`Select all photos of ${b.label}`" @click="selectDay(b.sec)">Select</button>
+              <span v-if="b.count !== null" class="muted">{{ t('photos.items', { count: b.count }) }}</span>
+              <button type="button" class="pick" :aria-label="t('photos.selectDayAria', { label: b.label })" @click="selectDay(b.sec)">{{ t('photos.selectDay') }}</button>
             </div>
             <div v-else class="blk month" :style="{ transform: `translateY(${b.y}px)`, height: `${b.h}px` }">
               <h2>{{ b.label }}</h2>
@@ -600,7 +600,7 @@ const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
           <div v-if="!done && items.length > 0" class="more" :style="{ transform: `translateY(${layout.height}px)` }">
             <template v-if="loadError">
               <span>{{ loadError }}</span>
-              <button type="button" class="btn" @click="pager.loadNext()">Try again</button>
+              <button type="button" class="btn" @click="pager.loadNext()">{{ t('photos.tryAgain') }}</button>
             </template>
             <Icon v-else name="refresh" :size="20" class="spin" />
           </div>
@@ -609,45 +609,45 @@ const photosLabel = (n: number): string => (n === 1 ? '1 photo' : `${n} photos`)
 
       <div v-if="busy" class="state" aria-busy="true">
         <Icon name="refresh" :size="28" class="spin" />
-        <p>Loading…</p>
+        <p>{{ t('photos.loading') }}</p>
       </div>
       <div v-else-if="loadError && items.length === 0" class="state" role="alert">
         <Icon name="alert" :size="32" />
         <p>{{ loadError }}</p>
-        <button type="button" class="btn" @click="reload()">Try again</button>
+        <button type="button" class="btn" @click="reload()">{{ t('photos.tryAgain') }}</button>
       </div>
       <div v-else-if="empty && !isAlbum && indexing > 0" class="state">
         <Icon name="refresh" :size="36" class="spin" />
-        <p class="big">Your photos are being indexed</p>
-        <p>{{ photosLabel(indexing) }} {{ indexing === 1 ? 'is' : 'are' }} being indexed. They will appear here shortly.</p>
+        <p class="big">{{ t('photos.indexingTitle') }}</p>
+        <p>{{ t('photos.indexingBody', { count: indexing }) }}</p>
       </div>
       <div v-else-if="empty && !isAlbum && thumbsPending > 0" class="state">
         <Icon name="refresh" :size="36" class="spin" />
-        <p class="big">Thumbnails are being generated</p>
-        <p>{{ photosLabel(thumbsPending) }} {{ thumbsPending === 1 ? 'is' : 'are' }} being processed. They will appear here shortly.</p>
+        <p class="big">{{ t('photos.thumbsTitle') }}</p>
+        <p>{{ t('photos.thumbsBody', { count: thumbsPending }) }}</p>
       </div>
       <div v-else-if="empty && isAlbum" class="state">
         <Icon name="album" :size="40" />
-        <p class="big">This album is empty.</p>
-        <p>Select photos in the timeline and choose “Add to album…”, or open a photo and use the album button.</p>
+        <p class="big">{{ t('photos.albumEmpty') }}</p>
+        <p>{{ t('photos.albumEmptyHint') }}</p>
       </div>
       <div v-else-if="empty && isFolder" class="state">
         <Icon name="photos" :size="40" />
-        <p class="big">No photos in this folder.</p>
+        <p class="big">{{ t('photos.folderEmpty') }}</p>
       </div>
       <div v-else-if="empty" class="state">
         <Icon name="photos" :size="40" />
-        <p class="big">No photos yet. Add a space containing images or upload some.</p>
-        <a class="btn" :href="importUrl()" @click.prevent="navigate(importUrl())"><Icon name="download" :size="16" />Import from Google Takeout</a>
+        <p class="big">{{ t('photos.none') }}</p>
+        <a class="btn" :href="importUrl()" @click.prevent="navigate(importUrl())"><Icon name="download" :size="16" />{{ t('photos.importTakeout') }}</a>
       </div>
 
       <PhotosScrubber v-if="summary && summary.months.length > 0 && !isAlbum" :months="summary.months" @jump="onJump" />
     </div>
 
     <AlbumPickerDialog v-if="dialog === 'addToAlbum'" :items="selectedItems().map(refOf)" @close="dialog = null" @added="sel = clearSelection()" />
-    <NameDialog v-if="dialog === 'rename'" title="Rename album" label="Album name" confirm="Rename" :initial="albumName" :action="rename" @close="dialog = null" />
-    <ConfirmDialog v-if="dialog === 'delete'" title="Delete this album?" confirm="Delete album" :action="removeAlbum" @close="dialog = null">
-      <p>“{{ albumName }}” will be deleted. The photos stay where they are: nothing is removed from your folders.</p>
+    <NameDialog v-if="dialog === 'rename'" :title="t('photos.renameAlbum')" :label="t('photos.albumName')" :confirm="t('photos.rename')" :initial="albumName" :action="rename" @close="dialog = null" />
+    <ConfirmDialog v-if="dialog === 'delete'" :title="t('photos.deleteAsk')" :confirm="t('photos.deleteAlbum')" :action="removeAlbum" @close="dialog = null">
+      <p>{{ t('photos.deleteMsg', { name: albumName }) }}</p>
     </ConfirmDialog>
   </section>
 </template>

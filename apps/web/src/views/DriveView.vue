@@ -33,6 +33,7 @@ import {
   type Selection,
 } from '../lib/selection'
 import { sortNodes, type SortKey } from '../lib/sorting'
+import { t } from '../i18n/drive'
 import { driveUrl } from '../router/routes'
 import { navigate, onLinkClick } from '../router/useRoute'
 
@@ -127,9 +128,11 @@ const order = computed(() => sorted.value.map((n) => n.id))
 const nodeById = computed(() => new Map(nodes.value.map((n) => [n.id, n])))
 
 const trail = computed(() => crumbs(props.path))
-const title = computed(() => trail.value[trail.value.length - 1]?.name ?? space.value?.name ?? 'Drive')
+const title = computed(() => trail.value[trail.value.length - 1]?.name ?? space.value?.name ?? t('drive.title'))
 
-const sortLabels: Record<SortKey, string> = { name: 'Name', size: 'Size', mtime: 'Modified' }
+function sortLabel(k: SortKey): string {
+  return k === 'name' ? t('drive.sortName') : k === 'size' ? t('drive.sortSize') : t('drive.sortModified')
+}
 
 // ---- Selection -------------------------------------------------------------------------
 
@@ -343,8 +346,7 @@ async function toggleFavorite(): Promise<void> {
   if (changed.size > 0) nodes.value = nodes.value.map((n) => (changed.has(n.id) ? { ...n, favorite: add } : n))
   if (firstError !== null) pushToast(describeError(firstError), { kind: 'error' })
   else if (changed.size > 0) {
-    const count = changed.size === 1 ? 'Added to favourites' : `${changed.size} items added to favourites`
-    pushToast(add ? count : 'Removed from favourites')
+    pushToast(add ? t('drive.favAdded', { count: changed.size }) : t('drive.favRemoved'))
   }
 }
 
@@ -360,32 +362,32 @@ function itemMenu(targets: FsNode[]): MenuItem[] {
   const one = targets.length === 1 ? (targets[0] as FsNode) : null
   const items: MenuItem[] = []
   if (one) {
-    if (one.kind === 'folder') items.push({ id: 'open', label: 'Open', icon: 'folder' })
+    if (one.kind === 'folder') items.push({ id: 'open', label: t('menu.open'), icon: 'folder' })
     else if (opensInline(one.name)) {
-      items.push({ id: 'open', label: 'Open in new tab', icon: 'external' })
-      items.push({ id: 'download', label: 'Download', icon: 'download' })
-    } else items.push({ id: 'download', label: 'Download', icon: 'download' })
+      items.push({ id: 'open', label: t('menu.openNewTab'), icon: 'external' })
+      items.push({ id: 'download', label: t('menu.download'), icon: 'download' })
+    } else items.push({ id: 'download', label: t('menu.download'), icon: 'download' })
   }
   const fav = allFavorite(targets)
   items.push({
     id: 'favorite',
-    label: fav ? 'Remove from favourites' : 'Add to favourites',
+    label: fav ? t('common.removeFavourite') : t('common.addFavourite'),
     icon: 'star',
     separator: items.length > 0,
   })
-  if (one) items.push({ id: 'share', label: 'Share link…', icon: 'link' })
-  if (one?.kind === 'file') items.push({ id: 'versions', label: 'Versions…', icon: 'clock' })
-  items.push({ id: 'rename', label: 'Rename', icon: 'pencil', hint: 'F2', disabled: writeDisabled() || !one })
-  items.push({ id: 'move', label: 'Move to…', icon: 'folderMove', disabled: writeDisabled() })
-  items.push({ id: 'trash', label: 'Move to trash', icon: 'trash', hint: 'Del', danger: true, disabled: writeDisabled(), separator: true })
+  if (one) items.push({ id: 'share', label: t('menu.share'), icon: 'link' })
+  if (one?.kind === 'file') items.push({ id: 'versions', label: t('menu.versions'), icon: 'clock' })
+  items.push({ id: 'rename', label: t('menu.rename'), icon: 'pencil', hint: 'F2', disabled: writeDisabled() || !one })
+  items.push({ id: 'move', label: t('menu.moveTo'), icon: 'folderMove', disabled: writeDisabled() })
+  items.push({ id: 'trash', label: t('menu.trash'), icon: 'trash', hint: t('menu.keyDelete'), danger: true, disabled: writeDisabled(), separator: true })
   return items
 }
 
 function backgroundMenu(): MenuItem[] {
   return [
-    { id: 'newFolder', label: 'New folder', icon: 'folderPlus', disabled: writeDisabled() },
-    { id: 'upload', label: 'Upload files…', icon: 'upload', disabled: writeDisabled() },
-    { id: 'rescan', label: 'Rescan this folder', icon: 'refresh', separator: true },
+    { id: 'newFolder', label: t('menu.newFolder'), icon: 'folderPlus', disabled: writeDisabled() },
+    { id: 'upload', label: t('menu.upload'), icon: 'upload', disabled: writeDisabled() },
+    { id: 'rescan', label: t('menu.rescan'), icon: 'refresh', separator: true },
   ]
 }
 
@@ -457,8 +459,8 @@ function openNewMenu(e: MouseEvent): void {
   openBelow(
     e.currentTarget as HTMLElement,
     [
-      { id: 'newFolder', label: 'New folder', icon: 'folderPlus' },
-      { id: 'upload', label: 'Upload files…', icon: 'upload' },
+      { id: 'newFolder', label: t('menu.newFolder'), icon: 'folderPlus' },
+      { id: 'upload', label: t('menu.upload'), icon: 'upload' },
     ],
     runAction,
   )
@@ -466,9 +468,9 @@ function openNewMenu(e: MouseEvent): void {
 
 function openSortMenu(e: MouseEvent): void {
   const keys: SortKey[] = ['name', 'size', 'mtime']
-  const items: MenuItem[] = keys.map((k) => ({ id: `key:${k}`, label: sortLabels[k], checked: sortKey.value === k }))
-  items.push({ id: 'dir:asc', label: 'Ascending', checked: sortDir.value === 'asc', separator: true })
-  items.push({ id: 'dir:desc', label: 'Descending', checked: sortDir.value === 'desc' })
+  const items: MenuItem[] = keys.map((k) => ({ id: `key:${k}`, label: sortLabel(k), checked: sortKey.value === k }))
+  items.push({ id: 'dir:asc', label: t('drive.ascending'), checked: sortDir.value === 'asc', separator: true })
+  items.push({ id: 'dir:desc', label: t('drive.descending'), checked: sortDir.value === 'desc' })
   openBelow(
     e.currentTarget as HTMLElement,
     items,
@@ -527,13 +529,12 @@ async function doMove(items: FsNode[], destination: string): Promise<void> {
   }
   await load(true)
   if (moved > 0) {
-    const label = moved === 1 ? '1 item' : `${moved} items`
-    pushToast(`Moved ${label} to ${destination}`, { kind: 'success' })
+    pushToast(t('drive.moved', { count: moved, destination }), { kind: 'success' })
   }
   // Stay in the dialog when nothing could be moved; otherwise report the rest and close.
   if (firstError !== null) {
     if (moved === 0) throw firstError
-    pushToast(`${items.length - moved} item(s) could not be moved: ${describeError(firstError)}`, { kind: 'error' })
+    pushToast(t('drive.moveFailed', { count: items.length - moved, error: describeError(firstError) }), { kind: 'error' })
   }
 }
 
@@ -553,13 +554,13 @@ async function trashSelected(): Promise<void> {
   sel.value = clearSelection()
   await load(true)
   if (trashed.length > 0) {
-    pushToast(trashed.length === 1 ? `“${trashed[0]?.name}” moved to trash` : `${trashed.length} items moved to trash`, {
+    pushToast(trashed.length === 1 ? t('drive.trashed', { name: trashed[0]?.name ?? '' }) : t('drive.trashedMany', { count: trashed.length }), {
       timeout: 10_000,
-      action: { label: 'Undo', run: () => undoTrash(spaceId, trashed) },
+      action: { label: t('common.undo'), run: () => undoTrash(spaceId, trashed) },
     })
   }
   if (firstError !== null) {
-    pushToast(`${targets.length - trashed.length} item(s) could not be moved to trash: ${describeError(firstError)}`, {
+    pushToast(t('drive.trashFailed', { count: targets.length - trashed.length, error: describeError(firstError) }), {
       kind: 'error',
     })
   }
@@ -568,17 +569,17 @@ async function trashSelected(): Promise<void> {
 async function undoTrash(spaceId: string, items: TrashItem[]): Promise<void> {
   let restored = 0
   let firstError: unknown = null
-  for (const t of items) {
+  for (const trashedItem of items) {
     try {
-      await restoreTrashItem(spaceId, t.id)
+      await restoreTrashItem(spaceId, trashedItem.id)
       restored++
     } catch (e) {
       firstError ??= e
     }
   }
   if (props.spaceId === spaceId) await load(true)
-  if (firstError !== null) pushToast(`Could not restore everything: ${describeError(firstError)}`, { kind: 'error' })
-  else pushToast(restored === 1 ? 'Item restored' : `${restored} items restored`, { kind: 'success' })
+  if (firstError !== null) pushToast(t('drive.restoreFailed', { error: describeError(firstError) }), { kind: 'error' })
+  else pushToast(t('drive.restored', { count: restored }), { kind: 'success' })
 }
 
 // ---- Rescan ----------------------------------------------------------------------------
@@ -592,7 +593,7 @@ async function rescan(): Promise<void> {
     const st = await scanSpace(props.spaceId, props.path, true)
     const changes = st.added + st.updated + st.removed + st.moved
     pushToast(
-      changes === 0 ? 'Scan finished: nothing changed' : `Scan finished: ${st.added} added, ${st.updated} updated, ${st.removed} removed`,
+      changes === 0 ? t('drive.scanNoChange') : t('drive.scanDone', { added: st.added, updated: st.updated, removed: st.removed }),
       { kind: 'success' },
     )
     await load(true)
@@ -629,7 +630,7 @@ function askConflict(file: File, remaining: number): Promise<{ choice: ConflictC
 async function startUpload(list: readonly File[]): Promise<void> {
   if (list.length === 0) return
   if (!canWrite.value) {
-    pushToast('Uploads are not possible: this space is read-only, offline or suspended.', { kind: 'error' })
+    pushToast(t('drive.uploadBlocked'), { kind: 'error' })
     return
   }
   // The server renames a taken name silently, so files that would collide with a file of the folder
@@ -638,7 +639,7 @@ async function startUpload(list: readonly File[]): Promise<void> {
   const path = props.path
   const plan = await planConflicts(list, nodes.value, askConflict)
   if (spaceId !== props.spaceId || path !== props.path) {
-    pushToast('Upload canceled: you left the folder.', { kind: 'error' })
+    pushToast(t('drive.uploadCanceled'), { kind: 'error' })
     return
   }
   addUploads(spaceId, path, [...plan.plain, ...plan.keep])
@@ -697,7 +698,7 @@ function onDrop(e: DragEvent): void {
   } else {
     dropped.push(...Array.from(e.dataTransfer?.files ?? []))
   }
-  if (skippedFolders > 0) pushToast('Folders cannot be uploaded yet: only files were added.', { kind: 'error' })
+  if (skippedFolders > 0) pushToast(t('drive.foldersSkipped'), { kind: 'error' })
   void startUpload(dropped)
 }
 
@@ -725,8 +726,8 @@ onMounted(() => {
   >
     <div class="head">
       <div class="titles">
-        <nav aria-label="Breadcrumb" class="crumbs">
-          <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? 'Space' }}</a>
+        <nav :aria-label="t('drive.breadcrumb')" class="crumbs">
+          <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? t('drive.space') }}</a>
           <template v-for="(c, i) in trail" :key="c.path">
             <Icon name="chevronRight" :size="14" />
             <span v-if="i === trail.length - 1" aria-current="page">{{ c.name }}</span>
@@ -737,20 +738,20 @@ onMounted(() => {
       </div>
       <div class="tools">
         <button type="button" class="btn btn-primary" aria-haspopup="menu" :disabled="!canWrite" @click="openNewMenu">
-          <Icon name="plus" :size="16" />New
+          <Icon name="plus" :size="16" />{{ t('drive.new') }}
         </button>
         <button type="button" class="btn" :disabled="scanning" @click="rescan">
-          <Icon name="refresh" :size="16" :class="{ spin: scanning }" />{{ scanning ? 'Scanning…' : 'Rescan' }}
+          <Icon name="refresh" :size="16" :class="{ spin: scanning }" />{{ scanning ? t('drive.scanning') : t('drive.rescan') }}
         </button>
         <button type="button" class="btn" aria-haspopup="menu" @click="openSortMenu">
-          {{ sortLabels[sortKey] }}
+          {{ sortLabel(sortKey) }}
           <Icon :name="sortDir === 'asc' ? 'arrowUp' : 'arrowDown'" :size="14" />
         </button>
-        <div class="seg" role="group" aria-label="Layout">
-          <button type="button" aria-label="Grid" :aria-pressed="viewMode === 'grid'" @click="viewMode = 'grid'">
+        <div class="seg" role="group" :aria-label="t('drive.layout')">
+          <button type="button" :aria-label="t('drive.grid')" :aria-pressed="viewMode === 'grid'" @click="viewMode = 'grid'">
             <Icon name="grid" :size="16" />
           </button>
-          <button type="button" aria-label="List" :aria-pressed="viewMode === 'list'" @click="viewMode = 'list'">
+          <button type="button" :aria-label="t('drive.list')" :aria-pressed="viewMode === 'list'" @click="viewMode = 'list'">
             <Icon name="list" :size="16" />
           </button>
         </div>
@@ -759,16 +760,16 @@ onMounted(() => {
 
     <div v-if="status === 'offline'" class="banner alert alert-warn" role="status">
       <Icon name="alert" :size="16" />
-      <span>This space is offline. You see the last known content; changes and uploads are disabled until the disk is back.</span>
+      <span>{{ t('drive.offline') }}</span>
     </div>
     <div v-else-if="status === 'suspended'" class="banner alert alert-warn" role="status">
       <Icon name="alert" :size="16" />
-      <span>This space is suspended: a scan found many missing files. Check the disk, then rescan the whole space to confirm.</span>
+      <span>{{ t('drive.suspended') }}</span>
     </div>
     <div v-else-if="space?.read_only" class="banner alert alert-info" role="status">
       <Icon name="lock" :size="16" />
-      <span v-if="space.read_only_reason === 'mount'">This disk is mounted read-only: you can browse and download, not change files.</span>
-      <span v-else>This space is read-only.</span>
+      <span v-if="space.read_only_reason === 'mount'">{{ t('drive.readOnlyMount') }}</span>
+      <span v-else>{{ t('drive.readOnly') }}</span>
     </div>
 
     <div v-if="loadError" class="state" role="alert">
@@ -776,37 +777,37 @@ onMounted(() => {
       <p>{{ loadError.message }}</p>
       <div class="state-actions">
         <a v-if="loadError.notFound && path !== '/'" class="btn" :href="driveUrl(spaceId, parentOf(path))" @click="onLinkClick($event, driveUrl(spaceId, parentOf(path)))">
-          Go to parent folder
+          {{ t('drive.goParent') }}
         </a>
-        <button type="button" class="btn" @click="load()">Try again</button>
+        <button type="button" class="btn" @click="load()">{{ t('common.tryAgain') }}</button>
       </div>
     </div>
     <div v-else-if="loading && nodes.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
-      <p>Loading…</p>
+      <p>{{ t('common.loading') }}</p>
     </div>
     <div v-else-if="nodes.length === 0" class="state">
       <Icon name="folder" :size="40" />
-      <p class="big">This folder is empty</p>
-      <p v-if="canWrite">Drop files here, or use New to upload files or create a folder.</p>
+      <p class="big">{{ t('drive.emptyFolder') }}</p>
+      <p v-if="canWrite">{{ t('drive.emptyHint') }}</p>
       <div v-if="canWrite" class="state-actions">
-        <button type="button" class="btn btn-primary" @click="fileInput?.click()"><Icon name="upload" :size="16" />Upload files</button>
-        <button type="button" class="btn" @click="dialog = { kind: 'newFolder' }"><Icon name="folderPlus" :size="16" />New folder</button>
+        <button type="button" class="btn btn-primary" @click="fileInput?.click()"><Icon name="upload" :size="16" />{{ t('drive.uploadFiles') }}</button>
+        <button type="button" class="btn" @click="dialog = { kind: 'newFolder' }"><Icon name="folderPlus" :size="16" />{{ t('drive.newFolder') }}</button>
       </div>
     </div>
 
     <div v-else class="scroll" @click="onBackgroundClick" @contextmenu="onBackgroundMenu">
       <div v-if="viewMode === 'list'" class="list-head" role="presentation">
-        <span>Name</span>
-        <span class="r">Size</span>
-        <span class="d">Modified</span>
+        <span>{{ t('drive.colName') }}</span>
+        <span class="r">{{ t('drive.colSize') }}</span>
+        <span class="d">{{ t('drive.colModified') }}</span>
       </div>
       <div
         ref="listEl"
         class="items"
         :class="viewMode"
         role="listbox"
-        :aria-label="`Contents of ${title}`"
+        :aria-label="t('drive.contents', { title })"
         aria-multiselectable="true"
         tabindex="0"
         :aria-activedescendant="sel.focus ? `item-${sel.focus}` : undefined"
@@ -817,7 +818,7 @@ onMounted(() => {
       >
         <template v-if="viewMode === 'grid'">
           <div v-if="folders.length > 0" role="presentation" class="group">
-            <h2 class="group-title" role="presentation">Folders</h2>
+            <h2 class="group-title" role="presentation">{{ t('drive.folders') }}</h2>
             <div class="grid folders" role="presentation">
               <NodeItem
                 v-for="n in folders"
@@ -834,7 +835,7 @@ onMounted(() => {
             </div>
           </div>
           <div v-if="files.length > 0" role="presentation" class="group">
-            <h2 class="group-title" role="presentation">Files</h2>
+            <h2 class="group-title" role="presentation">{{ t('drive.files') }}</h2>
             <div class="grid files" role="presentation">
               <NodeItem
                 v-for="n in files"
@@ -867,38 +868,38 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="selectedNodes.length > 0" class="bar" role="toolbar" aria-label="Actions on the selection">
-      <span class="count">{{ selectedNodes.length }} selected</span>
-      <button v-if="single && single.kind === 'file'" type="button" aria-label="Download" title="Download" @click="downloadNode(single)">
+    <div v-if="selectedNodes.length > 0" class="bar" role="toolbar" :aria-label="t('drive.selectionActions')">
+      <span class="count">{{ t('drive.selected', { count: selectedNodes.length }) }}</span>
+      <button v-if="single && single.kind === 'file'" type="button" :aria-label="t('drive.download')" :title="t('drive.download')" @click="downloadNode(single)">
         <Icon name="download" />
       </button>
       <button
         type="button"
-        :aria-label="allFavorite(selectedNodes) ? 'Remove from favourites' : 'Add to favourites'"
-        :title="allFavorite(selectedNodes) ? 'Remove from favourites' : 'Add to favourites'"
+        :aria-label="allFavorite(selectedNodes) ? t('common.removeFavourite') : t('common.addFavourite')"
+        :title="allFavorite(selectedNodes) ? t('common.removeFavourite') : t('common.addFavourite')"
         :aria-pressed="allFavorite(selectedNodes)"
         @click="toggleFavorite"
       >
         <Icon name="star" :filled="allFavorite(selectedNodes)" />
       </button>
-      <button type="button" aria-label="Rename (F2)" title="Rename (F2)" :disabled="!single || !canWrite" @click="startRename">
+      <button type="button" :aria-label="t('drive.renameF2')" :title="t('drive.renameF2')" :disabled="!single || !canWrite" @click="startRename">
         <Icon name="pencil" />
       </button>
-      <button type="button" aria-label="Move to…" title="Move to…" :disabled="!canWrite" @click="startMove">
+      <button type="button" :aria-label="t('drive.moveTo')" :title="t('drive.moveTo')" :disabled="!canWrite" @click="startMove">
         <Icon name="folderMove" />
       </button>
-      <button type="button" aria-label="Move to trash (Delete)" title="Move to trash (Delete)" :disabled="!canWrite" @click="trashSelected">
+      <button type="button" :aria-label="t('drive.trashDelete')" :title="t('drive.trashDelete')" :disabled="!canWrite" @click="trashSelected">
         <Icon name="trash" />
       </button>
       <span class="vsep" />
-      <button type="button" aria-label="Clear selection" title="Clear selection" @click="sel = clearSelection()">
+      <button type="button" :aria-label="t('drive.clearSelection')" :title="t('drive.clearSelection')" @click="sel = clearSelection()">
         <Icon name="x" />
       </button>
     </div>
 
     <div v-if="dragging" class="drop" aria-hidden="true">
       <Icon name="upload" :size="36" />
-      <span>Drop files to upload to “{{ title }}”</span>
+      <span>{{ t('drive.dropToUpload', { title }) }}</span>
     </div>
 
     <input ref="fileInput" class="visually-hidden" type="file" multiple tabindex="-1" aria-hidden="true" @change="onFilesPicked" />
@@ -907,18 +908,18 @@ onMounted(() => {
 
     <NameDialog
       v-if="dialog?.kind === 'newFolder'"
-      title="New folder"
-      label="Folder name"
-      confirm="Create"
+      :title="t('drive.newFolder')"
+      :label="t('drive.folderName')"
+      :confirm="t('drive.create')"
       :action="doNewFolder"
       @close="dialog = null"
     />
     <NameDialog
       v-else-if="dialog?.kind === 'rename'"
       :key="dialog.node.id"
-      title="Rename"
-      label="New name"
-      confirm="Rename"
+      :title="t('drive.rename')"
+      :label="t('drive.newName')"
+      :confirm="t('drive.rename')"
       :initial="dialog.node.name"
       :action="(name) => doRename((dialog as { node: FsNode }).node, name)"
       @close="dialog = null"
@@ -942,7 +943,7 @@ onMounted(() => {
     <MoveDialog
       v-else-if="dialog?.kind === 'move'"
       :space-id="spaceId"
-      :space-name="space?.name ?? 'Space'"
+      :space-name="space?.name ?? t('drive.space')"
       :items="dialog.items"
       :start="path"
       :action="(dest) => doMove((dialog as { items: FsNode[] }).items, dest)"

@@ -5,6 +5,7 @@ import { listAudit } from '../../api/links'
 import type { AuditEvent } from '../../api/types'
 import { useInstanceStatus } from '../../composables/useInstanceStatus'
 import { loadProfile, useProfile } from '../../composables/useProfile'
+import { t } from '../../i18n/settings'
 import { formatDate, formatDateTime } from '../../lib/format'
 import { relativeTime } from '../../lib/inbox'
 import { actionLabel, actorLabel, eventSubject } from '../../lib/links'
@@ -66,22 +67,22 @@ const summary = computed(() =>
 </script>
 
 <template>
-  <TabHeader title="Security" description="Password, two-factor authentication and what happened lately." />
+  <TabHeader :title="t('tab.security.label')" :description="t('tab.security.description')" />
 
-  <section class="summary" :class="summary.ok ? 'good' : 'warn'" aria-label="Security summary" role="status">
+  <section class="summary" :class="summary.ok ? 'good' : 'warn'" :aria-label="t('security.summaryAria')" role="status">
     <Icon :name="summary.ok ? 'check' : 'alert'" :size="22" />
     <div class="text">
-      <strong>{{ summary.ok ? 'All good' : summary.warnings.length === 1 ? '1 thing needs attention' : `${summary.warnings.length} things need attention` }}</strong>
+      <strong>{{ summary.ok ? t('security.allGood') : t('security.attention', { count: summary.warnings.length }) }}</strong>
       <ul v-if="!summary.ok">
         <li v-for="w in summary.warnings" :key="w">{{ w }}</li>
       </ul>
-      <p v-else>Two-factor authentication is on, and nothing looks unusual.</p>
+      <p v-else>{{ t('security.allGoodText') }}</p>
       <p class="facts">
-        <span>Two-factor authentication: on</span>
-        <span v-if="recoveryCodes !== null">{{ recoveryCodes }} unused recovery {{ recoveryCodes === 1 ? 'code' : 'codes' }}</span>
-        <span v-if="sessionCount !== null">{{ sessionCount }} {{ sessionCount === 1 ? 'session' : 'sessions' }}</span>
-        <span v-if="profile?.password_changed_at">Password changed {{ formatDate(profile.password_changed_at) }}</span>
-        <span v-if="profile?.totp_enrolled_at">Authenticator set up {{ formatDate(profile.totp_enrolled_at) }}</span>
+        <span>{{ t('security.factTwoFactor') }}</span>
+        <span v-if="recoveryCodes !== null">{{ t('security.factCodes', { count: recoveryCodes }) }}</span>
+        <span v-if="sessionCount !== null">{{ t('security.factSessions', { count: sessionCount }) }}</span>
+        <span v-if="profile?.password_changed_at">{{ t('security.factPassword', { date: formatDate(profile.password_changed_at) }) }}</span>
+        <span v-if="profile?.totp_enrolled_at">{{ t('security.factAuthenticator', { date: formatDate(profile.totp_enrolled_at) }) }}</span>
       </p>
     </div>
   </section>
@@ -89,15 +90,15 @@ const summary = computed(() =>
   <PasswordSection @changed="onCredentialsChanged" />
   <TwoFactorSection @changed="onCredentialsChanged" />
 
-  <SettingsCard title="Recent activity" description="The latest events on this instance.">
-    <p v-if="recentFailed" class="muted">The activity could not be loaded.</p>
-    <p v-else-if="recent === null" class="muted" role="status">Loading…</p>
-    <p v-else-if="recent.length === 0" class="muted">Nothing recorded yet.</p>
+  <SettingsCard :title="t('security.recentTitle')" :description="t('security.recentDescription')">
+    <p v-if="recentFailed" class="muted">{{ t('security.recentFailed') }}</p>
+    <p v-else-if="recent === null" class="muted" role="status">{{ t('common.loading') }}</p>
+    <p v-else-if="recent.length === 0" class="muted">{{ t('security.recentEmpty') }}</p>
     <ul v-else class="events">
       <li v-for="e in recent" :key="e.id">
         <span class="what">
           {{ actionLabel(e.action) }}
-          <span v-if="e.result !== 'ok'" class="res">{{ e.result === 'denied' ? 'refused' : 'failed' }}</span>
+          <span v-if="e.result !== 'ok'" class="res">{{ e.result === 'denied' ? t('activity.refused') : t('activity.failed') }}</span>
         </span>
         <span class="meta">
           {{ actorLabel(e.actor) }}<template v-if="eventSubject(e)"> · {{ eventSubject(e) }}</template>
@@ -105,7 +106,7 @@ const summary = computed(() =>
         <span class="when" :title="formatDateTime(e.at)">{{ relativeTime(e.at) }}</span>
       </li>
     </ul>
-    <a class="all" :href="activityUrl()" @click="onLinkClick($event, activityUrl())">See all activity</a>
+    <a class="all" :href="activityUrl()" @click="onLinkClick($event, activityUrl())">{{ t('security.seeAll') }}</a>
   </SettingsCard>
 </template>
 
