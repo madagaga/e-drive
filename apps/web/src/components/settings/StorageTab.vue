@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { clearThumbnailCache, getStorage } from '../../api/settings'
+import { clearThumbnailCache, getStorage, type SpaceDisk } from '../../api/settings'
 import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
 import { pushToast } from '../../composables/useToasts'
 import { t } from '../../i18n/settings'
 import { formatDateTime, formatSize } from '../../lib/format'
-import { usedPercent } from '../../lib/settings'
+import { gaugePercent } from '../../lib/settings'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
@@ -41,8 +41,9 @@ async function clearCache(): Promise<void> {
   void refreshInstanceStatus()
 }
 
-function pct(used: number, total: number): number {
-  return Math.round(usedPercent(used, total))
+/** What the space holds against what it holds plus what is free on its disk. */
+function gauge(s: SpaceDisk): number {
+  return Math.round(gaugePercent(s.used_bytes ?? 0, s.disk?.free ?? 0))
 }
 </script>
 
@@ -57,22 +58,30 @@ function pct(used: number, total: number): number {
   <p v-else-if="loading && data === null" class="muted" role="status">{{ t('common.loading') }}</p>
 
   <template v-if="data">
-    <SettingsCard :title="t('storage.disks')" :description="data.spaces.length === 0 ? t('storage.noSpaces') : t('storage.usedOf', { used: size(data.used_bytes), total: size(data.total_bytes) })">
+    <SettingsCard :title="t('storage.disks')" :description="data.spaces.length === 0 ? t('storage.noSpaces') : t('storage.usedFree', { used: size(data.used_bytes), free: size(data.free_bytes) })">
+      <p v-if="data.spaces.length > 0" class="note">{{ t('storage.usedFreeHint') }}</p>
       <ul v-if="data.spaces.length > 0" class="disks">
         <li v-for="s in data.spaces" :key="s.space_id">
           <div class="head">
             <strong>{{ s.name }}</strong>
-            <span v-if="s.error" class="note bad">{{ s.error }}</span>
-            <span v-else class="note">{{ t('storage.freeOf', { free: size(s.free), total: size(s.total) }) }}</span>
+            <span v-if="s.used_bytes !== null" class="note">{{ t('storage.spaceUsed', { used: size(s.used_bytes) }) }}</span>
+            <span v-else class="note bad">{{ t('storage.indexUnknown') }}</span>
           </div>
-          <div v-if="!s.error" class="meter" role="meter" :aria-valuenow="pct(s.total - s.free, s.total)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('storage.meterAria', { name: s.name })">
-            <span :class="{ full: pct(s.total - s.free, s.total) >= 90 }" :style="{ width: `${pct(s.total - s.free, s.total)}%` }" />
+          <div v-if="s.used_bytes !== null && s.disk" class="meter" role="meter" :aria-valuenow="gauge(s)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('storage.meterAria', { name: s.name })">
+            <span :style="{ width: `${gauge(s)}%` }" />
           </div>
+          <dl v-if="s.used_bytes !== null" class="detail">
+            <div><dt>{{ t('storage.files') }}</dt><dd>{{ size(s.files_bytes ?? 0) }}</dd></div>
+            <div><dt>{{ t('storage.versionsRecoverable') }}</dt><dd>{{ size(s.versions_bytes ?? 0) }}</dd></div>
+            <div><dt>{{ t('storage.trashRecoverable') }}</dt><dd>{{ size(s.trash_bytes ?? 0) }}</dd></div>
+            <div><dt>{{ t('storage.free') }}</dt><dd>{{ s.disk ? size(s.disk.free) : t('storage.freeUnknown') }}</dd></div>
+            <div v-if="s.disk" class="secondary"><dt>{{ t('storage.diskSize') }}</dt><dd>{{ size(s.disk.total) }}</dd></div>
+          </dl>
+          <p v-if="s.error" class="note bad">{{ s.error }}</p>
           <p v-if="s.shared" class="note">{{ t('storage.shared') }}</p>
         </li>
       </ul>
     </SettingsCard>
-
     <SettingsCard
       :title="t('storage.ownTitle')"
       :description="t(data.state.truncated ? 'storage.ownDescriptionTruncated' : 'storage.ownDescription', { size: size(data.state.total) })"
@@ -145,8 +154,26 @@ function pct(used: number, total: number): number {
   border-radius: var(--radius-pill);
   background: var(--color-accent);
 }
-.meter span.full {
-  background: var(--color-warn);
+.detail {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.detail div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.detail dt {
+  color: var(--color-text-muted);
+}
+.detail dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.detail .secondary {
+  color: var(--color-text-muted);
 }
 .own {
   gap: 0;

@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"sort"
+	"sync"
 	"time"
 
 	"e-drive/internal/dedup"
@@ -74,7 +75,18 @@ type Config struct {
 type Service struct {
 	cfg   Config
 	state *sysinfo.StateMeter
+
+	usageMu    sync.Mutex
+	usageCache map[string]cachedUsage // space id -> last index sums
 }
+
+type cachedUsage struct {
+	usage domain.SpaceUsage
+	at    time.Time
+}
+
+// usageTTL is how long the index sums of a space are reused (the gauge polls often).
+const usageTTL = 30 * time.Second
 
 // New builds a Service.
 func New(cfg Config) *Service {
@@ -93,7 +105,7 @@ func New(cfg Config) *Service {
 	if cfg.Started.IsZero() {
 		cfg.Started = cfg.Now()
 	}
-	return &Service{cfg: cfg, state: sysinfo.NewStateMeter(cfg.StateDir, cfg.Now)}
+	return &Service{cfg: cfg, state: sysinfo.NewStateMeter(cfg.StateDir, cfg.Now), usageCache: map[string]cachedUsage{}}
 }
 
 // Startup returns the values fixed at start.
@@ -136,23 +148,31 @@ func (s *Service) Spaces(ctx context.Context) ([]SpaceDiag, error) {
 	return out, nil
 }
 
-// SpaceDisk is the filesystem usage seen from one space.
+// SpaceDisk is the storage seen from one space: what its index holds, and the filesystem it lives on.
 type SpaceDisk struct {
 	SpaceID, SpaceName, Root string
-	Disk                     sysinfo.Disk
-	// Err is why the usage is unknown (the root is missing, the disk is unmounted); "" otherwise.
+	// Usage is what the index holds (files, versions, trash); meaningful when UsageKnown.
+	Usage      domain.SpaceUsage
+	UsageKnown bool
+	// Disk is the filesystem of the space; meaningful when Err is empty.
+	Disk sysinfo.Disk
+	// Err is why the filesystem is unknown (the root is missing, the disk is unmounted); "" otherwise.
 	Err string
-	// Shared is true when another space is on the same filesystem (the figures are then the same for both).
+	// Shared is true when another space is on the same filesystem (the disk figures are then the same for both).
 	Shared bool
 }
 
 // StorageReport is the answer of Storage.
 type StorageReport struct {
 	Spaces []SpaceDisk
-	// TotalBytes and UsedBytes sum the distinct filesystems of the spaces that could be measured.
-	TotalBytes, UsedBytes uint64
-	State                 sysinfo.StateUsage
-	StateDisk             *sysinfo.Disk
+	// UsedBytes sums what the indexes of the spaces hold; the figure is a du-like estimate, not the disk fill.
+	UsedBytes uint64
+	// FreeBytes sums the free space of the distinct filesystems that could be measured.
+	FreeBytes uint64
+	// TotalBytes sums the size of those distinct filesystems (secondary information).
+	TotalBytes uint64
+	State      sysinfo.StateUsage
+	StateDisk  *sysinfo.Disk
 }
 
 // fsKey identifies the filesystem of a space: the identity recorded at creation, else the root itself.
@@ -163,8 +183,37 @@ func fsKey(sp domain.Space) string {
 	return "root:" + sp.Root
 }
 
-// Storage measures the disks of the spaces and, when withState is set, the state directory (cached for a minute;
-// the sidebar gauge only needs the disks).
+// spaceUsage returns the index sums of a space, cached for usageTTL.
+func (s *Service) spaceUsage(ctx context.Context, sp domain.Space) (domain.SpaceUsage, bool) {
+	if s.cfg.Nodes == nil {
+		return domain.SpaceUsage{}, false
+	}
+	now := s.cfg.Now()
+	s.usageMu.Lock()
+	c, ok := s.usageCache[sp.ID]
+	s.usageMu.Unlock()
+	if ok && now.Sub(c.at) < usageTTL {
+		return c.usage, true
+	}
+	ns, err := s.cfg.Nodes.For(ctx, sp)
+	if err != nil {
+		s.cfg.Log.Debug("space index unavailable", "space_id", sp.ID, "err", err)
+		return domain.SpaceUsage{}, false
+	}
+	u, err := ns.Usage(ctx)
+	if err != nil {
+		s.cfg.Log.Debug("space usage unavailable", "space_id", sp.ID, "err", err)
+		return domain.SpaceUsage{}, false
+	}
+	s.usageMu.Lock()
+	s.usageCache[sp.ID] = cachedUsage{usage: u, at: now}
+	s.usageMu.Unlock()
+	return u, true
+}
+
+// Storage reports what each space holds (from its index, without walking the disk), the free space of the
+// filesystems and, when withState is set, the state directory (cached for a minute; the sidebar gauge only
+// needs the first two).
 func (s *Service) Storage(ctx context.Context, withState bool) (StorageReport, error) {
 	spaces, err := s.cfg.Spaces.List(ctx)
 	if err != nil {
@@ -174,6 +223,10 @@ func (s *Service) Storage(ctx context.Context, withState bool) (StorageReport, e
 	seen := map[string]int{} // filesystem key -> index of its first space
 	for _, sp := range spaces {
 		sd := SpaceDisk{SpaceID: sp.ID, SpaceName: sp.Name, Root: sp.Root}
+		sd.Usage, sd.UsageKnown = s.spaceUsage(ctx, sp)
+		if sd.UsageKnown {
+			rep.UsedBytes += uint64(max(sd.Usage.Total(), 0))
+		}
 		disk, derr := s.cfg.Disk(sp.Root)
 		if derr != nil {
 			sd.Err = "the disk is not reachable"
@@ -187,7 +240,7 @@ func (s *Service) Storage(ctx context.Context, withState bool) (StorageReport, e
 			} else {
 				seen[k] = len(rep.Spaces)
 				rep.TotalBytes += disk.Total
-				rep.UsedBytes += disk.Total - min(disk.Free, disk.Total)
+				rep.FreeBytes += min(disk.Free, disk.Total)
 			}
 		}
 		rep.Spaces = append(rep.Spaces, sd)

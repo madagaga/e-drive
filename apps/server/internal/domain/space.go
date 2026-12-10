@@ -123,6 +123,19 @@ type SpaceStore interface {
 	SetSpaceFsID(ctx context.Context, id, fsID string) error
 }
 
+// SpaceUsage is the number of bytes a space holds according to its index (a du-like figure).
+type SpaceUsage struct {
+	// Files is the size of the live indexed files (tombstones excluded).
+	Files int64
+	// Versions is the size of the archived previous versions.
+	Versions int64
+	// Trash is the size of the trashed entries.
+	Trash int64
+}
+
+// Total is the sum of the three figures.
+func (u SpaceUsage) Total() int64 { return u.Files + u.Versions + u.Trash }
+
 // NodeStore persists the nodes of one space (per-space database).
 type NodeStore interface {
 	Root(ctx context.Context) (Node, error)
@@ -136,6 +149,8 @@ type NodeStore interface {
 	Upsert(ctx context.Context, n Node) (Node, Change, error)
 	// CountNodes returns the number of nodes excluding the root.
 	CountNodes(ctx context.Context) (int, error)
+	// Usage sums the sizes recorded in the index, without touching the disk.
+	Usage(ctx context.Context) (SpaceUsage, error)
 	// Batch returns a writer that groups the writes of one scan into
 	// transactions. While it holds a transaction (until Flush) other writes to
 	// the same store wait, so a scan must write only through it.

@@ -62,7 +62,7 @@ export const t = defineMessages(
     'nav.settings': 'Settings',
     'nav.alerts': { one: '{count} alert', other: '{count} alerts' },
     'nav.storageUsed': 'Storage used',
-    'nav.usedOf': '{used} used of {total}',
+    'nav.usedFree': '{used} used · {free} free',
     'nav.version': 'Version {version}',
 
     // Search box
@@ -177,7 +177,7 @@ export const t = defineMessages(
     'nav.settings': 'Réglages',
     'nav.alerts': { one: '{count} alerte', other: '{count} alertes' },
     'nav.storageUsed': 'Stockage utilisé',
-    'nav.usedOf': '{used} utilisés sur {total}',
+    'nav.usedFree': '{used} utilisés · {free} libres',
     'nav.version': 'Version {version}',
 
     'search.placeholder': 'Rechercher dans e-drive',

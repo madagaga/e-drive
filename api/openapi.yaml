@@ -4129,35 +4129,61 @@ components:
           description: Available to the server process.
     StorageReport:
       type: object
-      required: [total_bytes, used_bytes, spaces, state, state_disk]
+      required: [used_bytes, free_bytes, total_bytes, spaces, state, state_disk]
       properties:
-        total_bytes:
-          type: integer
-          format: int64
-          description: Size of the distinct filesystems of the spaces (a filesystem shared by two spaces counts once).
         used_bytes:
           type: integer
           format: int64
+          description: |
+            What the spaces hold, summed from their indexes (live files, versions and trash), like du but
+            without walking the disk. Not the fill level of the disks.
+        free_bytes:
+          type: integer
+          format: int64
+          description: Free space of the distinct filesystems of the spaces (a filesystem shared by two spaces counts once).
+        total_bytes:
+          type: integer
+          format: int64
+          description: Size of those distinct filesystems (secondary information).
         spaces:
           type: array
           items:
-            allOf:
-              - $ref: "#/components/schemas/DiskUsage"
-              - type: object
-                required: [space_id, name, root, error, shared]
-                properties:
-                  space_id:
-                    type: string
-                  name:
-                    type: string
-                  root:
-                    type: string
-                  error:
-                    type: [string, "null"]
-                    description: Why the usage is unknown (the disk is not reachable).
-                  shared:
-                    type: boolean
-                    description: Another space is on the same filesystem.
+            type: object
+            required: [space_id, name, root, files_bytes, versions_bytes, trash_bytes, used_bytes, disk, error, shared]
+            properties:
+              space_id:
+                type: string
+              name:
+                type: string
+              root:
+                type: string
+              files_bytes:
+                type: [integer, "null"]
+                format: int64
+                description: Size of the live indexed files; null when the index cannot be read.
+              versions_bytes:
+                type: [integer, "null"]
+                format: int64
+                description: Size of the archived previous versions (recoverable); null when the index cannot be read.
+              trash_bytes:
+                type: [integer, "null"]
+                format: int64
+                description: Size of the trashed entries (recoverable); null when the index cannot be read.
+              used_bytes:
+                type: [integer, "null"]
+                format: int64
+                description: Sum of files, versions and trash; null when the index cannot be read.
+              disk:
+                oneOf:
+                  - $ref: "#/components/schemas/DiskUsage"
+                  - type: "null"
+                description: The filesystem of the space; null when it is not reachable.
+              error:
+                type: [string, "null"]
+                description: Why the filesystem is unknown (the disk is not reachable).
+              shared:
+                type: boolean
+                description: Another space is on the same filesystem (the disk figures are then the same for both).
         state:
           type: object
           required: [databases, thumbnails, trash, versions, other, total, truncated, measured_at]

@@ -430,6 +430,21 @@ func (d *SpaceDB) CountNodes(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// qUsage sums the live files, the archived versions and the trashed entries in one statement.
+const qUsage = `SELECT
+	(SELECT COALESCE(SUM(size), 0) FROM nodes WHERE kind = 'file' AND missing_since IS NULL),
+	(SELECT COALESCE(SUM(size), 0) FROM file_versions),
+	(SELECT COALESCE(SUM(size), 0) FROM trash)`
+
+// Usage implements domain.NodeStore.
+func (d *SpaceDB) Usage(ctx context.Context) (domain.SpaceUsage, error) {
+	var u domain.SpaceUsage
+	if err := d.reader.QueryRowContext(ctx, qUsage).Scan(&u.Files, &u.Versions, &u.Trash); err != nil {
+		return domain.SpaceUsage{}, fmt.Errorf("sum space usage: %w", err)
+	}
+	return u, nil
+}
+
 func nullable(s string) any {
 	if s == "" {
 		return nil
