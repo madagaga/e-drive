@@ -21,6 +21,7 @@ import { setSpaceStatus, useSpaces } from '../composables/useSpaces'
 import { planConflicts, type ConflictChoice } from '../lib/conflicts'
 import { itemFromNode, type LightboxItem } from '../lib/lightbox'
 import { opensInline } from '../lib/fileTypes'
+import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { downloadNode as downloadFile, openNode as openFile } from '../lib/openNode'
 import { exclusionState } from '../lib/photoExclusions'
 import { crumbs, joinPath, parentOf } from '../lib/paths'
@@ -334,16 +335,12 @@ async function toggleFavorite(): Promise<void> {
   const add = !allFavorite(targets)
   const changed = new Set<string>()
   let firstError: unknown = null
-  for (const n of targets) {
-    if (n.favorite === add) continue
-    try {
-      if (add) await addFavorite(props.spaceId, n.id)
-      else await removeFavorite(props.spaceId, n.id)
-      changed.add(n.id)
-    } catch (e) {
-      firstError ??= e
-    }
-  }
+  const todo = targets.filter((n) => n.favorite !== add)
+  const results = await mapLimit(todo, BATCH_CONCURRENCY, (n) => (add ? addFavorite(props.spaceId, n.id) : removeFavorite(props.spaceId, n.id)))
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') changed.add(todo[i]!.id)
+    else firstError ??= r.reason
+  })
   if (changed.size > 0) nodes.value = nodes.value.map((n) => (changed.has(n.id) ? { ...n, favorite: add } : n))
   if (firstError !== null) pushToast(describeError(firstError), { kind: 'error' })
   else if (changed.size > 0) {
@@ -556,13 +553,10 @@ async function doRename(node: FsNode, name: string): Promise<void> {
 async function doMove(items: FsNode[], destination: string): Promise<void> {
   let moved = 0
   let firstError: unknown = null
-  for (const n of items) {
-    try {
-      await moveNode(props.spaceId, { path: n.path, parent_path: destination })
-      moved++
-    } catch (e) {
-      firstError ??= e
-    }
+  const results = await mapLimit(items, BATCH_CONCURRENCY, (n) => moveNode(props.spaceId, { path: n.path, parent_path: destination }))
+  for (const r of results) {
+    if (r.status === 'fulfilled') moved++
+    else firstError ??= r.reason
   }
   await load(true)
   if (moved > 0) {
@@ -581,12 +575,10 @@ async function trashSelected(): Promise<void> {
   const spaceId = props.spaceId
   const trashed: TrashItem[] = []
   let firstError: unknown = null
-  for (const n of targets) {
-    try {
-      trashed.push(await trashNode(spaceId, n.path))
-    } catch (e) {
-      firstError ??= e
-    }
+  const results = await mapLimit(targets, BATCH_CONCURRENCY, (n) => trashNode(spaceId, n.path))
+  for (const r of results) {
+    if (r.status === 'fulfilled') trashed.push(r.value)
+    else firstError ??= r.reason
   }
   sel.value = clearSelection()
   await load(true)
