@@ -7,7 +7,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import { pushToast } from '../composables/useToasts'
-import { rememberSpace, useSpaces } from '../composables/useSpaces'
+import { useSpaces } from '../composables/useSpaces'
 import { daysUntil, formatDateTime, formatSize } from '../lib/format'
 import { t } from '../i18n/drive'
 import { allSpacesUrl, driveUrl } from '../router/routes'
@@ -47,7 +47,6 @@ async function load(): Promise<void> {
 watch(
   () => props.spaceId,
   () => {
-    rememberSpace(props.spaceId)
     void load()
   },
   { immediate: true },

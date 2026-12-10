@@ -16,7 +16,7 @@ import { sortDir, sortKey, viewMode } from '../composables/usePrefs'
 import { useMenu, type MenuItem } from '../composables/useMenu'
 import { pushToast } from '../composables/useToasts'
 import { addUploads, onUploadDone } from '../composables/useUploads'
-import { rememberSpace, setSpaceStatus, useSpaces } from '../composables/useSpaces'
+import { setSpaceStatus, useSpaces } from '../composables/useSpaces'
 import { planConflicts, type ConflictChoice } from '../lib/conflicts'
 import { itemFromNode, type LightboxItem } from '../lib/lightbox'
 import { opensInline } from '../lib/fileTypes'
@@ -100,7 +100,6 @@ watch(
     pendingSelect = select
     sel.value = emptySelection
     if (id !== old?.[0]) listedStatus.value = null
-    rememberSpace(props.spaceId)
     void load()
   },
   { immediate: true },
