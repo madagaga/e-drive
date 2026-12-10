@@ -10,7 +10,7 @@ import {
   useNotifications,
 } from '../composables/useNotifications'
 import { t } from '../i18n/shell'
-import { badgeLabel, bellLabel, groupByDay, relativeTime } from '../lib/notifications'
+import { badgeLabel, bellLabel, groupByDay, notificationBody, notificationTitle, relativeTime } from '../lib/notifications'
 import { useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
 import type { IconName } from './icons'
@@ -153,13 +153,13 @@ async function dismiss(n: AppNotification, e: MouseEvent): Promise<void> {
                   <span class="text">
                     <span class="title">
                       <span v-if="n.read_at === null" class="dot" aria-hidden="true" />
-                      <span class="sr-only">{{ t(n.read_at === null ? 'notif.srUnread' : 'notif.srRead', { severity: t(SEVERITY_KEYS[n.severity]) }) }}</span>{{ n.title }}
+                      <span class="sr-only">{{ t(n.read_at === null ? 'notif.srUnread' : 'notif.srRead', { severity: t(SEVERITY_KEYS[n.severity]) }) }}</span>{{ notificationTitle(n) }}
                     </span>
-                    <span v-if="n.body" class="msg">{{ n.body }}</span>
+                    <span v-if="notificationBody(n)" class="msg">{{ notificationBody(n) }}</span>
                     <time class="when" :datetime="n.created_at">{{ relativeTime(n.created_at, now) }}</time>
                   </span>
                 </button>
-                <button type="button" class="x" :aria-label="t('notif.dismiss', { title: n.title })" @click="dismiss(n, $event)">
+                <button type="button" class="x" :aria-label="t('notif.dismiss', { title: notificationTitle(n) })" @click="dismiss(n, $event)">
                   <Icon name="x" :size="16" />
                 </button>
               </li>

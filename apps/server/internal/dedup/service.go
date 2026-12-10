@@ -472,7 +472,7 @@ func (s *Service) announce(ctx context.Context, old, snap *snapshot) {
 		return
 	}
 	s.cfg.Notify(ctx, domain.Notification{
-		Kind: "duplicates.found", Severity: domain.SeverityInfo, Title: "New duplicates found",
+		Kind: "duplicates.found", Code: "duplicates.found", Params: map[string]any{"count": fresh}, Severity: domain.SeverityInfo, Title: "New duplicates found",
 		Body: fmt.Sprintf("%d new groups of duplicate or similar files are waiting for review.", fresh),
 		Link: "/duplicates", DedupKey: "duplicates.found",
 	})

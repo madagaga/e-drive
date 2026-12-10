@@ -1,0 +1,216 @@
+import { defineMessages, type Params } from '.'
+
+// Texts that the server produces: notifications ("notif.<code>.title" / ".body"), instance alerts ("alert.<code>"),
+// notes and reasons of an import report ("importNote.<code>", "importSkip.<code>"), API errors ("apiError.<code>") and
+// the helper programs ("tool.<name>.enables"). The server sends a stable `code` and `params` beside its English text;
+// `translateServer` uses the entry when it exists and the parameters are all there, else the English text of the
+// server (an older client, a newer server, a notification recorded before codes existed).
+const en = {
+  // Notifications
+  'notif.auth.lockout.title': 'Sign-in locked after repeated failures',
+  'notif.auth.lockout.body': 'Too many failed sign-in attempts (last from {ip}). Sign-in is paused for a while.',
+  'notif.backup.rsync.failed.title': 'Backup failed',
+  'notif.backup.db.failed.title': 'Database copy failed',
+  'notif.backup.rsync.recovered.title': 'Backup works again',
+  'notif.backup.rsync.recovered.body': 'The last run succeeded after a failure.',
+  'notif.backup.db.recovered.title': 'Database copy works again',
+  'notif.backup.db.recovered.body': 'The last run succeeded after a failure.',
+  'notif.duplicates.found.title': 'New duplicates found',
+  'notif.duplicates.found.body': {
+    one: '{count} new group of duplicate or similar files is waiting for review.',
+    other: '{count} new groups of duplicate or similar files are waiting for review.',
+  },
+  'notif.import.done.title': 'Import finished',
+  'notif.import.done.body': '{imported} files imported, {duplicates} duplicates skipped, {errors} errors.',
+  'notif.import.failed.title': 'Import failed',
+  'notif.import.canceled.title': 'Import canceled',
+  'notif.import.preview.done.title': 'Import preview finished',
+  'notif.import.preview.done.body': '{imported} files would be imported, {duplicates} duplicates skipped, {errors} errors.',
+  'notif.import.preview.failed.title': 'Import preview failed',
+  'notif.import.preview.canceled.title': 'Import preview canceled',
+  'notif.space.offline.title': 'Space "{space}" went offline',
+  'notif.space.online.title': 'Space "{space}" is back online',
+  'notif.update.available.title': 'A new version is available',
+  'notif.update.available.body': 'Version {latest} is available (current {current}).',
+
+  // Instance alerts (Settings > System)
+  'alert.tool.missing': '{tool} is not installed. This turns off: {feature}.',
+  'alert.space.offline': 'Space "{space}" is offline: its folder cannot be reached.',
+  'alert.space.suspended': 'Space "{space}" is suspended: many files disappeared and need your confirmation.',
+  'alert.disk.full': 'The disk of space "{space}" is {percent}% full.',
+  'alert.backup.failed': 'The last backup failed: {error}',
+  'alert.backup.stale': { one: 'No backup has succeeded for {count} hour.', other: 'No backup has succeeded for {count} hours.' },
+  'alert.backup.db': 'The last copy of the databases failed: {error}',
+  'alert.update.reverted': 'The updated server binary failed to start several times: the version of the image runs instead.',
+  'alert.update.image': 'Image update required: version {latest} needs image {image} or later (current {current}).',
+  'alert.update.binary': 'Version {latest} is available (current {current}).',
+  'alert.import.interrupted': 'An import was interrupted. Resume it from the Import tab.',
+  'alert.import.failed': 'The last import failed: {error}',
+
+  // Notes of an import report
+  'importNote.metadata.indexLater': 'Some files could not be indexed right away: their metadata was not stored (a scan will index them).',
+  'importNote.metadata.notStored': 'The metadata of some files could not be stored: {error}',
+  'importNote.import.veryLarge': 'A very large import: duplicates between files of this import are only detected for the first files.',
+  'importNote.album.notFilled': { one: '{count} file could not be added to the album "{album}".', other: '{count} files could not be added to the album "{album}".' },
+  'importNote.albums.notFilled': 'The albums were not all filled: {error}',
+  'importNote.album.notCreated': 'The album "{album}" was not created: {error}',
+  'importNote.archives.kept': 'The archives were kept because some entries could not be imported.',
+  'importNote.archive.notDeleted': 'The archive {archive} could not be deleted: {error}',
+
+  // Reasons why entries are not imported
+  'importSkip.skip.systemFiles': 'System files',
+  'importSkip.skip.noDestination': 'No destination is selected for these files',
+  'importSkip.skip.indexPages': 'Files at the top of the Takeout (index pages)',
+  'importSkip.skip.photosOff': 'Google Photos is not selected',
+  'importSkip.skip.photosTrash': 'In the Google Photos trash',
+  'importSkip.skip.driveOff': 'Google Drive is not selected',
+  'importSkip.skip.links': 'Links and special files',
+  'importSkip.skip.product': '{product} is not imported',
+
+  // API errors (the `code` of an error answer)
+  'apiError.name_taken': 'An item with that name already exists.',
+  'apiError.read_only': 'The space is read-only: nothing can be changed in it.',
+  'apiError.invalid_name': 'That name is not valid.',
+  'apiError.storage_full': 'The disk is full.',
+  'apiError.invalid_json': 'The request was malformed.',
+  'apiError.nothing_to_update': 'There is nothing to change.',
+  'apiError.unauthenticated': 'Your session has expired. Sign in again.',
+  'apiError.csrf': 'The request was refused by the server.',
+  'apiError.rate_limited': 'Too many attempts. Try again later.',
+  'apiError.invalid_credentials': 'The password or the code is not right.',
+  'apiError.invalid_setup_token': 'The setup token is not valid or has expired.',
+  'apiError.setup_not_found': 'This step has expired. Start again.',
+  'apiError.invalid_code': 'The verification code is not right.',
+  'apiError.reauth_required': 'Enter your password and one verification code.',
+  'apiError.locked': 'This setting is set by an environment variable and cannot be changed here.',
+  'apiError.internal': 'The server hit an unexpected error. Try again.',
+
+  // Helper programs (what each one enables)
+  'tool.vipsthumbnail.enables': 'Thumbnails of pictures',
+  'tool.ffmpeg.enables': 'Posters of videos',
+  'tool.pdftotext.enables': 'Search inside PDF files',
+  'tool.rsync.enables': 'Backup to another disk or machine',
+  'tool.ssh.enables': 'Backup to another machine over SSH',
+} as const
+
+const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } = {
+  'notif.auth.lockout.title': 'Connexion bloquée après des échecs répétés',
+  'notif.auth.lockout.body': 'Trop de tentatives de connexion ont échoué (la dernière depuis {ip}). La connexion est suspendue pour un moment.',
+  'notif.backup.rsync.failed.title': 'Échec de la sauvegarde',
+  'notif.backup.db.failed.title': 'Échec de la copie des bases de données',
+  'notif.backup.rsync.recovered.title': 'La sauvegarde fonctionne de nouveau',
+  'notif.backup.rsync.recovered.body': 'La dernière exécution a réussi après un échec.',
+  'notif.backup.db.recovered.title': 'La copie des bases de données fonctionne de nouveau',
+  'notif.backup.db.recovered.body': 'La dernière exécution a réussi après un échec.',
+  'notif.duplicates.found.title': 'Nouveaux doublons trouvés',
+  'notif.duplicates.found.body': {
+    one: '{count} nouveau groupe de fichiers en double ou similaires attend votre revue.',
+    other: '{count} nouveaux groupes de fichiers en double ou similaires attendent votre revue.',
+  },
+  'notif.import.done.title': 'Import terminé',
+  'notif.import.done.body': 'Fichiers importés : {imported}, doublons ignorés : {duplicates}, erreurs : {errors}.',
+  'notif.import.failed.title': 'Échec de l’import',
+  'notif.import.canceled.title': 'Import annulé',
+  'notif.import.preview.done.title': 'Vérification de l’import terminée',
+  'notif.import.preview.done.body': 'Fichiers qui seraient importés : {imported}, doublons ignorés : {duplicates}, erreurs : {errors}.',
+  'notif.import.preview.failed.title': 'Échec de la vérification de l’import',
+  'notif.import.preview.canceled.title': 'Vérification de l’import annulée',
+  'notif.space.offline.title': 'L’espace « {space} » est hors ligne',
+  'notif.space.online.title': 'L’espace « {space} » est de nouveau en ligne',
+  'notif.update.available.title': 'Une nouvelle version est disponible',
+  'notif.update.available.body': 'La version {latest} est disponible (actuelle : {current}).',
+
+  'alert.tool.missing': '{tool} n’est pas installé. Cela désactive : {feature}.',
+  'alert.space.offline': 'L’espace « {space} » est hors ligne : son dossier est inaccessible.',
+  'alert.space.suspended': 'L’espace « {space} » est suspendu : de nombreux fichiers ont disparu et attendent votre confirmation.',
+  'alert.disk.full': 'Le disque de l’espace « {space} » est plein à {percent} %.',
+  'alert.backup.failed': 'La dernière sauvegarde a échoué : {error}',
+  'alert.backup.stale': { one: 'Aucune sauvegarde n’a réussi depuis {count} heure.', other: 'Aucune sauvegarde n’a réussi depuis {count} heures.' },
+  'alert.backup.db': 'La dernière copie des bases de données a échoué : {error}',
+  'alert.update.reverted': 'Le binaire du serveur mis à jour n’a pas pu démarrer à plusieurs reprises : la version de l’image est utilisée à la place.',
+  'alert.update.image': 'Mise à jour de l’image requise : la version {latest} demande l’image {image} ou une version plus récente (actuelle : {current}).',
+  'alert.update.binary': 'La version {latest} est disponible (actuelle : {current}).',
+  'alert.import.interrupted': 'Un import a été interrompu. Reprenez-le depuis l’onglet Importer.',
+  'alert.import.failed': 'Le dernier import a échoué : {error}',
+
+  'importNote.metadata.indexLater': 'Certains fichiers n’ont pas pu être indexés tout de suite : leurs métadonnées n’ont pas été enregistrées (une analyse les indexera).',
+  'importNote.metadata.notStored': 'Les métadonnées de certains fichiers n’ont pas pu être enregistrées : {error}',
+  'importNote.import.veryLarge': 'Import très volumineux : les doublons entre les fichiers de cet import ne sont détectés que pour les premiers fichiers.',
+  'importNote.album.notFilled': { one: '{count} fichier n’a pas pu être ajouté à l’album « {album} ».', other: '{count} fichiers n’ont pas pu être ajoutés à l’album « {album} ».' },
+  'importNote.albums.notFilled': 'Les albums n’ont pas tous été remplis : {error}',
+  'importNote.album.notCreated': 'L’album « {album} » n’a pas été créé : {error}',
+  'importNote.archives.kept': 'Les archives ont été conservées car certaines entrées n’ont pas pu être importées.',
+  'importNote.archive.notDeleted': 'L’archive {archive} n’a pas pu être supprimée : {error}',
+
+  'importSkip.skip.systemFiles': 'Fichiers système',
+  'importSkip.skip.noDestination': 'Aucune destination n’est choisie pour ces fichiers',
+  'importSkip.skip.indexPages': 'Fichiers à la racine du Takeout (pages d’index)',
+  'importSkip.skip.photosOff': 'Google Photos n’est pas sélectionné',
+  'importSkip.skip.photosTrash': 'Dans la corbeille de Google Photos',
+  'importSkip.skip.driveOff': 'Google Drive n’est pas sélectionné',
+  'importSkip.skip.links': 'Liens et fichiers spéciaux',
+  'importSkip.skip.product': '{product} n’est pas importé',
+
+  'apiError.name_taken': 'Un élément portant ce nom existe déjà.',
+  'apiError.read_only': 'L’espace est en lecture seule : rien ne peut y être modifié.',
+  'apiError.invalid_name': 'Ce nom n’est pas valide.',
+  'apiError.storage_full': 'Le disque est plein.',
+  'apiError.invalid_json': 'La requête est mal formée.',
+  'apiError.nothing_to_update': 'Il n’y a rien à modifier.',
+  'apiError.unauthenticated': 'Votre session a expiré. Reconnectez-vous.',
+  'apiError.csrf': 'La requête a été refusée par le serveur.',
+  'apiError.rate_limited': 'Trop de tentatives. Réessayez plus tard.',
+  'apiError.invalid_credentials': 'Le mot de passe ou le code n’est pas correct.',
+  'apiError.invalid_setup_token': 'Le jeton de configuration n’est pas valide ou a expiré.',
+  'apiError.setup_not_found': 'Cette étape a expiré. Recommencez.',
+  'apiError.invalid_code': 'Le code de vérification n’est pas correct.',
+  'apiError.reauth_required': 'Saisissez votre mot de passe et un code de vérification.',
+  'apiError.locked': 'Ce réglage est défini par une variable d’environnement et ne peut pas être modifié ici.',
+  'apiError.internal': 'Le serveur a rencontré une erreur inattendue. Réessayez.',
+
+  'tool.vipsthumbnail.enables': 'Miniatures des images',
+  'tool.ffmpeg.enables': 'Vignettes des vidéos',
+  'tool.pdftotext.enables': 'Recherche dans les fichiers PDF',
+  'tool.rsync.enables': 'Sauvegarde vers un autre disque ou une autre machine',
+  'tool.ssh.enables': 'Sauvegarde vers une autre machine via SSH',
+}
+
+const t = defineMessages(en, fr)
+
+/** Parameters of a message as the server sends them: only strings and numbers are kept. */
+export function cleanParams(raw: unknown): Params {
+  const out: Params = {}
+  if (typeof raw === 'object' && raw !== null) {
+    for (const [k, v] of Object.entries(raw)) if (typeof v === 'string' || typeof v === 'number') out[k] = v
+  }
+  return out
+}
+
+function placeholders(msg: string | Record<string, string | undefined>): string[] {
+  const texts = typeof msg === 'string' ? [msg] : Object.values(msg)
+  const names = new Set<string>()
+  for (const text of texts) for (const m of (text ?? '').matchAll(/\{(\w+)\}/g)) names.add(m[1]!)
+  return [...names]
+}
+
+/**
+ * The text of a server message in the language of the interface: `key` (for example `notif.import.done.title`) when
+ * the catalog has it and `params` hold all its placeholders, else `fallback` (the English text of the server).
+ */
+export function translateServer(key: string, params: unknown, fallback: string): string {
+  if (!Object.prototype.hasOwnProperty.call(en, key)) return fallback
+  const p = cleanParams(params)
+  const msg = en[key as keyof typeof en] as string | Record<string, string | undefined>
+  if (!placeholders(msg).every((name) => name in p)) return fallback
+  return t(key as keyof typeof en, p)
+}
+
+/** True when the catalog has an entry for `key`. */
+export function hasServerText(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(en, key)
+}
+
+/** What a helper program enables, in the language of the interface (the server's English text for an unknown one). */
+export function toolEnables(name: string, fallback: string): string {
+  return translateServer(`tool.${name}.enables`, {}, fallback)
+}

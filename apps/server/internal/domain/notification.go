@@ -17,8 +17,13 @@ type Notification struct {
 	ID       int64
 	Kind     string // dotted name: "import.done", "backup.failed", "update.available", ...
 	Severity string // SeverityInfo, SeverityWarning or SeverityError
-	Title    string
-	Body     string
+	// Code is the stable, translatable identifier of the message ("import.done", "import.preview.failed"); Params
+	// are its values (strings and numbers). Title and Body stay the English text, the fallback for a client that
+	// does not know the code. Code defaults to Kind; both are empty-safe for the rows written before they existed.
+	Code   string
+	Params map[string]any
+	Title  string
+	Body   string
 	// Link is an app-relative path ("/import", "/settings/backup"), or "" for none.
 	Link      string
 	CreatedAt time.Time

@@ -15,6 +15,7 @@ import type {
 } from '../api/imports'
 import { formatNumber } from '../i18n'
 import { t } from '../i18n/import'
+import { translateServer } from '../i18n/server'
 import { formatSize } from './format'
 
 /** The ways an import can start; "drive" (Google Drive over OAuth) is shown but not available. */
@@ -292,10 +293,21 @@ export function reportLines(r: ImportReport): string[] {
 }
 
 /** The reasons entries were not imported, with their counts, most frequent first. */
-export function unsupportedLines(r: Pick<ImportReport, 'unsupported_by'>): string[] {
+export function unsupportedLines(r: Pick<ImportReport, 'unsupported_by' | 'unsupported_codes'>): string[] {
   return Object.entries(r.unsupported_by)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([reason, n]) => t('imports.reasonCount', { reason, num: formatNumber(n) }))
+    .map(([reason, n]) => {
+      const c = r.unsupported_codes?.[reason]
+      return t('imports.reasonCount', { reason: c ? translateServer(`importSkip.${c.code}`, c.params, reason) : reason, num: formatNumber(n) })
+    })
+}
+
+/** The notes of a report in the language of the interface (the English text of the server for an unknown one). */
+export function warningLines(r: Pick<ImportReport, 'warnings' | 'warning_codes'>): string[] {
+  return r.warnings.map((w, i) => {
+    const c = r.warning_codes?.[i]
+    return c ? translateServer(`importNote.${c.code}`, c.params, w) : w
+  })
 }
 /** A warning when a destination does not have room for what the import needs; '' otherwise. */
 export function spaceWarning(r: Pick<ImportReport, 'destinations'>): string {

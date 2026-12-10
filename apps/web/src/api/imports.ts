@@ -32,6 +32,12 @@ export interface ImportRequest {
   dry_run: boolean
 }
 
+/** A message in its translatable form; the English text travels beside it. */
+export interface CodedMessage {
+  code: string
+  params: Record<string, unknown>
+}
+
 export interface ImportReportError {
   archive: string
   path: string
@@ -84,6 +90,10 @@ export interface ImportReport {
   destinations: ImportDestination[]
   archives_deleted: string[]
   warnings: string[]
+  /** Parallel to `warnings`: code and params of each note, for translation (absent from older reports). */
+  warning_codes?: CodedMessage[]
+  /** Code and params of the reasons that are keys of `unsupported_by`. */
+  unsupported_codes?: Record<string, CodedMessage>
   resumed: boolean
   /** Folders a simulation would create; absent from older reports and empty for a real import. */
   tree?: ImportTreeNode[] | null

@@ -55,6 +55,9 @@ func (s *Service) Notify(ctx context.Context, n domain.Notification) {
 		n.Severity = domain.SeverityInfo
 	}
 	n.Title, n.Body = clip(n.Title, maxTitle), clip(n.Body, maxBody)
+	if n.Code == "" {
+		n.Code = n.Kind
+	}
 	if !strings.HasPrefix(n.Link, "/") || strings.HasPrefix(n.Link, "//") {
 		n.Link = "" // only app-relative paths
 	}

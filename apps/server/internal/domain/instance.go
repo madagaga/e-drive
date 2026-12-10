@@ -30,6 +30,8 @@ var (
 	// ErrReadOnly indicates that a change was refused because the space is read-only
 	// (chosen by the user, or its disk is mounted read-only) or the storage rejected the write.
 	ErrReadOnly = fmt.Errorf("space is read-only: %w", ErrConflict)
+	// ErrNameTaken indicates that an entry of that name already exists at the target (nothing is replaced).
+	ErrNameTaken = fmt.Errorf("name already taken: %w", ErrConflict)
 	// ErrCrossSpace indicates a move between two spaces, which is not supported yet.
 	ErrCrossSpace = fmt.Errorf("moving between spaces is not supported: %w", ErrInvalid)
 )

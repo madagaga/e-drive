@@ -76,7 +76,7 @@ language of the first render):
   use the ellipsis character `…` and the typographic apostrophe `’` (a plain `'` is acceptable but be consistent
   within a file). Units keep a no-break space (`12 Mo`).
 - Write ` ` as the escape in source, not as a literal invisible character.
-- Texts that come from the server (notification titles, error messages sent by the API) are not translated here.
+- Texts that come from the server carry a stable `code` and `params` beside their English text (notifications, instance alerts, notes of an import report, API errors). They are translated in `server.ts` (`notif.<code>.title|body`, `alert.<code>`, `importNote.<code>`, `importSkip.<code>`, `apiError.<code>`) through `translateServer(key, params, fallback)`, which returns the English text of the server when the key or a parameter is missing. A server code needs an entry in both languages; a code without one still works (English). Raw technical details (`{error}` of a failed run) stay as the server wrote them.
 - User data (file names, space names) is never translated.
 
 ## Tests

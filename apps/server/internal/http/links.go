@@ -212,7 +212,7 @@ func (d Deps) patchLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 		changed = append(changed, "allow_download")
 	}
 	if len(changed) == 0 {
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": "nothing to update"})
+		writeError(w, nethttp.StatusBadRequest, "nothing_to_update", "nothing to update")
 		return
 	}
 	v, err := d.Links.Update(r.Context(), r.PathValue("id"), req)

@@ -37,20 +37,20 @@ func (b reauthBody) credentials() auth.Credentials {
 
 func badReauth(w nethttp.ResponseWriter) {
 	writeJSON(w, nethttp.StatusBadRequest, map[string]string{
-		"error": "password and exactly one of totp_code or recovery_code are required",
+		"error": "password and exactly one of totp_code or recovery_code are required", "code": "reauth_required",
 	})
 }
 
 // accountFail maps the account-management errors; the rest goes through authFail.
 func (d Deps) accountFail(w nethttp.ResponseWriter, r *nethttp.Request, op string, err error) {
 	if errors.Is(err, auth.ErrEnrolNotFound) {
-		writeJSON(w, nethttp.StatusNotFound, map[string]string{"error": "enrolment not found or expired, start again"})
+		writeError(w, nethttp.StatusNotFound, "setup_not_found", "enrolment not found or expired, start again")
 		return
 	}
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		d.Logger.WarnContext(r.Context(), "failed re-authentication", "op", op, "ip", d.clientIP(r),
 			"request_id", RequestID(r.Context()))
-		writeJSON(w, nethttp.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
+		writeError(w, nethttp.StatusUnauthorized, "invalid_credentials", "invalid credentials")
 		return
 	}
 	d.authFail(w, r, op, err)

@@ -2,7 +2,6 @@ package space
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -109,7 +108,7 @@ type MoveRequest struct {
 
 // errNameTaken marks the conflicts caused by an existing entry of the target
 // name (as opposed to a busy or read-only space).
-var errNameTaken = errors.New("name taken")
+var errNameTaken = domain.ErrNameTaken
 
 // MoveResult is the outcome of Move.
 type MoveResult struct {

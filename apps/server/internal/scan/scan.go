@@ -711,9 +711,11 @@ func (s *Scanner) notifySpace(ctx context.Context, sp domain.Space, online bool,
 	}
 	if online {
 		n.Kind, n.Severity, n.Title = "space.online", domain.SeverityInfo, fmt.Sprintf("Space %q is back online", sp.Name)
+		n.Code, n.Params = n.Kind, map[string]any{"space": sp.Name}
 	} else {
 		n.Kind, n.Severity, n.Title = "space.offline", domain.SeverityWarning, fmt.Sprintf("Space %q went offline", sp.Name)
 		n.Body = why
+		n.Code, n.Params = n.Kind, map[string]any{"space": sp.Name, "reason": why}
 	}
 	s.Notify(ctx, n)
 }

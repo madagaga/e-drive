@@ -112,7 +112,11 @@ type Report struct {
 	Destinations    []Destination  `json:"destinations"`
 	ArchivesDeleted []string       `json:"archives_deleted"`
 	Warnings        []string       `json:"warnings"`
-	Resumed         bool           `json:"resumed"`
+	// WarningCodes is parallel to Warnings: the stable code and parameters of each note, for translation.
+	WarningCodes []Coded `json:"warning_codes"`
+	// UnsupportedCodes gives the code and parameters of the reasons that are keys of UnsupportedBy (when known).
+	UnsupportedCodes map[string]Coded `json:"unsupported_codes"`
+	Resumed          bool             `json:"resumed"`
 	// Tree previews the folders a simulation would create (empty for a real import), see TreeNode.
 	Tree          []TreeNode `json:"tree"`
 	TreeTruncated bool       `json:"tree_truncated"`
@@ -178,3 +182,46 @@ type Progress struct {
 }
 
 const maxReportErrors = 200
+
+// Coded is a message in its translatable form: a stable code and its parameters (strings and numbers). The English
+// text always travels beside it as the fallback.
+type Coded struct {
+	Code   string         `json:"code"`
+	Params map[string]any `json:"params"`
+}
+
+// Reasons why an entry of an archive is not imported. They are the keys of Report.UnsupportedBy.
+const (
+	reasonSystemFiles   = "System files"
+	reasonNoDestination = "No destination is selected for these files"
+	reasonIndexPages    = "Files at the top of the Takeout (index pages)"
+	reasonPhotosOff     = "Google Photos is not selected"
+	reasonPhotosTrash   = "In the Google Photos trash"
+	reasonDriveOff      = "Google Drive is not selected"
+	reasonLinks         = "Links and special files"
+	reasonNotImported   = " is not imported" // after the name of a Google product
+)
+
+// reasonCoded gives the code of a reason of Report.UnsupportedBy; false for a reason without one.
+func reasonCoded(reason string) (Coded, bool) {
+	switch reason {
+	case reasonSystemFiles:
+		return Coded{Code: "skip.systemFiles"}, true
+	case reasonNoDestination:
+		return Coded{Code: "skip.noDestination"}, true
+	case reasonIndexPages:
+		return Coded{Code: "skip.indexPages"}, true
+	case reasonPhotosOff:
+		return Coded{Code: "skip.photosOff"}, true
+	case reasonPhotosTrash:
+		return Coded{Code: "skip.photosTrash"}, true
+	case reasonDriveOff:
+		return Coded{Code: "skip.driveOff"}, true
+	case reasonLinks:
+		return Coded{Code: "skip.links"}, true
+	}
+	if product, ok := strings.CutSuffix(reason, reasonNotImported); ok && product != "" {
+		return Coded{Code: "skip.product", Params: map[string]any{"product": product}}, true
+	}
+	return Coded{}, false
+}

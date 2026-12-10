@@ -125,7 +125,7 @@ func NewHandler(d Deps) nethttp.Handler {
 		mux.Handle(UploadsPath, nethttp.StripPrefix(UploadsPath, d.Uploads))
 	}
 	mux.HandleFunc("/api/", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		writeJSON(w, nethttp.StatusNotFound, map[string]string{"error": "not found"})
+		writeError(w, nethttp.StatusNotFound, "not_found", "not found")
 	})
 	if d.Web != nil {
 		mux.Handle("/", d.Web)
@@ -138,10 +138,16 @@ func (d Deps) version(w nethttp.ResponseWriter, r *nethttp.Request) {
 	inst, err := d.Store.Instance(r.Context())
 	if err != nil {
 		d.Logger.ErrorContext(r.Context(), "load instance", "err", err, "request_id", RequestID(r.Context()))
-		writeJSON(w, nethttp.StatusInternalServerError, map[string]string{"error": "internal error"})
+		writeError(w, nethttp.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	writeJSON(w, nethttp.StatusOK, map[string]string{"version": d.Version, "instance_id": inst.ID})
+}
+
+// writeError answers with the error shape of the API: error is the English message (also the fallback of a client
+// that does not know the code) and code the stable identifier that clients translate.
+func writeError(w nethttp.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
 }
 
 func writeJSON(w nethttp.ResponseWriter, status int, v any) {

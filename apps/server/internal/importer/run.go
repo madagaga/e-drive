@@ -183,14 +183,15 @@ type run struct {
 	dry     bool
 	src     ArchiveSource
 
-	archives []LocalArchive
-	takeout  map[string]bool // archives (by name) that are a Google Takeout: the others are plain files and folders
-	bad      map[string]bool // archives that could not be read to the end
-	extra    []ReportError   // refusals that are not an entry of the job: unsafe paths, unreadable archives
-	tally    *tally
-	index    *sidecarIndex
-	scan     scanResult
-	warnings []string
+	archives  []LocalArchive
+	takeout   map[string]bool // archives (by name) that are a Google Takeout: the others are plain files and folders
+	bad       map[string]bool // archives that could not be read to the end
+	extra     []ReportError   // refusals that are not an entry of the job: unsafe paths, unreadable archives
+	tally     *tally
+	index     *sidecarIndex
+	scan      scanResult
+	warnings  []string
+	warnCodes []Coded // parallel to warnings
 
 	seen     map[seenKey]domain.NodeRef
 	hashes   map[string]string
@@ -203,7 +204,8 @@ type run struct {
 
 func (r *run) prog(f func(p *Progress)) { r.s.report(r.act, f) }
 
-func (r *run) warn(msg string) {
+// warn records a note of the report (once, at most 20): msg is the English text, code and params its translatable form.
+func (r *run) warn(code string, params map[string]any, msg string) {
 	for _, w := range r.warnings {
 		if w == msg {
 			return
@@ -211,6 +213,7 @@ func (r *run) warn(msg string) {
 	}
 	if len(r.warnings) < 20 {
 		r.warnings = append(r.warnings, msg)
+		r.warnCodes = append(r.warnCodes, Coded{Code: code, Params: params})
 	}
 }
 
@@ -362,34 +365,34 @@ func (r *run) route(takeout bool, prefix string, e Entry) (act int, c classified
 		c = classifyPlain(path.Join(prefix, e.Path))
 		switch {
 		case isJunk(e.Path):
-			return actSkip, c, "System files"
+			return actSkip, c, reasonSystemFiles
 		case rules.DriveSpace == "":
-			return actSkip, c, "No destination is selected for these files"
+			return actSkip, c, reasonNoDestination
 		}
 		return actImport, c, ""
 	}
 	c = classify(e.Path)
 	switch c.Product {
 	case "":
-		return actSkip, c, "Files at the top of the Takeout (index pages)"
+		return actSkip, c, reasonIndexPages
 	case productPhotos:
 		if rules.PhotosSpace == "" {
-			return actSkip, c, "Google Photos is not selected"
+			return actSkip, c, reasonPhotosOff
 		}
 		if isJSON(c.Name) {
 			return actMeta, c, ""
 		}
 		if c.Trashed {
-			return actSkip, c, "In the Google Photos trash"
+			return actSkip, c, reasonPhotosTrash
 		}
 		return actImport, c, ""
 	case productDrive:
 		if rules.DriveSpace == "" {
-			return actSkip, c, "Google Drive is not selected"
+			return actSkip, c, reasonDriveOff
 		}
 		return actImport, c, ""
 	}
-	return actSkip, c, c.Product + " is not imported"
+	return actSkip, c, c.Product + reasonNotImported
 }
 
 func (r *run) scanArchive(ctx context.Context, la LocalArchive) error {
@@ -436,7 +439,7 @@ func (r *run) scanArchive(ctx context.Context, la LocalArchive) error {
 		case SkipUnsafe:
 			r.extra = append(r.extra, ReportError{Archive: la.Name, Path: sk.Path, Reason: sk.Reason})
 		case SkipLink, SkipSpecial:
-			r.scan.unsupported["Links and special files"]++
+			r.scan.unsupported[reasonLinks]++
 		}
 	})
 	if err != nil {
@@ -640,12 +643,12 @@ func (r *run) importEntry(ctx context.Context, la LocalArchive, e Entry, c class
 			sc.GPSLat, sc.GPSLon = &lat, &lon
 		}
 		if st.NodeUUID == "" {
-			r.warn("some files could not be indexed right away: their metadata was not stored (a scan will index them)")
+			r.warn("metadata.indexLater", nil, "some files could not be indexed right away: their metadata was not stored (a scan will index them)")
 		} else if err := r.s.cfg.Spaces.SetSidecar(ctx, spaceID, sc); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			r.warn("the metadata of some files could not be stored: " + err.Error())
+			r.warn("metadata.notStored", map[string]any{"error": err.Error()}, "the metadata of some files could not be stored: "+err.Error())
 		}
 	}
 	r.remember(spaceID, e.Size, hash, domain.NodeRef{SpaceID: spaceID, NodeUUID: st.NodeUUID})
@@ -708,7 +711,7 @@ func keyOf(space string, size int64, hash string) seenKey {
 
 func (r *run) remember(space string, size int64, hash string, ref domain.NodeRef) {
 	if len(r.seen) >= maxSeen {
-		r.warn("a very large import: duplicates between files of this import are only detected for the first files")
+		r.warn("import.veryLarge", nil, "a very large import: duplicates between files of this import are only detected for the first files")
 		return
 	}
 	r.seen[keyOf(space, size, hash)] = ref
@@ -842,7 +845,7 @@ func (r *run) finishAlbums(ctx context.Context) {
 				}
 			}
 			if failed > 0 {
-				r.warn(fmt.Sprintf("%d files could not be added to the album %q", failed, cur))
+				r.warn("album.notFilled", map[string]any{"count": failed, "album": cur}, fmt.Sprintf("%d files could not be added to the album %q", failed, cur))
 			}
 		}
 		batch = batch[:0]
@@ -862,7 +865,7 @@ func (r *run) finishAlbums(ctx context.Context) {
 	})
 	flush()
 	if err != nil && ctx.Err() == nil {
-		r.warn("the albums were not all filled: " + err.Error())
+		r.warn("albums.notFilled", map[string]any{"error": err.Error()}, "the albums were not all filled: "+err.Error())
 	}
 }
 
@@ -879,7 +882,7 @@ func (r *run) albumID(ctx context.Context, name string) string {
 		}
 	}
 	if err != nil {
-		r.warn(fmt.Sprintf("the album %q was not created: %v", name, err))
+		r.warn("album.notCreated", map[string]any{"album": name, "error": err.Error()}, fmt.Sprintf("the album %q was not created: %v", name, err))
 		return ""
 	}
 	_ = r.s.cfg.Store.SetImportAlbumID(ctx, r.job.ID, name, a.ID)
@@ -895,7 +898,7 @@ func (r *run) deleteArchives(ctx context.Context) {
 		return
 	}
 	if r.tally.errors > 0 || len(r.extra) > 0 || len(r.bad) > 0 {
-		r.warn("the archives were kept because some entries could not be imported")
+		r.warn("archives.kept", nil, "the archives were kept because some entries could not be imported")
 		return
 	}
 	dir, err := r.s.rootDir(RootImport)
@@ -912,7 +915,7 @@ func (r *run) deleteArchives(ctx context.Context) {
 			continue
 		}
 		if err := os.Remove(full); err != nil {
-			r.warn(fmt.Sprintf("the archive %s could not be deleted: %v", p, err))
+			r.warn("archive.notDeleted", map[string]any{"archive": p, "error": err.Error()}, fmt.Sprintf("the archive %s could not be deleted: %v", p, err))
 			continue
 		}
 		r.deleted = append(r.deleted, p)
@@ -926,13 +929,17 @@ func (r *run) buildReport(ctx context.Context, j domain.ImportJob) Report {
 		DurationSeconds: int64(j.FinishedAt.Sub(j.StartedAt).Seconds()),
 		Imported:        t.imported, ImportedBytes: t.impBytes, Duplicates: t.duplicates, DuplicateBytes: t.dupBytes,
 		UnsupportedBy: map[string]int{}, MetadataFiles: r.scan.metadata, AlbumsCreated: r.albumNew,
-		Archives: []string{}, ArchivesDeleted: append([]string{}, r.deleted...), Warnings: append([]string{}, r.warnings...), Resumed: r.resumed,
+		Archives: []string{}, ArchivesDeleted: append([]string{}, r.deleted...), Warnings: append([]string{}, r.warnings...), WarningCodes: append([]Coded{}, r.warnCodes...), Resumed: r.resumed,
+		UnsupportedCodes: map[string]Coded{},
 	}
 	for _, la := range r.archives {
 		rep.Archives = append(rep.Archives, la.Name)
 	}
 	for reason, n := range r.scan.unsupported {
 		rep.UnsupportedBy[reason] = n
+		if c, ok := reasonCoded(reason); ok {
+			rep.UnsupportedCodes[reason] = c
+		}
 		rep.Unsupported += n
 	}
 	rep.Errors = t.errors + len(r.extra)
@@ -1002,17 +1009,21 @@ func (s *Service) notifyFinished(ctx context.Context, j domain.ImportJob, r *run
 		return
 	}
 	n := domain.Notification{Kind: "import." + j.Status, Link: "/import", Severity: domain.SeverityInfo}
+	n.Code = n.Kind
 	what := "Import"
 	if j.DryRun {
 		what = "Import preview"
+		n.Code = "import.preview." + j.Status
 	}
 	switch j.Status {
 	case domain.ImportDone:
+		n.Params = map[string]any{"imported": r.tally.imported, "duplicates": r.tally.duplicates, "errors": r.tally.errors + len(r.extra)}
 		n.Title = what + " finished"
 		n.Body = fmt.Sprintf("%d files imported, %d duplicates skipped, %d errors.", r.tally.imported, r.tally.duplicates, r.tally.errors+len(r.extra))
 	case domain.ImportFailed:
 		n.Title, n.Severity = what+" failed", domain.SeverityError
 		n.Body = j.Error
+		n.Params = map[string]any{"error": j.Error}
 	case domain.ImportCanceled:
 		n.Title = what + " canceled"
 	default:

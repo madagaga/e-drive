@@ -287,7 +287,7 @@ func (s *Service) announce(ctx context.Context) {
 	s.mu.Unlock()
 	s.persist(snapshot)
 	s.cfg.Notify(ctx, domain.Notification{
-		Kind: "update.available", Severity: domain.SeverityInfo, Title: "A new version is available",
+		Kind: "update.available", Code: "update.available", Params: map[string]any{"latest": st.Binary.Latest, "current": st.Binary.Current}, Severity: domain.SeverityInfo, Title: "A new version is available",
 		Body: fmt.Sprintf("Version %s is available (current %s).", st.Binary.Latest, st.Binary.Current),
 		Link: "/settings/system", DedupKey: "update.available",
 	})
@@ -496,6 +496,9 @@ func exists(p string) bool {
 // Alert is a condition worth showing in the sidebar.
 type Alert struct {
 	ID, Severity, Message string
+	// Code and Params make the message translatable; Message is the English fallback.
+	Code   string
+	Params map[string]any
 }
 
 // Alerts derives the alerts from the stored state; it does no network request.
@@ -504,13 +507,15 @@ func (s *Service) Alerts() []Alert {
 	var out []Alert
 	if st.Binary.Reverted {
 		out = append(out, Alert{ID: "update.reverted", Severity: "warning",
-			Message: "The updated server binary failed to start several times: the version of the image runs instead."})
+			Code: "update.reverted", Message: "The updated server binary failed to start several times: the version of the image runs instead."})
 	}
 	if st.Image.Required {
 		out = append(out, Alert{ID: "update.image", Severity: "warning",
+			Code: "update.image", Params: map[string]any{"latest": st.Binary.Latest, "image": st.Image.LatestMin, "current": st.Image.Current},
 			Message: fmt.Sprintf("Image update required: version %s needs image %s or later (current %s).", st.Binary.Latest, st.Image.LatestMin, st.Image.Current)})
 	} else if st.Binary.Available && st.Binary.CanUpdate {
 		out = append(out, Alert{ID: "update.binary", Severity: "warning",
+			Code: "update.binary", Params: map[string]any{"latest": st.Binary.Latest, "current": st.Binary.Current},
 			Message: fmt.Sprintf("Version %s is available (current %s).", st.Binary.Latest, st.Binary.Current)})
 	}
 	return out

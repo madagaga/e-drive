@@ -261,13 +261,13 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Extra: func(ctx context.Context) []admin.Alert {
 			var out []admin.Alert
 			for _, a := range core.Backup.Alerts(ctx) {
-				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "backup"})
+				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Code: a.Code, Params: a.Params, Tab: "backup"})
 			}
 			for _, a := range core.Update.Alerts() {
-				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "system"})
+				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Code: a.Code, Params: a.Params, Tab: "system"})
 			}
 			for _, a := range core.Import.Alerts(ctx) {
-				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: "import"})
+				out = append(out, admin.Alert{ID: a.ID, Severity: a.Severity, Message: a.Message, Code: a.Code, Params: a.Params, Tab: "import"})
 			}
 			return out
 		},

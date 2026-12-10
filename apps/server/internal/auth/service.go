@@ -385,7 +385,7 @@ func (s *Service) loginFailed(ctx context.Context, ci ClientInfo) {
 		return
 	}
 	s.notify(ctx, domain.Notification{
-		Kind: "auth.lockout", Severity: domain.SeverityWarning, Title: "Sign-in locked after repeated failures",
+		Kind: "auth.lockout", Code: "auth.lockout", Params: map[string]any{"ip": ci.IP}, Severity: domain.SeverityWarning, Title: "Sign-in locked after repeated failures",
 		Body: fmt.Sprintf("Too many failed sign-in attempts (last from %s). Sign-in is paused for a while.", ci.IP),
 		Link: "/settings/security", DedupKey: "auth.lockout",
 	})

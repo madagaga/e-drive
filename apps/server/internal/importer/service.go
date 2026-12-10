@@ -471,6 +471,9 @@ type Alert struct {
 	ID       string
 	Severity string
 	Message  string
+	// Code and Params make the message translatable; Message is the English fallback.
+	Code   string
+	Params map[string]any
 }
 
 // Alerts reports an import that was interrupted (and can be resumed) or that failed.
@@ -485,9 +488,9 @@ func (s *Service) Alerts(ctx context.Context) []Alert {
 		}
 		switch j.Status {
 		case domain.ImportInterrupted:
-			return []Alert{{ID: "import.interrupted", Severity: "warning", Message: "An import was interrupted. Resume it from the Import tab."}}
+			return []Alert{{ID: "import.interrupted", Severity: "warning", Code: "import.interrupted", Message: "An import was interrupted. Resume it from the Import tab."}}
 		case domain.ImportFailed:
-			return []Alert{{ID: "import.failed", Severity: "warning", Message: "The last import failed: " + shorten(j.Error, 160)}}
+			return []Alert{{ID: "import.failed", Severity: "warning", Code: "import.failed", Params: map[string]any{"error": shorten(j.Error, 160)}, Message: "The last import failed: " + shorten(j.Error, 160)}}
 		}
 		return nil // the newest finished real job decides
 	}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ImportReport } from '../../api/imports'
-import { durationLabel, reportLines, spaceWarning, unsupportedLines } from '../../lib/imports'
+import { durationLabel, reportLines, spaceWarning, unsupportedLines, warningLines } from '../../lib/imports'
 import { t } from '../../i18n/import'
 import { formatSize } from '../../lib/format'
 import ImportTreePreview from './ImportTreePreview.vue'
@@ -59,7 +59,7 @@ defineProps<{ report: ImportReport }>()
     <template v-if="report.warnings.length">
       <h3>{{ t('importReport.notes') }}</h3>
       <ul class="plain">
-        <li v-for="w in report.warnings" :key="w">{{ w }}</li>
+        <li v-for="w in warningLines(report)" :key="w">{{ w }}</li>
       </ul>
     </template>
     <p v-if="report.archives_deleted.length" class="muted">{{ t('importReport.archivesDeleted', { list: report.archives_deleted.join(', ') }) }}</p>

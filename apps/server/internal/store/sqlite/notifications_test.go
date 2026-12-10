@@ -122,3 +122,31 @@ func TestNotificationRetention(t *testing.T) {
 		t.Fatalf("old read pruned = %d", n)
 	}
 }
+
+func TestNotificationCodeAndParamsArePersistedAndRefreshed(t *testing.T) {
+	ctx := context.Background()
+	s := openNotifStore(t)
+	n := notif("duplicates.found", "dup", t0)
+	n.Code, n.Params = "duplicates.found", map[string]any{"count": 2, "name": "Photos"}
+	a, err := s.UpsertNotification(ctx, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Code != "duplicates.found" || a.Params["name"] != "Photos" || a.Params["count"] != float64(2) {
+		t.Fatalf("not stored: %+v", a)
+	}
+	n.Params, n.CreatedAt = map[string]any{"count": 5}, t0.Add(time.Minute)
+	b, err := s.UpsertNotification(ctx, n)
+	if err != nil || b.ID != a.ID || b.Params["count"] != float64(5) || b.Params["name"] != nil {
+		t.Fatalf("a refresh must replace the params: %+v %v", b, err)
+	}
+	list, _ := s.ListNotifications(ctx, 0, 10)
+	if len(list) != 1 || list[0].Code != "duplicates.found" || list[0].Params["count"] != float64(5) {
+		t.Fatalf("list: %+v", list)
+	}
+	// No params: a nil map comes back (the HTTP layer sends {}).
+	c, _ := s.UpsertNotification(ctx, notif("plain", "", t0))
+	if c.Code != "" || len(c.Params) != 0 {
+		t.Fatalf("plain: %+v", c)
+	}
+}
