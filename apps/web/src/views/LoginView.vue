@@ -1,10 +1,11 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { login } from '../api/auth'
 import { ApiError, describeError } from '../api/client'
 import AuthLayout from '../components/AuthLayout.vue'
 import CodeInput from '../components/CodeInput.vue'
 import Icon from '../components/Icon.vue'
+import UsernameField from '../components/UsernameField.vue'
 import { t } from '../i18n/auth'
 import { markAuthenticated, takeReturnTo } from '../composables/useAuth'
 import { useCountdown } from '../composables/useCountdown'
@@ -41,6 +42,13 @@ function toCode(): void {
   if (canContinue.value) void go('code')
 }
 
+// One form for the whole sign-in: the password field stays in the DOM (hidden after the
+// first step) so password managers see a single credential form and offer to save it.
+function onSubmit(): void {
+  if (step.value === 'password') toCode()
+  else void submit()
+}
+
 async function submit(): Promise<void> {
   if (busy.value || locked.value) return
   const body =
@@ -51,9 +59,7 @@ async function submit(): Promise<void> {
   error.value = null
   try {
     await login(body)
-    password.value = ''
-    code.value = ''
-    recovery.value = ''
+    // The fields are left filled: the browser offers to save the credential when the form goes away.
     markAuthenticated()
     navigate(takeReturnTo() ?? '/', { replace: true })
   } catch (e) {
@@ -74,7 +80,9 @@ async function submit(): Promise<void> {
 
 <template>
   <AuthLayout>
-    <form v-if="step === 'password'" class="form" novalidate @submit.prevent="toCode">
+    <form novalidate method="post" @submit.prevent="onSubmit">
+      <UsernameField />
+    <div v-show="step === 'password'" class="form">
       <div class="head">
         <h1>{{ t('login.title') }}</h1>
         <span class="sub">{{ t('login.step1') }}</span>
@@ -89,6 +97,7 @@ async function submit(): Promise<void> {
           <input
             id="pw"
             v-model="password"
+            name="password"
             class="input"
             :type="showPassword ? 'text' : 'password'"
             autocomplete="current-password"
@@ -111,9 +120,9 @@ async function submit(): Promise<void> {
         {{ t('login.forgot') }}
         <code>edrive auth reset --yes</code>
       </p>
-    </form>
+    </div>
 
-    <form v-else-if="step === 'code'" class="form" novalidate @submit.prevent="submit">
+    <div v-if="step === 'code'" class="form">
       <div class="head">
         <h1>{{ t('login.codeTitle') }}</h1>
         <span class="sub">{{ t('login.step2') }}</span>
@@ -134,9 +143,9 @@ async function submit(): Promise<void> {
         <button type="button" class="link muted" @click="go('password')">{{ t('auth.back') }}</button>
         <button type="button" class="link" @click="go('recovery')">{{ t('login.useRecovery') }}</button>
       </div>
-    </form>
+    </div>
 
-    <form v-else class="form" novalidate @submit.prevent="submit">
+    <div v-else-if="step === 'recovery'" class="form">
       <div class="head">
         <h1>{{ t('login.recoveryTitle') }}</h1>
         <span class="sub">{{ t('login.recoveryHelp') }}</span>
@@ -171,6 +180,7 @@ async function submit(): Promise<void> {
       </button>
       <p class="note">{{ t('login.regenerate') }}</p>
       <button type="button" class="link muted start" @click="go('code')">{{ t('login.backToApp') }}</button>
+    </div>
     </form>
   </AuthLayout>
 </template>
