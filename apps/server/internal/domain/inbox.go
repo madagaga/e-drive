@@ -9,6 +9,7 @@ import (
 const (
 	MoveOriginManual = "manual" // the user moved the file in the drive
 	MoveOriginInbox  = "inbox"  // the move was an acceptance in the inbox
+	MoveOriginAlbum  = "album"  // the move was part of applying a virtual album
 )
 
 // MoveEvent is one entry of the move journal of a space: a file moved to
@@ -23,6 +24,10 @@ type MoveEvent struct {
 	Ext        string // lowercase extension without the dot, "" when none
 	Origin     string
 	CreatedAt  time.Time
+	// BatchID groups the moves of one "apply album" run ("" otherwise).
+	BatchID string
+	// FromName is the name of the file before the move ("" when unknown).
+	FromName string
 }
 
 // Sources of an inbox item.
@@ -84,6 +89,10 @@ type InboxStore interface {
 	AddMoveEvent(ctx context.Context, ev MoveEvent) error
 	// DeleteLastMoveEvent removes the most recent event of the node with that origin (idempotent).
 	DeleteLastMoveEvent(ctx context.Context, nodeUUID, origin string) error
+	// ListMoveEventsByBatch returns the events of one batch, oldest first.
+	ListMoveEventsByBatch(ctx context.Context, batchID string) ([]MoveEvent, error)
+	// DeleteMoveEventsByBatch removes the events of one batch (idempotent).
+	DeleteMoveEventsByBatch(ctx context.Context, batchID string) error
 	// ListMoveEventsByExt returns the most recent events of files with that
 	// extension, newest first, bounded.
 	ListMoveEventsByExt(ctx context.Context, ext string) ([]MoveEvent, error)
