@@ -31,6 +31,10 @@ type fakeMedia struct{ cleared bool }
 func (m *fakeMedia) Status() media.Status {
 	return media.Status{Queued: 3, Running: 1, Failed: 2, LastError: "bad"}
 }
+func (m *fakeMedia) CollectGarbage(context.Context) (media.GCReport, error) {
+	return media.GCReport{Files: 2, Bytes: 10}, nil
+}
+
 func (m *fakeMedia) ClearCache() (int, int64, error) {
 	m.cleared = true
 	return 2, 20, nil

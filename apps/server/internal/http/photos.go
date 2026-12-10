@@ -15,6 +15,10 @@ import (
 func (d Deps) registerPhotos(mux *nethttp.ServeMux) {
 	mux.HandleFunc("GET /api/photos", d.listPhotos)
 	mux.HandleFunc("GET /api/photos/summary", d.photosSummary)
+	mux.HandleFunc("GET /api/photos/cameras", d.photoCameras)
+	mux.HandleFunc("GET /api/photos/exclusions", d.photoExclusions)
+	mux.HandleFunc("PUT /api/photos/exclusions", d.excludeFromPhotos)
+	mux.HandleFunc("DELETE /api/photos/exclusions", d.includeInPhotos)
 	mux.HandleFunc("GET /api/albums/folders", d.folderAlbums)
 	mux.HandleFunc("GET /api/photos/{space}/{node}/similar", d.similarPhotos)
 }
@@ -67,6 +71,25 @@ func folderParams(q url.Values) (space string, folder *string, err error) {
 		}
 	}
 	return space, folder, nil
+}
+
+// narrowParams reads the optional filters of the timeline: favorite=1, kind=image|video, camera, album (id), and the
+// period from/to (RFC 3339; from is inclusive, to exclusive).
+func narrowParams(q url.Values) (photos.Narrow, error) {
+	n := photos.Narrow{Favorite: q.Get("favorite") == "1", Kind: q.Get("kind"), Camera: q.Get("camera"), Album: q.Get("album")}
+	for _, p := range []struct {
+		name string
+		dst  **time.Time
+	}{{"from", &n.From}, {"to", &n.To}} {
+		if v := q.Get(p.name); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				return n, fmt.Errorf("%s must be an RFC 3339 time: %w", p.name, domain.ErrInvalid)
+			}
+			*p.dst = &t
+		}
+	}
+	return n, nil
 }
 
 type photosPageJSON struct {
@@ -125,6 +148,10 @@ func (d Deps) listPhotos(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.fail(w, r, err)
 		return
 	}
+	if req.Narrow, err = narrowParams(q); err != nil {
+		d.fail(w, r, err)
+		return
+	}
 	page, err := d.Photos.List(r.Context(), req)
 	if err != nil {
 		d.fail(w, r, err)
@@ -157,7 +184,12 @@ func (d Deps) photosSummary(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.fail(w, r, err)
 		return
 	}
-	s, err := d.Photos.Summary(r.Context(), tz, photos.Filter{Space: space, Folder: folder})
+	narrow, err := narrowParams(r.URL.Query())
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	s, err := d.Photos.Summary(r.Context(), tz, photos.Filter{Space: space, Folder: folder, Narrow: narrow})
 	if err != nil {
 		d.fail(w, r, err)
 		return
@@ -205,6 +237,76 @@ func (d Deps) folderAlbums(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, nethttp.StatusOK, out)
+}
+
+// photoCameras lists the cameras of the library, for the camera filter.
+func (d Deps) photoCameras(w nethttp.ResponseWriter, r *nethttp.Request) {
+	cams, skipped, err := d.Photos.Cameras(r.Context())
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	type cameraJSON struct {
+		Name  string `json:"name"`
+		Count int    `json:"count"`
+	}
+	out := struct {
+		Items         []cameraJSON  `json:"items"`
+		SkippedSpaces []skippedJSON `json:"skipped_spaces"`
+	}{Items: make([]cameraJSON, 0, len(cams)), SkippedSpaces: toSkippedJSON(skipped)}
+	for _, c := range cams {
+		out.Items = append(out.Items, cameraJSON{Name: c.Name, Count: c.Count})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, nethttp.StatusOK, out)
+}
+
+// photoExclusions lists what the owner left out of Photos, and the folder names that are always left out.
+func (d Deps) photoExclusions(w nethttp.ResponseWriter, r *nethttp.Request) {
+	ex, skipped, err := d.Photos.Exclusions(r.Context())
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	type exclusionJSON struct {
+		SpaceID   string `json:"space_id"`
+		SpaceName string `json:"space_name"`
+		Path      string `json:"path"`
+	}
+	out := struct {
+		Items         []exclusionJSON `json:"items"`
+		Defaults      []string        `json:"defaults"`
+		SkippedSpaces []skippedJSON   `json:"skipped_spaces"`
+	}{Items: make([]exclusionJSON, 0, len(ex)), Defaults: domain.DefaultPhotoExcludedFolders, SkippedSpaces: toSkippedJSON(skipped)}
+	for _, e := range ex {
+		out.Items = append(out.Items, exclusionJSON{SpaceID: e.SpaceID, SpaceName: e.SpaceName, Path: "/" + e.Path})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, nethttp.StatusOK, out)
+}
+
+func (d Deps) setPhotoExcluded(w nethttp.ResponseWriter, r *nethttp.Request, excluded bool) {
+	q := r.URL.Query()
+	space := q.Get("space")
+	if space == "" {
+		d.fail(w, r, fmt.Errorf("space is required: %w", domain.ErrInvalid))
+		return
+	}
+	if err := d.Photos.SetExcluded(r.Context(), space, q.Get("path"), excluded); err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(nethttp.StatusNoContent)
+}
+
+// excludeFromPhotos leaves a folder (or, with no path, a whole space) out of Photos.
+func (d Deps) excludeFromPhotos(w nethttp.ResponseWriter, r *nethttp.Request) {
+	d.setPhotoExcluded(w, r, true)
+}
+
+// includeInPhotos puts a folder back into Photos.
+func (d Deps) includeInPhotos(w nethttp.ResponseWriter, r *nethttp.Request) {
+	d.setPhotoExcluded(w, r, false)
 }
 
 type similarJSON struct {

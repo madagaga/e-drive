@@ -13,6 +13,7 @@ import (
 	"e-drive/internal/admin"
 	"e-drive/internal/audit"
 	"e-drive/internal/domain"
+	"e-drive/internal/media"
 	"e-drive/internal/settings"
 	"e-drive/internal/sysinfo"
 )
@@ -29,6 +30,7 @@ type AdminService interface {
 	Spaces(ctx context.Context) ([]admin.SpaceDiag, error)
 	Storage(ctx context.Context, withState bool) (admin.StorageReport, error)
 	ClearThumbnails(ctx context.Context) (files int, bytes int64, err error)
+	CleanupThumbnails(ctx context.Context) (media.GCReport, error)
 	System(ctx context.Context) (admin.SystemReport, error)
 	Alerts(ctx context.Context) ([]admin.Alert, error)
 }
@@ -46,6 +48,7 @@ func (d Deps) registerAdmin(mux *nethttp.ServeMux) {
 	mux.HandleFunc("GET /api/system", d.getSystem)
 	mux.HandleFunc("GET /api/storage", d.getStorage)
 	mux.HandleFunc("DELETE /api/storage/thumbnails", d.clearThumbnails)
+	mux.HandleFunc("POST /api/storage/thumbnails/cleanup", d.cleanupThumbnails)
 	mux.HandleFunc("GET /api/diagnostics/spaces", d.spaceDiagnostics)
 	if d.Settings != nil {
 		mux.HandleFunc("GET /api/settings", d.listSettings)
@@ -337,6 +340,16 @@ func (d Deps) clearThumbnails(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	writeJSON(w, nethttp.StatusOK, map[string]any{"files": files, "bytes": bytes})
+}
+
+// cleanupThumbnails deletes the cached thumbnails that no media row refers to any more.
+func (d Deps) cleanupThumbnails(w nethttp.ResponseWriter, r *nethttp.Request) {
+	rep, err := d.Admin.CleanupThumbnails(r.Context())
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	writeJSON(w, nethttp.StatusOK, map[string]any{"scanned": rep.Scanned, "files": rep.Files, "bytes": rep.Bytes})
 }
 
 func (d Deps) spaceDiagnostics(w nethttp.ResponseWriter, r *nethttp.Request) {

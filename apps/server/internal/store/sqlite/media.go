@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -314,4 +315,26 @@ func (d *SpaceDB) SetMediaRotation(ctx context.Context, nodeUUID string, degrees
 		}
 		return nil
 	})
+}
+
+// UsedContentKeys implements domain.MediaStore.
+func (d *SpaceDB) UsedContentKeys(ctx context.Context, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	b, _ := json.Marshal(keys)
+	rows, err := d.reader.QueryContext(ctx, `SELECT DISTINCT content_key FROM media WHERE content_key IN (SELECT value FROM json_each(?))`, string(b))
+	if err != nil {
+		return nil, fmt.Errorf("query content keys: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, fmt.Errorf("scan content key: %w", err)
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }
