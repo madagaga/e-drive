@@ -50,8 +50,8 @@ func (l *Limiter) Check(keys ...string) time.Duration {
 	return wait
 }
 
-// Fail records a failure for every key.
-func (l *Limiter) Fail(keys ...string) {
+// Fail records a failure for every key. It reports whether one of the keys is locked by this failure.
+func (l *Limiter) Fail(keys ...string) (locked bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.Now()
@@ -79,8 +79,10 @@ func (l *Limiter) Fail(keys ...string) {
 				lock *= 2
 			}
 			e.lockedUntil = now.Add(min(lock, l.MaxLock))
+			locked = true
 		}
 	}
+	return locked
 }
 
 // Reset forgets the keys (after a successful login).

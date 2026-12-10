@@ -55,6 +55,8 @@ type Config struct {
 	Scanning func(ctx context.Context, spaceID string) bool
 	Log      *slog.Logger
 	Now      func() time.Time
+	// Notify, when set, is told once per round that found groups that were not there before.
+	Notify domain.Notifier
 
 	// MinSize is the size under which files never form groups (DefaultMinSize when 0).
 	MinSize int64
@@ -447,9 +449,33 @@ func (s *Service) rebuild(ctx context.Context, rts []*spaceRT) error {
 		snap.byID[g.ID] = g
 	}
 	s.mu.Lock()
+	old := s.snap
 	s.snap = snap
 	s.mu.Unlock()
+	s.announce(ctx, old, snap)
 	return nil
+}
+
+// announce tells the notification center about the groups of snap that old did not have. The very first round of a
+// run is only the baseline: the groups that already existed before the server started are not news.
+func (s *Service) announce(ctx context.Context, old, snap *snapshot) {
+	if s.cfg.Notify == nil || old.at.IsZero() {
+		return
+	}
+	fresh := 0
+	for id := range snap.byID {
+		if _, ok := old.byID[id]; !ok {
+			fresh++
+		}
+	}
+	if fresh == 0 {
+		return
+	}
+	s.cfg.Notify(ctx, domain.Notification{
+		Kind: "duplicates.found", Severity: domain.SeverityInfo, Title: "New duplicates found",
+		Body: fmt.Sprintf("%d new groups of duplicate or similar files are waiting for review.", fresh),
+		Link: "/duplicates", DedupKey: "duplicates.found",
+	})
 }
 
 // withoutReviewed drops the groups that the user chose to keep as they are, unless a file that was not part of the

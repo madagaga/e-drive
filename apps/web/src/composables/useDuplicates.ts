@@ -1,9 +1,6 @@
 import { readonly, ref } from 'vue'
 import { getDuplicatesSummary, type DuplicatesSummary } from '../api/duplicates'
 import { newGroupsMessage } from '../lib/duplicates'
-import { duplicatesUrl } from '../router/routes'
-import { navigate } from '../router/useRoute'
-import { pushToast } from './useToasts'
 
 // Summary of the duplicates (the badge of the sidebar and the header of the page) and the notification when a
 // scan finds new groups: the server recomputes after scans, so the summary is polled while the app is open.
@@ -40,15 +37,8 @@ export async function refreshDuplicates(announce = false): Promise<void> {
     const s = await getDuplicatesSummary()
     if (mine !== seq) return
     summary.value = s
-    if (announce) {
-      const msg = newGroupsMessage(readSeen(), s.groups)
-      if (msg) {
-        markDuplicatesSeen(s.groups)
-        pushToast(msg, { action: { label: 'Review', run: () => navigate(duplicatesUrl()) } })
-      } else if (readSeen() === null) {
-        markDuplicatesSeen(s.groups)
-      }
-    }
+    // New groups are announced by the server's notifications (the bell); only the seen count is kept here.
+    if (announce && (readSeen() === null || newGroupsMessage(readSeen(), s.groups))) markDuplicatesSeen(s.groups)
   } catch {
     // the badge is not worth an error message
   }

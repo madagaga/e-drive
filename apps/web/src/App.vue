@@ -8,6 +8,7 @@ import { installSessionExpiry, useAuth } from './composables/useAuth'
 import { installDuplicatesPolling, stopDuplicatesPolling } from './composables/useDuplicates'
 import { installInboxRefresh, refreshInboxCount } from './composables/useInbox'
 import { installInstanceStatus, stopInstanceStatus } from './composables/useInstanceStatus'
+import { installNotifications, stopNotifications } from './composables/useNotifications'
 import { clearProfile, loadProfile } from './composables/useProfile'
 import { loadSpaces } from './composables/useSpaces'
 import { pushToast } from './composables/useToasts'
@@ -62,9 +63,11 @@ watch(status, (s, old) => {
     void loadProfile()
     installDuplicatesPolling()
     installInstanceStatus()
+    installNotifications()
   } else {
     stopDuplicatesPolling()
     stopInstanceStatus()
+    stopNotifications()
     clearProfile()
   }
   if (s === 'anonymous' && old === 'authenticated') pushToast('You have been signed out.')

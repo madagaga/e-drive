@@ -50,6 +50,8 @@ type Deps struct {
 	Backup   BackupService       // optional: enables /api/backup
 	Import   ImportService       // optional: enables /api/imports
 	Update   UpdateService       // optional: enables /api/admin/updates
+	// Notifications is the in-app notification center; optional: enables /api/notifications.
+	Notifications NotificationService
 }
 
 // UploadsPath is where the tus upload handler is mounted.
@@ -102,6 +104,9 @@ func NewHandler(d Deps) nethttp.Handler {
 	}
 	if d.Update != nil {
 		d.registerUpdates(mux)
+	}
+	if d.Notifications != nil {
+		d.registerNotifications(mux)
 	}
 	if d.Admin != nil {
 		d.registerAdmin(mux)

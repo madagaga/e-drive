@@ -26,6 +26,7 @@ import (
 	"e-drive/internal/importer"
 	"e-drive/internal/links"
 	"e-drive/internal/media"
+	"e-drive/internal/notify"
 	"e-drive/internal/photos"
 	"e-drive/internal/search"
 	"e-drive/internal/settings"
@@ -64,6 +65,8 @@ type Core struct {
 	Import *importer.Service
 	// Update checks for releases and replaces the binary of an image install.
 	Update *update.Service
+	// Notify is the in-app notification center fed by the services.
+	Notify *notify.Service
 	stop   context.CancelFunc // stops Serve gracefully (set by Serve)
 	nodes  *sqlite.SpaceDBs
 	cfg    config.Config
@@ -154,6 +157,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		log.Info("space databases relocated to the state directory", "state_dir", cfg.StateDir, "count", n)
 	}
 	nodes := sqlite.NewSpaceDBs()
+	notifySvc := notify.New(st, log, nil)
 	set, err := settings.New(ctx, settings.Config{
 		Store: st, Log: log, EnvSet: cfg.EnvSet,
 		Defaults: settings.Values{
@@ -174,9 +178,14 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		DataDir:  cfg.DataDir,
 		Log:      log,
 		Live:     set,
-	}, auth: auth.Config{Store: st, Log: log}}
+		Notify:   notifySvc.Notify,
+	}, auth: auth.Config{Store: st, Log: log, Notify: notifySvc.Notify}}
 	for _, opt := range opts {
 		opt(&o)
+	}
+	if o.space.Now != nil {
+		notifySvc = notify.New(st, log, o.space.Now)
+		o.space.Notify, o.auth.Notify = notifySvc.Notify, notifySvc.Notify
 	}
 	o.media.Spaces, o.media.Nodes, o.media.Drivers = st, nodes, o.space.Drivers
 	o.media.StateDir, o.media.Log, o.media.Now = cfg.StateDir, log, o.space.Now
@@ -193,7 +202,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	late := &lateTrash{}
 	o.dedup.Spaces, o.dedup.Nodes, o.dedup.Drivers = st, nodes, o.space.Drivers
 	o.dedup.Reviews, o.dedup.Albums, o.dedup.Trash = st, st, late
-	o.dedup.Log, o.dedup.Now = log, o.space.Now
+	o.dedup.Log, o.dedup.Now, o.dedup.Notify = log, o.space.Now, notifySvc.Notify
 	dedupSvc = dedup.New(o.dedup)
 	o.space.DedupKick = dedupSvc.Kick
 	spaceSvc, authSvc := space.New(o.space), auth.New(o.auth)
@@ -205,7 +214,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	core := &Core{
 		Settings: set,
 		Text:     textSvc, Dedup: dedupSvc,
-		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc,
+		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
 		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
 		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log},
 		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Log: log, Now: o.space.Now}),
@@ -217,7 +226,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	}
 	uc := update.Config{
 		Version: o.version, ImageVersion: cfg.ImageVersion, StateDir: cfg.StateDir, Override: cfg.BinaryOverride,
-		Enabled: set.UpdateCheck, Log: log, Now: o.space.Now,
+		Enabled: set.UpdateCheck, Log: log, Now: o.space.Now, Notify: notifySvc.Notify,
 		Shutdown: func() {
 			if core.stop != nil {
 				core.stop()
@@ -234,7 +243,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	tools := &sysinfo.ToolDetector{}
 	core.Backup = backup.New(backup.Deps{
 		Store: st, Settings: st, Spaces: spaceSvc, Writer: spaceWriter{spaceSvc}, StateDir: cfg.StateDir, Tools: tools,
-		Audit: core.Audit, Log: log, Now: o.space.Now,
+		Audit: core.Audit, Log: log, Now: o.space.Now, Notify: notifySvc.Notify,
 		InstanceID: func(ctx context.Context) (string, error) {
 			inst, err := st.Instance(ctx)
 			return inst.ID, err
@@ -242,7 +251,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	})
 	core.Import = importer.New(importer.Config{
 		Store: st, Spaces: importSpaces{spaces: spaceSvc, store: st, nodes: nodes, drivers: o.space.Drivers}, Albums: core.Albums,
-		Audit: core.Audit, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, AllowHTTP: cfg.ImportAllowHTTP,
+		Audit: core.Audit, Notify: notifySvc.Notify, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, AllowHTTP: cfg.ImportAllowHTTP,
 		MaxDownload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
 	})
 	core.Admin = admin.New(admin.Config{
@@ -325,6 +334,7 @@ func (c *Core) Maintain(ctx context.Context) {
 	} else if n > 0 {
 		c.log.Info("audit events purged", "count", n)
 	}
+	c.Notify.Maintain(ctx)
 	if _, err := c.Links.Purge(ctx, time.Now().Add(-linkPurgeAfter)); err != nil {
 		c.log.Warn("link purge failed", "err", err)
 	}
@@ -356,7 +366,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
 		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup,
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
-		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update,
+		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
 	}), nil
 }
 

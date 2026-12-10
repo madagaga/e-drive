@@ -278,6 +278,7 @@ func (s *Service) runJob(ctx context.Context, a *activity, j domain.ImportJob, r
 			},
 		})
 	}
+	s.notifyFinished(end, j, r)
 	if perr := s.cfg.Store.PurgeImportJobs(end, keepJobs); perr != nil {
 		s.cfg.Log.Warn("cannot trim the import history", "err", perr)
 	}
@@ -992,4 +993,30 @@ func (r *run) buildReport(ctx context.Context, j domain.ImportJob) Report {
 		add(rules.DriveSpace, "/"+rules.DriveFolder, r.scan.driveBytes)
 	}
 	return rep
+}
+
+// notifyFinished tells the notification center how the job ended. An interrupted job (the server stopped) is not
+// reported: it resumes by itself.
+func (s *Service) notifyFinished(ctx context.Context, j domain.ImportJob, r *run) {
+	if s.cfg.Notify == nil {
+		return
+	}
+	n := domain.Notification{Kind: "import." + j.Status, Link: "/import", Severity: domain.SeverityInfo}
+	what := "Import"
+	if j.DryRun {
+		what = "Import preview"
+	}
+	switch j.Status {
+	case domain.ImportDone:
+		n.Title = what + " finished"
+		n.Body = fmt.Sprintf("%d files imported, %d duplicates skipped, %d errors.", r.tally.imported, r.tally.duplicates, r.tally.errors+len(r.extra))
+	case domain.ImportFailed:
+		n.Title, n.Severity = what+" failed", domain.SeverityError
+		n.Body = j.Error
+	case domain.ImportCanceled:
+		n.Title = what + " canceled"
+	default:
+		return
+	}
+	s.cfg.Notify(ctx, n)
 }

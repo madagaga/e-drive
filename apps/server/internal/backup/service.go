@@ -46,6 +46,8 @@ type Deps struct {
 	StateDir   string
 	Tools      *sysinfo.ToolDetector
 	Audit      *audit.Log
+	// Notify, when set, is told when a run fails, and when the next one succeeds after a failure.
+	Notify domain.Notifier
 	// Runner runs rsync and ssh (the real programs when nil).
 	Runner Runner
 	Now    func() time.Time
@@ -183,6 +185,7 @@ func (s *Service) Running() *Progress {
 func (s *Service) record(ctx context.Context, a *activity, run domain.BackupRun) domain.BackupRun {
 	run.Kind, run.StartedAt, run.FinishedAt = a.kind, a.started.UTC(), s.cfg.Now().UTC()
 	ctx = context.WithoutCancel(ctx)
+	failedBefore := s.lastRunFailed(ctx, a.kind)
 	id, err := s.cfg.Store.AddBackupRun(ctx, run)
 	if err != nil {
 		s.cfg.Log.Error("cannot record the backup run", "err", err)
@@ -202,6 +205,7 @@ func (s *Service) record(ctx context.Context, a *activity, run domain.BackupRun)
 			"seconds": int64(run.FinishedAt.Sub(run.StartedAt).Seconds()), "error": run.Error,
 		},
 	})
+	s.notify(ctx, run, failedBefore)
 	level := slog.LevelInfo
 	if run.Result == domain.BackupError {
 		level = slog.LevelError
@@ -555,4 +559,35 @@ func (s *Service) TestConnection(ctx context.Context, cfg Config) (TestResult, e
 		return TestResult{HostKey: &hk, Message: err.Error()}, nil
 	}
 	return TestResult{OK: true, HostKey: &hk, Message: "Connected. The folder can be written to."}, nil
+}
+
+// lastRunFailed reports whether the latest recorded run of a kind ended in an error.
+func (s *Service) lastRunFailed(ctx context.Context, kind string) bool {
+	runs, err := s.cfg.Store.ListBackupRuns(ctx, kind, 1)
+	return err == nil && len(runs) > 0 && runs[0].Result == domain.BackupError
+}
+
+// notify tells the notification center about a failed run, and about the first success after a failure. A canceled
+// run says nothing.
+func (s *Service) notify(ctx context.Context, run domain.BackupRun, failedBefore bool) {
+	if s.cfg.Notify == nil {
+		return
+	}
+	what := "Backup"
+	if run.Kind == domain.BackupKindDB {
+		what = "Database copy"
+	}
+	n := domain.Notification{Kind: "backup." + run.Kind, Link: "/settings/backup", Severity: domain.SeverityInfo}
+	switch {
+	case run.Result == domain.BackupError:
+		n.Kind += ".failed"
+		n.Title, n.Severity, n.Body = what+" failed", domain.SeverityError, run.Error
+		n.DedupKey = n.Kind // a run that keeps failing updates one notification
+	case run.Result == domain.BackupOK && failedBefore:
+		n.Kind += ".recovered"
+		n.Title, n.Body = what+" works again", "The last run succeeded after a failure."
+	default:
+		return
+	}
+	s.cfg.Notify(ctx, n)
 }

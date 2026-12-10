@@ -69,6 +69,8 @@ type Config struct {
 	CheckEvery, HealthyAfter time.Duration
 	Log                      *slog.Logger
 	Now                      func() time.Time
+	// Notify, when set, is told once per release that a newer version is available.
+	Notify domain.Notifier
 }
 
 // stored is what the last check left; it survives restarts.
@@ -77,6 +79,8 @@ type stored struct {
 	Error     string    `json:"error,omitempty"`
 	// Latest is the newest release; nil before the first successful check.
 	Latest *Latest `json:"latest,omitempty"`
+	// Notified is the last version the notification center was told about, so that it is told once per version.
+	Notified string `json:"notified,omitempty"`
 }
 
 // Latest is the newest release.
@@ -257,7 +261,36 @@ func (s *Service) Check(ctx context.Context) error {
 	snapshot := s.state
 	s.mu.Unlock()
 	s.persist(snapshot)
+	if err == nil {
+		s.announce(ctx)
+	}
 	return err
+}
+
+// announce tells the notification center about a newer release, once per version (it survives restarts and
+// does not come back after the notification was read).
+func (s *Service) announce(ctx context.Context) {
+	if s.cfg.Notify == nil {
+		return
+	}
+	st := s.Status()
+	if !st.Binary.Available {
+		return
+	}
+	s.mu.Lock()
+	if s.state.Notified == st.Binary.Latest {
+		s.mu.Unlock()
+		return
+	}
+	s.state.Notified = st.Binary.Latest
+	snapshot := s.state
+	s.mu.Unlock()
+	s.persist(snapshot)
+	s.cfg.Notify(ctx, domain.Notification{
+		Kind: "update.available", Severity: domain.SeverityInfo, Title: "A new version is available",
+		Body: fmt.Sprintf("Version %s is available (current %s).", st.Binary.Latest, st.Binary.Current),
+		Link: "/settings/system", DedupKey: "update.available",
+	})
 }
 
 func (s *Service) persist(st stored) {

@@ -78,6 +78,8 @@ type Config struct {
 	Spaces Spaces
 	Albums Albums
 	Audit  *audit.Log
+	// Notify, when set, is told when a job finishes (done, failed or canceled).
+	Notify domain.Notifier
 	// StateDir holds the temporary files: <state>/tmp/import.
 	StateDir string
 	// ImportDir is the import folder (EDRIVE_IMPORT_DIR), "" when there is none.
