@@ -28,10 +28,12 @@ const (
 	qInboxPending = `SELECT ` + nodeColumnsN + `, i.added_at, i.source` + inboxPendingFrom + ` ORDER BY i.added_at DESC, n.name, n.id`
 	qInboxCount   = `SELECT COUNT(*)` + inboxPendingFrom
 
-	qMoveAdd     = `INSERT INTO move_events (node_uuid, from_parent, to_parent, name, ext, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-	qMoveDelLast = `DELETE FROM move_events WHERE id = (SELECT MAX(id) FROM move_events WHERE node_uuid = ? AND origin = ?)`
-	qMoveByExt   = `SELECT id, node_uuid, from_parent, to_parent, name, ext, origin, created_at FROM move_events WHERE ext = ? ORDER BY id DESC LIMIT ?`
-	qFolders     = `WITH RECURSIVE f(id, uuid, path) AS (
+	qMoveAdd      = `INSERT INTO move_events (node_uuid, from_parent, to_parent, name, ext, origin, created_at, batch_id, from_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	qMoveDelLast  = `DELETE FROM move_events WHERE id = (SELECT MAX(id) FROM move_events WHERE node_uuid = ? AND origin = ?)`
+	qMoveByBatch  = `SELECT id, node_uuid, from_parent, to_parent, name, ext, origin, created_at, batch_id, from_name FROM move_events WHERE batch_id = ? ORDER BY id`
+	qMoveDelBatch = `DELETE FROM move_events WHERE batch_id = ?`
+	qMoveByExt    = `SELECT id, node_uuid, from_parent, to_parent, name, ext, origin, created_at FROM move_events WHERE ext = ? ORDER BY id DESC LIMIT ?`
+	qFolders      = `WITH RECURSIVE f(id, uuid, path) AS (
 	                   SELECT id, uuid, '' FROM nodes WHERE parent_id IS NULL
 	                   UNION ALL
 	                   SELECT n.id, n.uuid, CASE WHEN f.path = '' THEN n.name ELSE f.path || '/' || n.name END
@@ -147,7 +149,7 @@ func (d *SpaceDB) CountPendingInbox(ctx context.Context) (int, error) {
 func (d *SpaceDB) AddMoveEvent(ctx context.Context, ev domain.MoveEvent) error {
 	return d.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, qMoveAdd, ev.NodeUUID, ev.FromParent, ev.ToParent, ev.Name, ev.Ext, ev.Origin,
-			ev.CreatedAt.UnixNano()); err != nil {
+			ev.CreatedAt.UnixNano(), nullable(ev.BatchID), nullable(ev.FromName)); err != nil {
 			return fmt.Errorf("add move event: %w", err)
 		}
 		return nil
@@ -159,6 +161,37 @@ func (d *SpaceDB) DeleteLastMoveEvent(ctx context.Context, nodeUUID, origin stri
 	return d.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, qMoveDelLast, nodeUUID, origin); err != nil {
 			return fmt.Errorf("delete move event: %w", err)
+		}
+		return nil
+	})
+}
+
+// ListMoveEventsByBatch implements domain.InboxStore.
+func (d *SpaceDB) ListMoveEventsByBatch(ctx context.Context, batchID string) ([]domain.MoveEvent, error) {
+	rows, err := d.reader.QueryContext(ctx, qMoveByBatch, batchID)
+	if err != nil {
+		return nil, fmt.Errorf("list move events of a batch: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.MoveEvent
+	for rows.Next() {
+		var ev domain.MoveEvent
+		var created int64
+		var batch, fromName sql.NullString
+		if err := rows.Scan(&ev.ID, &ev.NodeUUID, &ev.FromParent, &ev.ToParent, &ev.Name, &ev.Ext, &ev.Origin, &created, &batch, &fromName); err != nil {
+			return nil, fmt.Errorf("scan move event: %w", err)
+		}
+		ev.CreatedAt, ev.BatchID, ev.FromName = time.Unix(0, created).UTC(), batch.String, fromName.String
+		out = append(out, ev)
+	}
+	return out, rows.Err()
+}
+
+// DeleteMoveEventsByBatch implements domain.InboxStore.
+func (d *SpaceDB) DeleteMoveEventsByBatch(ctx context.Context, batchID string) error {
+	return d.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, qMoveDelBatch, batchID); err != nil {
+			return fmt.Errorf("delete move events of a batch: %w", err)
 		}
 		return nil
 	})

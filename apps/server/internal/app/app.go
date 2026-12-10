@@ -218,7 +218,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
 		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
 		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log},
-		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Log: log, Now: o.space.Now}),
+		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Log: log, Now: o.space.Now}),
 		Audit:  audit.New(st, log, o.space.Now),
 		Links: links.New(links.Config{
 			Store: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Hasher: authSvc, Log: log, Now: o.space.Now,

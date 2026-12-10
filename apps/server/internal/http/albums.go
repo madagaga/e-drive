@@ -21,6 +21,10 @@ type AlbumService interface {
 	Remove(ctx context.Context, id string, refs []domain.NodeRef) error
 	Reorder(ctx context.Context, id string, order []domain.NodeRef) error
 	AlbumsOf(ctx context.Context, ref domain.NodeRef) ([]albums.Named, error)
+	PreviewApply(ctx context.Context, albumID, spaceID, destPath string) (albums.Preview, error)
+	Apply(ctx context.Context, albumID, spaceID, destPath string) (albums.Job, error)
+	Status(ctx context.Context, albumID string) (*albums.Job, *albums.Applied, error)
+	Undo(ctx context.Context, albumID string) (albums.UndoResult, error)
 }
 
 func (d Deps) registerAlbums(mux *nethttp.ServeMux) {
@@ -32,6 +36,10 @@ func (d Deps) registerAlbums(mux *nethttp.ServeMux) {
 	mux.HandleFunc("POST /api/albums/{id}/items", d.addAlbumItems)
 	mux.HandleFunc("DELETE /api/albums/{id}/items", d.removeAlbumItems)
 	mux.HandleFunc("PUT /api/albums/{id}/items/order", d.reorderAlbumItems)
+	mux.HandleFunc("GET /api/albums/{id}/apply", d.albumApplyStatus)
+	mux.HandleFunc("POST /api/albums/{id}/apply", d.applyAlbum)
+	mux.HandleFunc("POST /api/albums/{id}/apply/preview", d.previewApplyAlbum)
+	mux.HandleFunc("POST /api/albums/{id}/apply/undo", d.undoApplyAlbum)
 }
 
 type albumJSON struct {
@@ -222,4 +230,118 @@ func (d Deps) reorderAlbumItems(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	w.WriteHeader(nethttp.StatusNoContent)
+}
+
+type applyBody struct {
+	SpaceID string `json:"space_id"`
+	// Path is the destination folder ("" = the root of the space); it is created when missing.
+	Path string `json:"path"`
+}
+
+type sourceFolderJSON struct {
+	Path  string `json:"path"`
+	Count int    `json:"count"`
+}
+
+func (d Deps) previewApplyAlbum(w nethttp.ResponseWriter, r *nethttp.Request) {
+	var body applyBody
+	if !d.decode(w, r, &body, false) {
+		return
+	}
+	p, err := d.Albums.PreviewApply(r.Context(), r.PathValue("id"), body.SpaceID, body.Path)
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	sources := make([]sourceFolderJSON, 0, len(p.Sources))
+	for _, s := range p.Sources {
+		sources = append(sources, sourceFolderJSON{Path: s.Path, Count: s.Count})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, nethttp.StatusOK, map[string]any{
+		"space_id": p.SpaceID, "path": p.Path, "dest_exists": p.DestExists, "movable": p.Movable, "sources": sources,
+		"already_there": p.AlreadyThere, "other_space": p.OtherSpace, "missing": p.Missing,
+	})
+}
+
+type applyJobJSON struct {
+	ID         string  `json:"id"`
+	SpaceID    string  `json:"space_id"`
+	Path       string  `json:"path"`
+	Status     string  `json:"status"`
+	Total      int     `json:"total"`
+	Done       int     `json:"done"`
+	Moved      int     `json:"moved"`
+	Skipped    int     `json:"skipped"`
+	Failed     int     `json:"failed"`
+	Errors     []any   `json:"errors"`
+	StartedAt  string  `json:"started_at"`
+	FinishedAt *string `json:"finished_at"`
+}
+
+func toApplyJobJSON(j *albums.Job) *applyJobJSON {
+	if j == nil {
+		return nil
+	}
+	out := &applyJobJSON{
+		ID: j.ID, SpaceID: j.SpaceID, Path: j.DestPath, Status: j.Status, Total: j.Total, Done: j.Done, Moved: j.Moved,
+		Skipped: j.Skipped, Failed: j.Failed, Errors: make([]any, 0, len(j.Errors)), StartedAt: j.StartedAt.UTC().Format(time.RFC3339),
+	}
+	for _, e := range j.Errors {
+		out.Errors = append(out.Errors, map[string]string{"name": e.Name, "message": e.Message})
+	}
+	if j.FinishedAt != nil {
+		s := j.FinishedAt.UTC().Format(time.RFC3339)
+		out.FinishedAt = &s
+	}
+	return out
+}
+
+func (d Deps) applyAlbum(w nethttp.ResponseWriter, r *nethttp.Request) {
+	var body applyBody
+	if !d.decode(w, r, &body, false) {
+		return
+	}
+	j, err := d.Albums.Apply(r.Context(), r.PathValue("id"), body.SpaceID, body.Path)
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	writeJSON(w, nethttp.StatusAccepted, toApplyJobJSON(&j))
+}
+
+func (d Deps) albumApplyStatus(w nethttp.ResponseWriter, r *nethttp.Request) {
+	job, ap, err := d.Albums.Status(r.Context(), r.PathValue("id"))
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	var applied any
+	if ap != nil {
+		var undone *string
+		if ap.UndoneAt != nil {
+			s := ap.UndoneAt.UTC().Format(time.RFC3339)
+			undone = &s
+		}
+		applied = map[string]any{
+			"id": ap.ID, "space_id": ap.SpaceID, "folder_id": ap.DestUUID, "path": ap.FolderPath, "folder_exists": ap.FolderExists,
+			"applied_at": ap.AppliedAt.UTC().Format(time.RFC3339), "moved": ap.Moved, "skipped": ap.Skipped, "failed": ap.Failed,
+			"undone_at": undone, "can_undo": ap.CanUndo,
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, nethttp.StatusOK, map[string]any{"job": toApplyJobJSON(job), "applied": applied})
+}
+
+func (d Deps) undoApplyAlbum(w nethttp.ResponseWriter, r *nethttp.Request) {
+	res, err := d.Albums.Undo(r.Context(), r.PathValue("id"))
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	conflicts := make([]map[string]string, 0, len(res.Conflicts))
+	for _, c := range res.Conflicts {
+		conflicts = append(conflicts, map[string]string{"name": c.Name, "reason": c.Reason})
+	}
+	writeJSON(w, nethttp.StatusOK, map[string]any{"restored": res.Restored, "conflicts": conflicts})
 }

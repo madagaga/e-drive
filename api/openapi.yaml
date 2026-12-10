@@ -1085,6 +1085,124 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/albums/{albumId}/apply:
+    get:
+      operationId: getAlbumApply
+      summary: Progress and last run of "apply as folder"
+      description: |
+        `job` is the running (or, since the server started, the last finished) run, `null` when there is none.
+        `applied` is the last recorded run that moved files, `null` when the album was never applied. The album
+        itself stays a virtual album; `applied` lets the client show "Applied to <folder>" with a link.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumApplyState"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+    post:
+      operationId: applyAlbum
+      summary: Turn a virtual album into a real folder
+      description: |
+        Starts a job that MOVES (never copies) the files of the album into a folder of one space, created when
+        missing. Files keep their identity, so favourites, other albums and shared links stay valid. A taken
+        name gets a ` (n)` suffix; nothing is overwritten. A file only moves inside its own space: items of
+        other spaces are skipped (moving between spaces is not supported). Every move is journaled with a
+        batch id so that `undoAlbumApply` can revert it. One run at a time (`409`). Poll `getAlbumApply`.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlbumApplyRequest"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "202":
+          description: The job was started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumApplyJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums/{albumId}/apply/preview:
+    post:
+      operationId: previewAlbumApply
+      summary: What applying an album to a folder would do
+      description: Changes nothing. Files already directly in the destination folder are not counted as moved.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlbumApplyRequest"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The preview.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumApplyPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/albums/{albumId}/apply/undo:
+    post:
+      operationId: undoAlbumApply
+      summary: Undo the last application of an album
+      description: |
+        Moves the files of the last run back to the folders they came from (with their old names when free),
+        when they are still where the run put them. Files that were moved elsewhere or deleted meanwhile are
+        reported as conflicts and left alone. `409` when there is nothing to undo.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumApplyUndo"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/spaces/{id}/nodes/{nodeId}/versions:
     get:
       operationId: listVersions
@@ -4849,6 +4967,160 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/NodeRef"
+    AlbumApplyRequest:
+      type: object
+      required: [space_id, path]
+      additionalProperties: false
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        path:
+          type: string
+          description: Destination folder in the space, without leading slash; `""` is the root. Created when missing.
+    AlbumApplyPreview:
+      type: object
+      required: [space_id, path, dest_exists, movable, sources, already_there, other_space, missing]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        path:
+          type: string
+          description: Normalized destination folder.
+        dest_exists:
+          type: boolean
+          description: "`false` when the folder would be created."
+        movable:
+          type: integer
+          description: Files that would be moved.
+        sources:
+          type: array
+          description: The folders those files leave, the largest first (`""` is the root of the space).
+          items:
+            type: object
+            required: [path, count]
+            properties:
+              path:
+                type: string
+              count:
+                type: integer
+        already_there:
+          type: integer
+          description: Files already directly in the destination folder (skipped).
+        other_space:
+          type: integer
+          description: Files in another space than the destination (skipped).
+        missing:
+          type: integer
+          description: Files that cannot be read any more (skipped).
+    AlbumApplyJob:
+      type: object
+      required: [id, space_id, path, status, total, done, moved, skipped, failed, errors, started_at, finished_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        space_id:
+          type: string
+          format: uuid
+        path:
+          type: string
+        status:
+          type: string
+          enum: [running, done]
+        total:
+          type: integer
+          description: Files to move.
+        done:
+          type: integer
+          description: Files handled so far.
+        moved:
+          type: integer
+        skipped:
+          type: integer
+          description: Not moved on purpose (already there, other space, gone).
+        failed:
+          type: integer
+        errors:
+          type: array
+          description: The first failures.
+          items:
+            type: object
+            required: [name, message]
+            properties:
+              name:
+                type: string
+              message:
+                type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+    AlbumApplied:
+      type: object
+      required: [id, space_id, folder_id, path, folder_exists, applied_at, moved, skipped, failed, undone_at, can_undo]
+      properties:
+        id:
+          type: string
+          format: uuid
+        space_id:
+          type: string
+          format: uuid
+        folder_id:
+          type: string
+          format: uuid
+          description: Node id of the destination folder.
+        path:
+          type: string
+          description: Current path of the folder (the one recorded when it is gone).
+        folder_exists:
+          type: boolean
+        applied_at:
+          type: string
+          format: date-time
+        moved:
+          type: integer
+        skipped:
+          type: integer
+        failed:
+          type: integer
+        undone_at:
+          type: [string, "null"]
+          format: date-time
+        can_undo:
+          type: boolean
+    AlbumApplyState:
+      type: object
+      required: [job, applied]
+      properties:
+        job:
+          oneOf:
+            - $ref: "#/components/schemas/AlbumApplyJob"
+            - type: "null"
+        applied:
+          oneOf:
+            - $ref: "#/components/schemas/AlbumApplied"
+            - type: "null"
+    AlbumApplyUndo:
+      type: object
+      required: [restored, conflicts]
+      properties:
+        restored:
+          type: integer
+        conflicts:
+          type: array
+          items:
+            type: object
+            required: [name, reason]
+            properties:
+              name:
+                type: string
+              reason:
+                type: string
+                enum: [gone, moved, folder_gone, failed]
     Album:
       type: object
       required: [id, name, created_at, updated_at, count, cover]

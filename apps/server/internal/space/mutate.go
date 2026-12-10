@@ -98,9 +98,11 @@ type MoveRequest struct {
 	// AllowCaseCollision accepts a new name that differs from an existing
 	// sibling only by case.
 	AllowCaseCollision bool
-	// Origin is recorded in the move journal: domain.MoveOriginManual (default)
-	// or domain.MoveOriginInbox.
+	// Origin is recorded in the move journal: domain.MoveOriginManual (default),
+	// domain.MoveOriginInbox or domain.MoveOriginAlbum.
 	Origin string
+	// BatchID is recorded with the journal entry (the moves of one "apply album" run).
+	BatchID string
 	// noJournal skips the move journal (the undo of an inbox acceptance).
 	noJournal bool
 }
@@ -214,7 +216,7 @@ func (s *Service) Move(ctx context.Context, id string, req MoveRequest) (MoveRes
 		s.cfg.Log.Warn("indexing moved item failed; a scan will fix it", "space_id", sp.ID, "from", from, "to", to, "err", err)
 		res.Node = domain.Node{Name: newName, Kind: kindOf(obj)}
 	} else if !sameParent && !obj.IsDir && lookupErr == nil && !req.noJournal {
-		s.journalMove(ctx, ns, srcNode, res.Node, req.Origin)
+		s.journalMove(ctx, ns, srcNode, res.Node, req.Origin, req.BatchID)
 	}
 	s.cfg.Log.Info("item moved", "space_id", sp.ID, "from", from, "to", to)
 	return res, nil

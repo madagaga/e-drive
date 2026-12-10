@@ -6,6 +6,7 @@ import * as notificationsApi from '../api/notifications'
 import * as spacesApi from '../api/spaces'
 import type { MediaDetail } from '../api/types'
 import AppShell from '../components/AppShell.vue'
+import AlbumApplyDialog from '../components/AlbumApplyDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Lightbox from '../components/Lightbox.vue'
 import NameDialog from '../components/NameDialog.vue'
@@ -82,6 +83,14 @@ describe('login', () => {
 })
 
 describe('dialogs', () => {
+  it('apply album dialog, folder step', async () => {
+    vi.spyOn(spacesApi, 'listSpaces').mockResolvedValue([{ id: 's1', name: 'Photos', status: 'active', read_only: false } as never])
+    vi.spyOn(spacesApi, 'listNodes').mockResolvedValue({ items: [{ id: 'f1', name: 'Trips', path: '/Trips', kind: 'folder' } as never] } as never)
+    wrapper = mount(AlbumApplyDialog, { attachTo: document.body, props: { albumId: 'a1', albumName: 'Summer' } })
+    await flushPromises()
+    await expectNoViolations({ disable: ['region'] })
+  })
+
   it('confirm dialog', async () => {
     wrapper = mount(ConfirmDialog, {
       attachTo: document.body,

@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { Album, AlbumView, NodeRef } from './types'
+import type { Album, AlbumApplyPreview, AlbumApplyRequest, AlbumApplyJob, AlbumApplyState, AlbumApplyUndo, AlbumView, NodeRef } from './types'
 
 const base = (id: string) => `/api/albums/${encodeURIComponent(id)}`
 
@@ -43,4 +43,24 @@ export function removeFromAlbum(id: string, items: NodeRef[]): Promise<void> {
 /** Puts the listed items first, in that order. */
 export function reorderAlbum(id: string, items: NodeRef[]): Promise<void> {
   return request<void>(`${base(id)}/items/order`, { method: 'PUT', json: { items } })
+}
+
+/** What applying the album to a folder would do; nothing changes. */
+export function previewAlbumApply(id: string, dest: AlbumApplyRequest, signal?: AbortSignal): Promise<AlbumApplyPreview> {
+  return request<AlbumApplyPreview>(`${base(id)}/apply/preview`, { method: 'POST', json: dest, ...(signal ? { signal } : {}) })
+}
+
+/** Starts moving the files of the album into the folder (created when missing). */
+export function applyAlbum(id: string, dest: AlbumApplyRequest): Promise<AlbumApplyJob> {
+  return request<AlbumApplyJob>(`${base(id)}/apply`, { method: 'POST', json: dest })
+}
+
+/** The running (or last finished) job and the last recorded application of the album. */
+export function getAlbumApply(id: string, signal?: AbortSignal): Promise<AlbumApplyState> {
+  return request<AlbumApplyState>(`${base(id)}/apply`, signal ? { signal } : {})
+}
+
+/** Moves the files of the last application back, as far as they are still where it put them. */
+export function undoAlbumApply(id: string): Promise<AlbumApplyUndo> {
+  return request<AlbumApplyUndo>(`${base(id)}/apply/undo`, { method: 'POST' })
 }

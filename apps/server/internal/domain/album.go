@@ -32,6 +32,21 @@ type AlbumItem struct {
 	AddedAt  time.Time
 }
 
+// AlbumApply is one run of "apply a virtual album": its files were moved into a real folder. ID is also
+// the batch id of the moves in the move journal of the space.
+type AlbumApply struct {
+	ID        string
+	AlbumID   string
+	SpaceID   string
+	DestUUID  string // uuid of the destination folder
+	DestPath  string // its path when the album was applied
+	AppliedAt time.Time
+	Moved     int
+	Skipped   int
+	Failed    int
+	UndoneAt  *time.Time
+}
+
 // AlbumStore persists the virtual albums of the instance (system database).
 type AlbumStore interface {
 	CreateAlbum(ctx context.Context, a Album) error
@@ -53,4 +68,9 @@ type AlbumStore interface {
 	ReorderAlbumItems(ctx context.Context, id string, order []NodeRef, now time.Time) error
 	// AlbumsOf returns the albums that contain the file.
 	AlbumsOf(ctx context.Context, ref NodeRef) ([]Album, error)
+	AddAlbumApply(ctx context.Context, a AlbumApply) error
+	// LatestAlbumApply returns the most recent run for the album (ErrNotFound when none).
+	LatestAlbumApply(ctx context.Context, albumID string) (AlbumApply, error)
+	// MarkAlbumApplyUndone records that the run was undone.
+	MarkAlbumApplyUndone(ctx context.Context, id string, at time.Time) error
 }

@@ -72,8 +72,8 @@ func (s *Service) inboxScanFound(ctx context.Context, spaceID string, ns domain.
 
 // journalMove records a move of a file to another folder in the move journal.
 // Best effort: the move itself is done.
-func (s *Service) journalMove(ctx context.Context, ns domain.NodeStore, src, dst domain.Node, origin string) {
-	if origin != domain.MoveOriginInbox {
+func (s *Service) journalMove(ctx context.Context, ns domain.NodeStore, src, dst domain.Node, origin, batchID string) {
+	if origin != domain.MoveOriginInbox && origin != domain.MoveOriginAlbum {
 		origin = domain.MoveOriginManual
 	}
 	err := errors.New("moved node has no parent")
@@ -90,7 +90,7 @@ func (s *Service) journalMove(ctx context.Context, ns domain.NodeStore, src, dst
 			} else {
 				err = ns.AddMoveEvent(ctx, domain.MoveEvent{
 					NodeUUID: dst.UUID, FromParent: from, ToParent: to, Name: dst.Name, Ext: inbox.Ext(dst.Name),
-					Origin: origin, CreatedAt: s.cfg.Now().UTC(),
+					Origin: origin, CreatedAt: s.cfg.Now().UTC(), BatchID: batchID, FromName: src.Name,
 				})
 			}
 		}
@@ -258,11 +258,25 @@ func (s *Service) inboxFile(ctx context.Context, ns domain.NodeStore, nodeUUID s
 	return it, node, p, nil
 }
 
+// MoveFree moves the file at req.Path like Move, but a taken name gets a " (n)" suffix instead of failing
+// (see moveFree).
+func (s *Service) MoveFree(ctx context.Context, id string, req MoveRequest) (MoveResult, error) {
+	return s.moveFree(ctx, id, req)
+}
+
+// MoveBack is MoveFree for the undo of a journaled move: nothing is recorded.
+func (s *Service) MoveBack(ctx context.Context, id, path, destFolder string, name *string) (MoveResult, error) {
+	return s.moveFree(ctx, id, MoveRequest{Path: path, Name: name, ParentPath: &destFolder, noJournal: true})
+}
+
 // moveFree moves the file at req.Path like Move, but a taken name (or a name
 // that differs from an existing one by case only) gets a " (n)" suffix instead of
 // failing: nothing is ever overwritten.
 func (s *Service) moveFree(ctx context.Context, id string, req MoveRequest) (MoveResult, error) {
 	_, name := splitPath(req.Path)
+	if req.Name != nil {
+		name = *req.Name
+	}
 	for i := 0; i <= maxSuffixTries; i++ {
 		r := req
 		if i > 0 {

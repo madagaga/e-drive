@@ -27,12 +27,17 @@ type Config struct {
 	Store  domain.AlbumStore
 	Spaces domain.SpaceStore
 	Nodes  domain.NodeStores
-	Log    *slog.Logger
-	Now    func() time.Time
+	// Files moves the files when an album is applied; nil disables Apply.
+	Files Files
+	Log   *slog.Logger
+	Now   func() time.Time
 }
 
 // Service manages the virtual albums.
-type Service struct{ cfg Config }
+type Service struct {
+	cfg  Config
+	jobs jobs
+}
 
 // New builds the service.
 func New(cfg Config) *Service {
@@ -42,7 +47,7 @@ func New(cfg Config) *Service {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Service{cfg: cfg}
+	return &Service{cfg: cfg, jobs: jobs{last: map[string]*Job{}}}
 }
 
 // Summary is an album with its cover, for the list of albums.

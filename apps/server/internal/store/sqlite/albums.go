@@ -270,3 +270,50 @@ func (s *Store) AlbumsOf(ctx context.Context, ref domain.NodeRef) ([]domain.Albu
 	}
 	return out, rows.Err()
 }
+
+// AddAlbumApply implements domain.AlbumStore.
+func (s *Store) AddAlbumApply(ctx context.Context, a domain.AlbumApply) error {
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO album_applies (id, album_id, space_id, dest_uuid, dest_path, applied_at, moved, skipped, failed)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.ID, a.AlbumID, a.SpaceID, a.DestUUID, a.DestPath, formatTime(a.AppliedAt), a.Moved, a.Skipped, a.Failed)
+	if err != nil {
+		return fmt.Errorf("insert album apply: %w", err)
+	}
+	return nil
+}
+
+// LatestAlbumApply implements domain.AlbumStore.
+func (s *Store) LatestAlbumApply(ctx context.Context, albumID string) (domain.AlbumApply, error) {
+	var (
+		a       domain.AlbumApply
+		applied string
+		undone  sql.NullString
+	)
+	err := s.reader.QueryRowContext(ctx, `SELECT id, album_id, space_id, dest_uuid, dest_path, applied_at, moved, skipped, failed, undone_at
+		FROM album_applies WHERE album_id = ? ORDER BY applied_at DESC, rowid DESC LIMIT 1`, albumID).
+		Scan(&a.ID, &a.AlbumID, &a.SpaceID, &a.DestUUID, &a.DestPath, &applied, &a.Moved, &a.Skipped, &a.Failed, &undone)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.AlbumApply{}, fmt.Errorf("album %q was never applied: %w", albumID, domain.ErrNotFound)
+	}
+	if err != nil {
+		return domain.AlbumApply{}, fmt.Errorf("query album apply: %w", err)
+	}
+	if a.AppliedAt, err = time.Parse(time.RFC3339Nano, applied); err != nil {
+		return domain.AlbumApply{}, fmt.Errorf("parse applied_at: %w", err)
+	}
+	if undone.Valid {
+		t, err := time.Parse(time.RFC3339Nano, undone.String)
+		if err != nil {
+			return domain.AlbumApply{}, fmt.Errorf("parse undone_at: %w", err)
+		}
+		a.UndoneAt = &t
+	}
+	return a, nil
+}
+
+// MarkAlbumApplyUndone implements domain.AlbumStore.
+func (s *Store) MarkAlbumApplyUndone(ctx context.Context, id string, at time.Time) error {
+	if _, err := s.writer.ExecContext(ctx, `UPDATE album_applies SET undone_at = ? WHERE id = ?`, formatTime(at), id); err != nil {
+		return fmt.Errorf("mark album apply undone: %w", err)
+	}
+	return nil
+}

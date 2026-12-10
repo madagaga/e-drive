@@ -374,3 +374,60 @@ export interface NodeRef {
   space_id: string
   id: string
 }
+/** Destination of "apply as folder": a folder of a space (without leading slash; "" is the root). */
+export interface AlbumApplyRequest {
+  space_id: string
+  path: string
+}
+
+export interface AlbumApplyPreview {
+  space_id: string
+  path: string
+  /** False when the folder would be created. */
+  dest_exists: boolean
+  movable: number
+  /** The folders the files leave ("" is the root of the space), the largest first. */
+  sources: Array<{ path: string; count: number }>
+  already_there: number
+  other_space: number
+  missing: number
+}
+
+export interface AlbumApplyJob {
+  id: string
+  space_id: string
+  path: string
+  status: 'running' | 'done'
+  total: number
+  done: number
+  moved: number
+  skipped: number
+  failed: number
+  errors: Array<{ name: string; message: string }>
+  started_at: string
+  finished_at: string | null
+}
+
+export interface AlbumApplied {
+  id: string
+  space_id: string
+  folder_id: string
+  path: string
+  folder_exists: boolean
+  applied_at: string
+  moved: number
+  skipped: number
+  failed: number
+  undone_at: string | null
+  can_undo: boolean
+}
+
+export interface AlbumApplyState {
+  job: AlbumApplyJob | null
+  applied: AlbumApplied | null
+}
+
+export interface AlbumApplyUndo {
+  restored: number
+  conflicts: Array<{ name: string; reason: 'gone' | 'moved' | 'folder_gone' | 'failed' }>
+}

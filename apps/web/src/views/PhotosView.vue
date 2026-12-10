@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
-import { deleteAlbum, getAlbum, removeFromAlbum, renameAlbum, reorderAlbum, setAlbumCover } from '../api/albums'
+import { deleteAlbum, getAlbum, getAlbumApply, removeFromAlbum, renameAlbum, reorderAlbum, setAlbumCover, undoAlbumApply } from '../api/albums'
 import { describeError } from '../api/client'
 import { listPhotos, getPhotosSummary } from '../api/photos'
 import { addFavorite, removeFavorite, restoreTrashItem, trashNode } from '../api/spaces'
-import type { AlbumView, PhotoItem, PhotosSummary, SkippedSpace, TrashItem } from '../api/types'
+import type { AlbumApplied, AlbumApplyJob, AlbumView, PhotoItem, PhotosSummary, SkippedSpace, TrashItem } from '../api/types'
+import AlbumApplyDialog from '../components/AlbumApplyDialog.vue'
 import AlbumPickerDialog from '../components/AlbumPickerDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Icon from '../components/Icon.vue'
@@ -18,7 +19,7 @@ import SkippedNotice from '../components/SkippedNotice.vue'
 import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
 import { photoZoom } from '../composables/usePrefs'
 import { pushToast } from '../composables/useToasts'
-import { albumsTabUrl, dropOn, orderPayload, parsePhotosSource, refOf, sameOrder, sourceKey, timelineUrl } from '../lib/albums'
+import { albumsTabUrl, dropOn, folderAlbumUrl, orderPayload, parsePhotosSource, refOf, sameOrder, sourceKey, timelineUrl } from '../lib/albums'
 import { parseView } from '../lib/lightbox'
 import { downloadNode } from '../lib/openNode'
 import { Pager } from '../lib/pager'
@@ -36,7 +37,10 @@ import {
   sectionTop,
   type PhotoZoom,
 } from '../lib/photoLayout'
+import { t as ta } from '../i18n/albumApply'
 import { t } from '../i18n/photos'
+import { formatDateTime } from '../lib/format'
+import { folderPathOf, waitForApply } from '../lib/albumApply'
 import { applyClick, clearSelection, emptySelection, type Selection } from '../lib/selection'
 import { navigate, useRoute } from '../router/useRoute'
 import { importUrl } from '../router/routes'
@@ -74,7 +78,9 @@ const albumView = shallowRef<AlbumView | null>(null)
 const fromDate = ref(false) // the list starts at a date picked in the rail, not at the newest photo
 const loadedTotal = ref<number | null>(null)
 const sel = shallowRef<Selection>(emptySelection)
-const dialog = ref<'rename' | 'delete' | 'addToAlbum' | null>(null)
+const dialog = ref<'rename' | 'delete' | 'addToAlbum' | 'apply' | null>(null)
+const applied = shallowRef<AlbumApplied | null>(null)
+const undoing = ref(false)
 const now = new Date()
 let alive = true
 
@@ -396,6 +402,61 @@ async function rename(name: string): Promise<void> {
   if (albumView.value) albumView.value = { ...albumView.value, album: { ...albumView.value.album, name: a.name } }
 }
 
+// "Apply as folder": the album stays a virtual album; the last application is shown with a link to the folder
+// and can be undone while the files are still where it put them.
+async function loadApplied(): Promise<void> {
+  const id = albumId.value
+  if (!id) {
+    applied.value = null
+    return
+  }
+  try {
+    const st = await getAlbumApply(id)
+    if (id === albumId.value) applied.value = st.applied && st.applied.undone_at === null ? st.applied : null
+    if (st.job?.status === 'running') void watchApply(id)
+  } catch {
+    // the banner is an extra: the album itself reports its errors
+  }
+}
+
+async function watchApply(id: string): Promise<void> {
+  const st = await waitForApply(id, () => {}, applyAbort.signal).catch(() => null)
+  if (st?.job && id === albumId.value) await onApplyDone(st.job)
+}
+
+const applyAbort = new AbortController()
+
+async function onApplyDone(job: AlbumApplyJob): Promise<void> {
+  await loadApplied()
+  if (job.moved === 0) {
+    pushToast(ta('apply.toastNothing'))
+    return
+  }
+  void reload()
+  pushToast(ta('apply.toastDone', { count: job.moved, path: `/${job.path}` }), {
+    kind: 'success',
+    action: { label: ta('apply.undo'), run: undoApply },
+  })
+}
+
+async function undoApply(): Promise<void> {
+  if (undoing.value || !albumId.value) return
+  undoing.value = true
+  try {
+    const res = await undoAlbumApply(albumId.value)
+    pushToast(ta('apply.toastUndone', { count: res.restored }), { kind: 'success' })
+    if (res.conflicts.length > 0) pushToast(ta('apply.toastConflicts', { count: res.conflicts.length }), { kind: 'error' })
+    await loadApplied()
+    void reload()
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  } finally {
+    undoing.value = false
+  }
+}
+
+watch(albumId, () => void loadApplied(), { immediate: true })
+
 async function removeAlbum(): Promise<void> {
   await deleteAlbum(albumId.value)
   pushToast(t('photos.albumDeleted'))
@@ -488,6 +549,7 @@ onMounted(() => {
 watch(sKey, () => void start())
 
 onBeforeUnmount(() => {
+  applyAbort.abort()
   alive = false
   observer?.disconnect()
   window.removeEventListener('keydown', onKeydown)
@@ -542,6 +604,7 @@ const empty = computed(() => {
         </span>
         <span class="grow" />
         <template v-if="isAlbum && albumView">
+          <button type="button" class="btn" @click="dialog = 'apply'"><Icon name="folder" />{{ ta('apply.action') }}</button>
           <button type="button" class="btn" @click="dialog = 'rename'"><Icon name="pencil" />{{ t('photos.rename') }}</button>
           <button type="button" class="btn" @click="dialog = 'delete'"><Icon name="trash" />{{ t('photos.deleteAlbum') }}</button>
         </template>
@@ -557,6 +620,18 @@ const empty = computed(() => {
     <PhotosAlbums v-if="showsAlbums" />
 
     <SkippedNotice v-if="!showsAlbums" :spaces="skipped" />
+    <div v-if="isAlbum && applied" class="alert alert-info applied" role="status">
+      <Icon name="folder" :size="16" />
+      <span v-if="applied.folder_exists">
+        {{ ta('apply.bannerApplied') }}
+        <a :href="folderAlbumUrl(applied.space_id, folderPathOf(applied.path))" @click.prevent="navigate(folderAlbumUrl(applied.space_id, folderPathOf(applied.path)))">{{ folderPathOf(applied.path) }}</a>.
+        {{ ta('apply.bannerDetail', { count: applied.moved, when: formatDateTime(applied.applied_at) }) }}
+      </span>
+      <span v-else>{{ ta('apply.bannerGone', { path: folderPathOf(applied.path) }) }}</span>
+      <button v-if="applied.can_undo" type="button" class="btn" :disabled="undoing" @click="undoApply">
+        {{ undoing ? ta('apply.undoing') : ta('apply.undo') }}
+      </button>
+    </div>
     <div v-if="stale && !showsAlbums" class="alert alert-info fresh" role="status">
       <Icon name="photos" :size="16" />
       <span>{{ t('photos.fresh') }}</span>
@@ -644,6 +719,7 @@ const empty = computed(() => {
       <PhotosScrubber v-if="summary && summary.months.length > 0 && !isAlbum" :months="summary.months" @jump="onJump" />
     </div>
 
+    <AlbumApplyDialog v-if="dialog === 'apply'" :album-id="albumId" :album-name="albumName" @close="dialog = null" @done="onApplyDone" @background="watchApply(albumId)" />
     <AlbumPickerDialog v-if="dialog === 'addToAlbum'" :items="selectedItems().map(refOf)" @close="dialog = null" @added="sel = clearSelection()" />
     <NameDialog v-if="dialog === 'rename'" :title="t('photos.renameAlbum')" :label="t('photos.albumName')" :confirm="t('photos.rename')" :initial="albumName" :action="rename" @close="dialog = null" />
     <ConfirmDialog v-if="dialog === 'delete'" :title="t('photos.deleteAsk')" :confirm="t('photos.deleteAlbum')" :action="removeAlbum" @close="dialog = null">
@@ -728,6 +804,14 @@ h1 {
 .fresh {
   align-items: center;
   margin: 0 var(--photos-pad) 8px;
+}
+.applied {
+  align-items: center;
+  margin: 0 var(--photos-pad) 8px;
+}
+.applied .btn {
+  height: 28px;
+  margin-left: auto;
 }
 .fresh .btn {
   height: 28px;
