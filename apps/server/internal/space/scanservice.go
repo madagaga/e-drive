@@ -285,6 +285,9 @@ func (s *Service) Browse(ctx context.Context, id, p string) (domain.Listing, err
 	if err != nil {
 		return domain.Listing{}, err
 	}
+	if reserved(logical) {
+		return domain.Listing{}, fmt.Errorf("the %s folder is reserved: %w", scan.VaultDir, domain.ErrInvalid)
+	}
 	sp, err := s.cfg.Spaces.GetSpace(ctx, id)
 	if err != nil {
 		return domain.Listing{}, err

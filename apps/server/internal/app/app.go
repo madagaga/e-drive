@@ -528,6 +528,10 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 		Addr:              cfg.Listen,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		// ReadTimeout and WriteTimeout stay 0 on purpose: tus uploads and large downloads can legitimately take
+		// far longer than any fixed bound. Slow-header clients are cut by ReadHeaderTimeout, idle keep-alive
+		// connections by IdleTimeout.
+		IdleTimeout: 120 * time.Second,
 	}
 
 	errCh := make(chan error, 1)

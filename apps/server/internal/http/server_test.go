@@ -130,3 +130,21 @@ func TestRecoverer(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+func TestMiddlewareChainKeepsFlush(t *testing.T) {
+	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	h := chain(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		w.WriteHeader(nethttp.StatusAccepted)
+		if err := nethttp.NewResponseController(w).Flush(); err != nil {
+			t.Errorf("flush through the chain: %v", err)
+		}
+		if _, ok := w.(nethttp.Flusher); !ok {
+			t.Error("the wrapped writer is not an http.Flusher")
+		}
+	}), requestID, securityHeaders, accessLog(log), recoverer(log))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if !rec.Flushed {
+		t.Error("the response was not flushed to the underlying writer")
+	}
+}

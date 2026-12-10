@@ -425,6 +425,11 @@ func (d Deps) publicThumb(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	var t domain.Thumb
 	var err error
+	wait := time.NewTimer(0)
+	if !wait.Stop() {
+		<-wait.C
+	}
+	defer wait.Stop()
 	for i := 0; i < 25; i++ { // a derivative that is not ready is generated with priority: wait a little
 		if large {
 			t, err = d.Media.Large(r.Context(), a.Link.SpaceID, e.Node.UUID)
@@ -434,10 +439,11 @@ func (d Deps) publicThumb(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if err != nil || t.State != domain.ThumbQueued {
 			break
 		}
+		wait.Reset(200 * time.Millisecond)
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(200 * time.Millisecond):
+		case <-wait.C:
 		}
 	}
 	if err == nil && large && t.State == domain.ThumbOriginal && !a.Link.AllowDownload {
