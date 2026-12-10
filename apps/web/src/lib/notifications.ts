@@ -1,6 +1,7 @@
 import type { AppNotification } from '../api/notifications'
 import { formatDateStyle } from '../i18n'
 import { t } from '../i18n/shell'
+import { translateServer } from '../i18n/server'
 
 // Pure helpers of the notification center.
 
@@ -73,6 +74,16 @@ export function findArrivals(items: readonly AppNotification[], seen: Map<number
     next.set(n.id, n.created_at)
   }
   return { arrivals: arrivals.reverse(), seen: next } // oldest first, as they happened
+}
+
+/** The title in the language of the interface; the English text of the server when the code is not known. */
+export function notificationTitle(n: Pick<AppNotification, 'code' | 'params' | 'title'>): string {
+  return n.code ? translateServer(`notif.${n.code}.title`, n.params, n.title) : n.title
+}
+
+/** The body in the language of the interface; the English text of the server when the code has no translated body. */
+export function notificationBody(n: Pick<AppNotification, 'code' | 'params' | 'body'>): string {
+  return n.code ? translateServer(`notif.${n.code}.body`, n.params, n.body) : n.body
 }
 
 /** Only app-relative paths are followed. */

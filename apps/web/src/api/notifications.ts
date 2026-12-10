@@ -8,6 +8,9 @@ export interface AppNotification {
   id: number
   /** Dotted name of the event ("import.done", "backup.rsync.failed", ...). */
   kind: string
+  /** Stable code of the message ("import.done", ...): the client translates it with `params`; '' for old rows. */
+  code?: string
+  params?: Record<string, unknown>
   severity: NotificationSeverity
   title: string
   body: string

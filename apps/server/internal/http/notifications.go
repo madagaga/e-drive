@@ -26,19 +26,25 @@ func (d Deps) registerNotifications(mux *nethttp.ServeMux) {
 }
 
 type notificationJSON struct {
-	ID        int64   `json:"id"`
-	Kind      string  `json:"kind"`
-	Severity  string  `json:"severity"`
-	Title     string  `json:"title"`
-	Body      string  `json:"body"`
-	Link      string  `json:"link"`
-	CreatedAt string  `json:"created_at"`
-	ReadAt    *string `json:"read_at"`
+	ID        int64          `json:"id"`
+	Kind      string         `json:"kind"`
+	Code      string         `json:"code"`
+	Params    map[string]any `json:"params"`
+	Severity  string         `json:"severity"`
+	Title     string         `json:"title"`
+	Body      string         `json:"body"`
+	Link      string         `json:"link"`
+	CreatedAt string         `json:"created_at"`
+	ReadAt    *string        `json:"read_at"`
 }
 
 func toNotificationJSON(n domain.Notification) notificationJSON {
+	params := n.Params
+	if params == nil {
+		params = map[string]any{}
+	}
 	out := notificationJSON{
-		ID: n.ID, Kind: n.Kind, Severity: n.Severity, Title: n.Title, Body: n.Body, Link: n.Link,
+		ID: n.ID, Kind: n.Kind, Code: n.Code, Params: params, Severity: n.Severity, Title: n.Title, Body: n.Body, Link: n.Link,
 		CreatedAt: n.CreatedAt.UTC().Format(time.RFC3339),
 	}
 	if n.ReadAt != nil {
@@ -89,7 +95,7 @@ func (d Deps) listNotifications(w nethttp.ResponseWriter, r *nethttp.Request) {
 func notificationID(w nethttp.ResponseWriter, r *nethttp.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
-		writeJSON(w, nethttp.StatusNotFound, map[string]string{"error": "not found"})
+		writeError(w, nethttp.StatusNotFound, "not_found", "not found")
 		return 0, false
 	}
 	return id, true

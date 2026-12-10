@@ -138,7 +138,7 @@ func mapErr(op, p string, err error) error {
 	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("local: %s %q: %w", op, p, domain.ErrNotFound)
 	case errors.Is(err, fs.ErrExist):
-		return fmt.Errorf("local: %s %q: %w", op, p, domain.ErrConflict)
+		return fmt.Errorf("local: %s %q: %w", op, p, domain.ErrNameTaken)
 	default:
 		return fmt.Errorf("local: %s %q: %w", op, p, err)
 	}
@@ -549,7 +549,7 @@ func (d *Driver) Import(ctx context.Context, p, src string) (storage.Object, err
 	d.mu.Lock()
 	if exists(full) {
 		d.mu.Unlock()
-		return storage.Object{}, fmt.Errorf("local: import %q: %w", p, domain.ErrConflict)
+		return storage.Object{}, fmt.Errorf("local: import %q: %w", p, domain.ErrNameTaken)
 	}
 	err = d.rename(src, full)
 	d.mu.Unlock()
@@ -572,7 +572,7 @@ func (d *Driver) Import(ctx context.Context, p, src string) (storage.Object, err
 	if exists(full) {
 		d.mu.Unlock()
 		os.Remove(tmp)
-		return storage.Object{}, fmt.Errorf("local: import %q: %w", p, domain.ErrConflict)
+		return storage.Object{}, fmt.Errorf("local: import %q: %w", p, domain.ErrNameTaken)
 	}
 	err = d.rename(tmp, full)
 	d.mu.Unlock()
@@ -624,7 +624,7 @@ func (d *Driver) Rename(ctx context.Context, from, to string) error {
 	}
 	if exists(tfull) {
 		if !isCaseOnlyRename(ffull, tfull) {
-			return fmt.Errorf("local: rename to %q: %w", to, domain.ErrConflict)
+			return fmt.Errorf("local: rename to %q: %w", to, domain.ErrNameTaken)
 		}
 		// Same entry under another capitalization (case-insensitive filesystem): a
 		// direct rename may be a no-op there, so go through a temporary name.

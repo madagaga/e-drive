@@ -1,6 +1,7 @@
 // TODO: generate the types and operations from api/openapi.yaml (the API source of truth).
 // Until then this layer is hand-written: see types.ts, auth.ts and spaces.ts.
 
+import { translateServer } from '../i18n/server'
 import { t } from '../i18n/shell'
 
 export class ApiError extends Error {
@@ -119,6 +120,9 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
   return parsed as T
 }
 
+/** Codes that only repeat the HTTP status: the message of the status is used. */
+const GENERIC_CODES = new Set(['not_found', 'conflict', 'invalid', 'internal'])
+
 /** Human-readable message for any error thrown by the API layer (in the language of the interface). */
 export function describeError(e: unknown): string {
   if (e instanceof NetworkError) return t('error.network')
@@ -134,6 +138,13 @@ export function describeError(e: unknown): string {
         return t('error.caseCollision')
       case 'cross_space_not_supported':
         return t('error.crossSpace')
+    }
+    // Any other code the catalog knows is translated; a code it does not know shows the server's own text (a newer
+    // server). The generic codes say no more than the status does.
+    if (e.code && !GENERIC_CODES.has(e.code)) {
+      const text = translateServer(`apiError.${e.code}`, {}, '')
+      if (text !== '') return text
+      if (e.error && e.status !== 500) return e.error
     }
     switch (e.status) {
       case 400:

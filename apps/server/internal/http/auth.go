@@ -59,7 +59,7 @@ func decodeAuth(w nethttp.ResponseWriter, r *nethttp.Request, v any) bool {
 		if errors.Is(err, io.EOF) {
 			msg = "empty body"
 		}
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": msg})
+		writeError(w, nethttp.StatusBadRequest, "invalid_json", msg)
 		return false
 	}
 	return true
@@ -92,23 +92,23 @@ func (d Deps) authFail(w nethttp.ResponseWriter, r *nethttp.Request, op string, 
 			"request_id", RequestID(r.Context()))
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		writeJSON(w, nethttp.StatusTooManyRequests, map[string]any{
-			"error": "too many failed attempts", "retry_after_seconds": secs,
+			"error": "too many failed attempts", "code": "rate_limited", "retry_after_seconds": secs,
 		})
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		d.Logger.WarnContext(r.Context(), "failed login", "ip", ip, "user_agent", r.UserAgent(),
 			"request_id", RequestID(r.Context()))
-		writeJSON(w, nethttp.StatusUnauthorized, map[string]string{"error": "invalid credentials"})
+		writeError(w, nethttp.StatusUnauthorized, "invalid_credentials", "invalid credentials")
 	case errors.Is(err, auth.ErrInvalidSetupToken):
 		d.Logger.WarnContext(r.Context(), "invalid setup token", "op", op, "ip", ip, "request_id", RequestID(r.Context()))
-		writeJSON(w, nethttp.StatusForbidden, map[string]string{"error": "invalid or expired setup token"})
+		writeError(w, nethttp.StatusForbidden, "invalid_setup_token", "invalid or expired setup token")
 	case errors.Is(err, auth.ErrSetupNotFound):
 		d.Logger.WarnContext(r.Context(), "unknown setup", "op", op, "ip", ip, "request_id", RequestID(r.Context()))
-		writeJSON(w, nethttp.StatusNotFound, map[string]string{"error": "setup not found or expired, start again"})
+		writeError(w, nethttp.StatusNotFound, "setup_not_found", "setup not found or expired, start again")
 	case errors.Is(err, auth.ErrInvalidCode):
 		d.Logger.WarnContext(r.Context(), "invalid setup code", "op", op, "ip", ip, "request_id", RequestID(r.Context()))
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": "invalid verification code"})
+		writeError(w, nethttp.StatusBadRequest, "invalid_code", "invalid verification code")
 	case errors.As(err, &weak):
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": weak.Error()})
+		writeError(w, nethttp.StatusBadRequest, "weak_password", weak.Error())
 	default:
 		d.fail(w, r, err) // ErrConflict -> 409, others -> 500
 	}
@@ -175,7 +175,7 @@ func (d Deps) login(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	if req.Password == "" || (req.TOTPCode == "") == (req.RecoveryCode == "") {
 		writeJSON(w, nethttp.StatusBadRequest, map[string]string{
-			"error": "password and exactly one of totp_code or recovery_code are required",
+			"error": "password and exactly one of totp_code or recovery_code are required", "code": "reauth_required",
 		})
 		return
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"runtime"
 	"sort"
@@ -220,6 +221,10 @@ type Alert struct {
 	ID       string
 	Severity string
 	Message  string
+	// Code is the stable, translatable identifier of the message ("tool.missing") and Params its values; Message is
+	// the English fallback.
+	Code   string
+	Params map[string]any
 	// Tab is the settings tab that explains it.
 	Tab string
 }
@@ -307,7 +312,8 @@ func (s *Service) alerts(ctx context.Context, tools []sysinfo.Tool, diags []Spac
 	for _, t := range tools {
 		if !t.Found {
 			out = append(out, Alert{
-				ID: "tool." + t.Name, Severity: SeverityWarning, Tab: "system",
+				ID: "tool." + t.Name, Severity: SeverityWarning, Tab: "system", Code: "tool.missing",
+				Params:  map[string]any{"tool": t.Name, "feature": lowerFirst(t.Enables)},
 				Message: fmt.Sprintf("%s is not installed. This turns off: %s.", t.Name, lowerFirst(t.Enables)),
 			})
 		}
@@ -318,10 +324,12 @@ func (s *Service) alerts(ctx context.Context, tools []sysinfo.Tool, diags []Spac
 		switch {
 		case sp.Status == domain.SpaceOffline || !d.Mounted:
 			out = append(out, Alert{ID: "space." + sp.ID, Severity: SeverityCritical, Tab: "spaces",
+				Code: "space.offline", Params: map[string]any{"space": sp.Name},
 				Message: fmt.Sprintf("Space %q is offline: its folder cannot be reached.", sp.Name)})
 			continue
 		case sp.Status == domain.SpaceSuspended:
 			out = append(out, Alert{ID: "space." + sp.ID, Severity: SeverityCritical, Tab: "spaces",
+				Code: "space.suspended", Params: map[string]any{"space": sp.Name},
 				Message: fmt.Sprintf("Space %q is suspended: many files disappeared and need your confirmation.", sp.Name)})
 		}
 		k := fsKey(sp)
@@ -335,6 +343,7 @@ func (s *Service) alerts(ctx context.Context, tools []sysinfo.Tool, diags []Spac
 		}
 		if pct := disk.UsedPercent(); pct >= DiskAlertPercent {
 			out = append(out, Alert{ID: "disk." + sp.ID, Severity: SeverityWarning, Tab: "storage",
+				Code: "disk.full", Params: map[string]any{"space": sp.Name, "percent": int(math.Round(pct))},
 				Message: fmt.Sprintf("The disk of space %q is %.0f%% full.", sp.Name, pct)})
 		}
 	}

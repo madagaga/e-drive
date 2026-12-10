@@ -106,7 +106,7 @@ func (d Deps) csrf(next nethttp.Handler) nethttp.Handler {
 				ok = err == nil && u.Host != "" && strings.EqualFold(u.Host, d.requestHost(r))
 			}
 			if !ok {
-				writeJSON(w, nethttp.StatusForbidden, map[string]string{"error": "csrf"})
+				writeError(w, nethttp.StatusForbidden, "csrf", "csrf")
 				return
 			}
 		}
@@ -123,7 +123,7 @@ func (d Deps) authz(next nethttp.Handler) nethttp.Handler {
 		}
 		sess, ok := d.session(r)
 		if !ok {
-			writeJSON(w, nethttp.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
+			writeError(w, nethttp.StatusUnauthorized, "unauthenticated", "unauthenticated")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, sess)))

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -12,7 +13,7 @@ import (
 
 var _ domain.NotificationStore = (*Store)(nil)
 
-const notificationColumns = `id, kind, severity, title, body, link, created_at, read_at, dedup_key`
+const notificationColumns = `id, kind, severity, title, body, link, created_at, read_at, dedup_key, code, params`
 
 // UpsertNotification implements domain.NotificationStore.
 func (s *Store) UpsertNotification(ctx context.Context, n domain.Notification) (domain.Notification, error) {
@@ -22,12 +23,20 @@ func (s *Store) UpsertNotification(ctx context.Context, n domain.Notification) (
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after commit
 	at := formatFixed(n.CreatedAt)
+	pj, err := json.Marshal(n.Params)
+	if err != nil {
+		return domain.Notification{}, fmt.Errorf("encode notification params: %w", err)
+	}
+	params := string(pj)
+	if n.Params == nil {
+		params = "{}"
+	}
 	var id int64
 	if n.DedupKey != "" {
 		err = tx.QueryRowContext(ctx,
-			`UPDATE notifications SET kind = ?, body = ?, title = ?, severity = ?, link = ?, created_at = ?
+			`UPDATE notifications SET kind = ?, body = ?, title = ?, severity = ?, link = ?, created_at = ?, code = ?, params = ?
 			 WHERE dedup_key = ? AND read_at IS NULL RETURNING id`,
-			n.Kind, n.Body, n.Title, n.Severity, n.Link, at, n.DedupKey).Scan(&id)
+			n.Kind, n.Body, n.Title, n.Severity, n.Link, at, n.Code, params, n.DedupKey).Scan(&id)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return domain.Notification{}, fmt.Errorf("refresh notification: %w", err)
 		}
@@ -38,8 +47,8 @@ func (s *Store) UpsertNotification(ctx context.Context, n domain.Notification) (
 			key = n.DedupKey
 		}
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO notifications (kind, severity, title, body, link, created_at, dedup_key) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			n.Kind, n.Severity, n.Title, n.Body, n.Link, at, key)
+			`INSERT INTO notifications (kind, severity, title, body, link, created_at, dedup_key, code, params) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			n.Kind, n.Severity, n.Title, n.Body, n.Link, at, key, n.Code, params)
 		if err != nil {
 			return domain.Notification{}, fmt.Errorf("insert notification: %w", err)
 		}
@@ -66,8 +75,9 @@ func scanNotification(r rowScanner) (domain.Notification, error) {
 		created string
 		read    sql.NullString
 		key     sql.NullString
+		params  string
 	)
-	if err := r.Scan(&n.ID, &n.Kind, &n.Severity, &n.Title, &n.Body, &n.Link, &created, &read, &key); err != nil {
+	if err := r.Scan(&n.ID, &n.Kind, &n.Severity, &n.Title, &n.Body, &n.Link, &created, &read, &key, &n.Code, &params); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return n, domain.ErrNotFound
 		}
@@ -85,6 +95,11 @@ func scanNotification(r rowScanner) (domain.Notification, error) {
 		n.ReadAt = &t
 	}
 	n.DedupKey = key.String
+	if params != "" && params != "{}" {
+		if err := json.Unmarshal([]byte(params), &n.Params); err != nil {
+			return n, fmt.Errorf("parse notification params: %w", err)
+		}
+	}
 	return n, nil
 }
 

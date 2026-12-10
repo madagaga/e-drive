@@ -1,6 +1,7 @@
 // Pure helpers of the Settings page: the tabs, the units of the editable values, the security summary.
 
 import type { Alert, Setting } from '../api/settings'
+import { alertMessage } from './alerts'
 import type { IconName } from '../components/icons'
 import { t } from '../i18n/settings'
 import { formatSize } from './format'
@@ -179,7 +180,7 @@ export function securitySummary(f: SecurityFacts, now = Date.now()): SecuritySum
       warnings.push(t('security.oldPassword'))
     }
   }
-  for (const a of f.alerts) warnings.push(a.message)
+  for (const a of f.alerts) warnings.push(alertMessage(a))
   return { ok: warnings.length === 0, warnings }
 }
 

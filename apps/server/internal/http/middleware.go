@@ -107,7 +107,7 @@ func recoverer(log *slog.Logger) middleware {
 					}
 					log.ErrorContext(r.Context(), "panic recovered",
 						"request_id", RequestID(r.Context()), "panic", rec)
-					writeJSON(w, nethttp.StatusInternalServerError, map[string]string{"error": "internal error"})
+					writeError(w, nethttp.StatusInternalServerError, "internal", "internal error")
 				}
 			}()
 			next.ServeHTTP(w, r)

@@ -118,11 +118,17 @@ func TestAlertsToolsDiskAndOfflineSpace(t *testing.T) {
 	if a, ok := ids["tool.pdftotext"]; !ok || a.Tab != "system" || !strings.Contains(a.Message, "pdftotext") {
 		t.Errorf("missing-tool alert: %+v", alerts)
 	}
+	if a := ids["tool.pdftotext"]; a.Code != "tool.missing" || a.Params["tool"] != "pdftotext" || a.Params["feature"] != "search inside PDF files" {
+		t.Errorf("missing-tool code and params: %+v", a)
+	}
 	if _, ok := ids["tool.ffmpeg"]; ok {
 		t.Error("alert for a tool that is installed")
 	}
 	if a, ok := ids["disk.a"]; !ok || a.Tab != "storage" {
 		t.Errorf("disk alert: %+v", alerts)
+	}
+	if a := ids["disk.a"]; a.Code != "disk.full" || a.Params["percent"] != 95 || a.Params["space"] == nil {
+		t.Errorf("disk code and params: %+v", a)
 	}
 	if _, ok := ids["disk.b"]; ok {
 		t.Error("the shared filesystem must be reported once")

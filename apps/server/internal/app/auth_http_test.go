@@ -169,7 +169,7 @@ func TestProtectedAndPublicRoutes(t *testing.T) {
 		{"GET", "/api/auth/me/../spaces"},
 	} {
 		rec := c.do(tc.method, tc.path, "")
-		if rec.Code != 401 || strings.TrimSpace(rec.Body.String()) != `{"error":"unauthenticated"}` {
+		if rec.Code != 401 || strings.TrimSpace(rec.Body.String()) != `{"code":"unauthenticated","error":"unauthenticated"}` {
 			t.Errorf("%s %s = %d %q, want 401 unauthenticated", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
 	}

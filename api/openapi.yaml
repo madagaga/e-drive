@@ -3919,10 +3919,25 @@ components:
         error:
           type: [string, "null"]
           description: Why the last check failed.
+    MessageParams:
+      type: object
+      description: Values of a translatable message, by name (strings and numbers). Empty when the message has none.
+      additionalProperties:
+        oneOf:
+          - type: string
+          - type: number
     Alert:
       type: object
-      required: [id, severity, message, tab]
+      required: [id, severity, code, params, message, tab]
       properties:
+        code:
+          type: string
+          description: |
+            Stable identifier of the message (`tool.missing`, `space.offline`, `space.suspended`, `disk.full`,
+            `backup.failed`, `backup.stale`, `backup.db`, `update.reverted`, `update.image`, `update.binary`,
+            `import.interrupted`, `import.failed`). `message` is the English text, the fallback.
+        params:
+          $ref: "#/components/schemas/MessageParams"
         id:
           type: string
           description: Stable for a given condition, for example `tool.ffmpeg`.
@@ -4218,10 +4233,19 @@ components:
           type: boolean
     Notification:
       type: object
-      required: [id, kind, severity, title, body, link, created_at, read_at]
+      required: [id, kind, code, params, severity, title, body, link, created_at, read_at]
       properties:
         id:
           type: integer
+        code:
+          type: string
+          description: |
+            Stable identifier of the message ("import.done", "import.preview.failed", "backup.rsync.recovered",
+            "duplicates.found", "space.offline", "update.available", "auth.lockout", ...). A client translates the
+            notification from `code` and `params`, and shows `title` and `body` (English) when it does not know the
+            code. Empty for a notification recorded before codes existed.
+        params:
+          $ref: "#/components/schemas/MessageParams"
         kind:
           type: string
           description: Dotted name of the event.
@@ -5294,10 +5318,16 @@ components:
       properties:
         error:
           type: string
+          description: English message, for logs and for a client that does not know the `code`.
         code:
           type: string
-          enum: [offline, suspended, scan_running, case_collision, read_only, cross_space_not_supported]
-          description: Present for typed conflicts.
+          description: |
+            Stable identifier that clients translate. Most errors have one: `offline`, `suspended`, `scan_running`,
+            `case_collision`, `name_taken`, `read_only`, `cross_space_not_supported`, `storage_full` (507),
+            `invalid_name`, `not_found`, `conflict`, `invalid`, `invalid_json`, `nothing_to_update`, `unauthenticated`,
+            `csrf`, `rate_limited` (429), `invalid_credentials`, `invalid_setup_token`, `setup_not_found`,
+            `invalid_code`, `weak_password`, `reauth_required`, `locked`, `internal`. The set may grow: ignore an
+            unknown code and show `error`.
     BackupConfig:
       type: object
       additionalProperties: false
@@ -5554,6 +5584,18 @@ components:
         dry_run:
           type: boolean
           description: Simulate. Everything is read, nothing is written.
+    CodedMessage:
+      type: object
+      required: [code, params]
+      properties:
+        code:
+          type: string
+          description: |
+            Notes: `metadata.indexLater`, `metadata.notStored`, `import.veryLarge`, `album.notFilled`, `albums.notFilled`,
+            `album.notCreated`, `archives.kept`, `archive.notDeleted`. Reasons: `skip.systemFiles`, `skip.noDestination`,
+            `skip.indexPages`, `skip.photosOff`, `skip.photosTrash`, `skip.driveOff`, `skip.links`, `skip.product`.
+        params:
+          $ref: "#/components/schemas/MessageParams"
     ImportReportError:
       type: object
       required: [archive, path, reason]
@@ -5667,6 +5709,16 @@ components:
           type: array
           items:
             type: string
+        warning_codes:
+          type: array
+          description: Parallel to `warnings`, the code and parameters of each note, for translation.
+          items:
+            $ref: "#/components/schemas/CodedMessage"
+        unsupported_codes:
+          type: object
+          description: The code and parameters of the reasons that are keys of `unsupported_by`, when known.
+          additionalProperties:
+            $ref: "#/components/schemas/CodedMessage"
         resumed:
           type: boolean
         tree:

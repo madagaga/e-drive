@@ -81,6 +81,9 @@ func TestLockoutNotifiesOnce(t *testing.T) {
 	if len(items) != 1 || unread != 1 || items[0]["kind"] != "auth.lockout" || items[0]["severity"] != "warning" || items[0]["link"] != "/settings/security" {
 		t.Fatalf("lockout notification: %v", items)
 	}
+	if params, _ := items[0]["params"].(map[string]any); items[0]["code"] != "auth.lockout" || params["ip"] == "" || params["ip"] == nil {
+		t.Fatalf("lockout code and params: %v", items[0])
+	}
 }
 
 func TestSpaceOfflineAndBackNotifies(t *testing.T) {
@@ -95,6 +98,9 @@ func TestSpaceOfflineAndBackNotifies(t *testing.T) {
 	if len(items) != 1 || items[0]["kind"] != "space.offline" || items[0]["severity"] != "warning" || items[0]["link"] != "/s/"+l.space.ID {
 		t.Fatalf("offline notification: %v", items)
 	}
+	if params, _ := items[0]["params"].(map[string]any); items[0]["code"] != "space.offline" || params["space"] != l.space.Name {
+		t.Fatalf("offline code and params: %v", items[0])
+	}
 	rename(t, dir, "share-unmounted", "share")
 	if _, err := l.core.Spaces.Scan(ctx, l.space.ID, false); err != nil {
 		t.Fatal(err)
@@ -103,5 +109,57 @@ func TestSpaceOfflineAndBackNotifies(t *testing.T) {
 	items, unread, _ := l.notifications("")
 	if len(items) != 1 || unread != 1 || items[0]["kind"] != "space.online" {
 		t.Fatalf("online notification: %v", items)
+	}
+	if params, _ := items[0]["params"].(map[string]any); items[0]["code"] != "space.online" || params["space"] != l.space.Name {
+		t.Fatalf("online code and params: %v", items[0])
+	}
+}
+
+func TestNotificationCodeAndParamsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	l := newLinkEnv(t)
+	l.core.Notify.Notify(ctx, domain.Notification{Kind: "import.done", Code: "import.preview.done", Params: map[string]any{"imported": 12, "duplicates": 3, "errors": 0},
+		Title: "Import preview finished", Body: "12 files imported, 3 duplicates skipped, 0 errors."})
+	l.core.Notify.Notify(ctx, domain.Notification{Kind: "plain", Title: "No params"})
+	items, _, _ := l.notifications("")
+	plain, coded := items[0], items[1]
+	if params, _ := plain["params"].(map[string]any); plain["code"] != "plain" || params == nil || len(params) != 0 {
+		t.Fatalf("a notification without code gets its kind and an empty params object: %v", plain)
+	}
+	params, _ := coded["params"].(map[string]any)
+	if coded["code"] != "import.preview.done" || coded["kind"] != "import.done" || params["imported"] != float64(12) || params["duplicates"] != float64(3) ||
+		coded["title"] != "Import preview finished" || coded["body"] == "" {
+		t.Fatalf("code, params and the English text must all be returned: %v", coded)
+	}
+}
+
+func TestAPIErrorsCarryACode(t *testing.T) {
+	l := newLinkEnv(t)
+	rec := l.do("POST", "/api/notifications/99999/read", "")
+	l.status(rec, 404)
+	if m := l.json(rec); m["code"] != "not_found" || m["error"] == "" {
+		t.Fatalf("404 body: %v", m)
+	}
+	rec = l.do("POST", "/api/spaces/"+l.space.ID+"/folders", "{bad")
+	l.status(rec, 400)
+	if m := l.json(rec); m["code"] != "invalid_json" {
+		t.Fatalf("400 body: %v", m)
+	}
+	body := `{"parent_path":"","name":"dup"}`
+	l.status(l.do("POST", "/api/spaces/"+l.space.ID+"/folders", body), 201)
+	rec = l.do("POST", "/api/spaces/"+l.space.ID+"/folders", body)
+	l.status(rec, 409)
+	if m := l.json(rec); m["code"] != "name_taken" && m["code"] != "case_collision" {
+		t.Fatalf("409 body: %v", m)
+	}
+	rec = l.do("POST", "/api/spaces/"+l.space.ID+"/folders", `{"parent_path":"","name":"a/../b"}`)
+	if m := l.json(rec); rec.Code == 400 && m["code"] != "invalid_name" && m["code"] != "invalid" {
+		t.Fatalf("invalid name body: %v", m)
+	}
+	anon := l.fork()
+	rec = anon.do("GET", "/api/notifications", "")
+	l.status(rec, 401)
+	if m := l.json(rec); m["code"] != "unauthenticated" {
+		t.Fatalf("401 body: %v", m)
 	}
 }

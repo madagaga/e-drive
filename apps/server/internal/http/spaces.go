@@ -11,11 +11,13 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"e-drive/internal/audit"
 	"e-drive/internal/domain"
 	"e-drive/internal/space"
+	"e-drive/internal/storage"
 )
 
 // SpaceService is what the HTTP layer needs from the space use cases.
@@ -437,7 +439,7 @@ func (d Deps) patchSpace(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	id := r.PathValue("id")
 	if body.ScanInterval == nil {
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": "nothing to update"})
+		writeError(w, nethttp.StatusBadRequest, "nothing_to_update", "nothing to update")
 		return
 	}
 	iv, err := time.ParseDuration(*body.ScanInterval)
@@ -555,7 +557,7 @@ func (d Deps) decode(w nethttp.ResponseWriter, r *nethttp.Request, v any, option
 		if optional && errors.Is(err, io.EOF) {
 			return true
 		}
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": "invalid JSON body: " + err.Error()})
+		writeError(w, nethttp.StatusBadRequest, "invalid_json", "invalid JSON body: "+err.Error())
 		return false
 	}
 	return true
@@ -572,10 +574,12 @@ func (d Deps) fail(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
 		status = nethttp.StatusBadRequest
 	case errors.Is(err, domain.ErrConflict):
 		status = nethttp.StatusConflict
+	case errors.Is(err, syscall.ENOSPC):
+		status = nethttp.StatusInsufficientStorage
 	}
 	if status == nethttp.StatusInternalServerError {
 		d.Logger.ErrorContext(r.Context(), "request failed", "err", err, "request_id", RequestID(r.Context()))
-		writeJSON(w, status, map[string]string{"error": "internal error"})
+		writeError(w, status, "internal", "internal error")
 		return
 	}
 	msg := err.Error()
@@ -604,6 +608,18 @@ func errorCode(err error) string {
 		return "suspended"
 	case errors.Is(err, domain.ErrScanRunning):
 		return "scan_running"
+	case errors.Is(err, domain.ErrNameTaken):
+		return "name_taken"
+	case errors.Is(err, storage.ErrInvalidPath):
+		return "invalid_name"
+	case errors.Is(err, syscall.ENOSPC):
+		return "storage_full"
+	case errors.Is(err, domain.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, domain.ErrConflict):
+		return "conflict"
+	case errors.Is(err, domain.ErrInvalid):
+		return "invalid"
 	}
 	return ""
 }

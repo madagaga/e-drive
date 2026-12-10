@@ -424,6 +424,9 @@ type Alert struct {
 	ID       string
 	Severity string // "warning" or "critical"
 	Message  string
+	// Code and Params make the message translatable; Message is the English fallback.
+	Code   string
+	Params map[string]any
 }
 
 // Alerts reports a failed backup, or none that succeeded for more than 48 hours, while the backup is enabled,
@@ -460,14 +463,15 @@ func (s *Service) Alerts(ctx context.Context) []Alert {
 		}
 		switch {
 		case latest != nil && latest.Result == domain.BackupError:
-			out = append(out, Alert{ID: "backup.failed", Severity: "critical", Message: "The last backup failed: " + shorten(latest.Error, 160)})
+			out = append(out, Alert{ID: "backup.failed", Severity: "critical", Code: "backup.failed", Params: map[string]any{"error": shorten(latest.Error, 160)}, Message: "The last backup failed: " + shorten(latest.Error, 160)})
 		case !ref.IsZero() && s.cfg.Now().Sub(ref) > staleAfter:
 			out = append(out, Alert{ID: "backup.stale", Severity: "warning",
+				Code: "backup.stale", Params: map[string]any{"count": int(s.cfg.Now().Sub(ref).Hours())},
 				Message: fmt.Sprintf("No backup has succeeded for %d hours.", int(s.cfg.Now().Sub(ref).Hours()))})
 		}
 	}
 	if latest, _ := last(domain.BackupKindDB); latest != nil && latest.Result == domain.BackupError {
-		out = append(out, Alert{ID: "backup.db", Severity: "warning", Message: "The last copy of the databases failed: " + shorten(latest.Error, 160)})
+		out = append(out, Alert{ID: "backup.db", Severity: "warning", Code: "backup.db", Params: map[string]any{"error": shorten(latest.Error, 160)}, Message: "The last copy of the databases failed: " + shorten(latest.Error, 160)})
 	}
 	return out
 }
@@ -581,10 +585,12 @@ func (s *Service) notify(ctx context.Context, run domain.BackupRun, failedBefore
 	switch {
 	case run.Result == domain.BackupError:
 		n.Kind += ".failed"
+		n.Code, n.Params = n.Kind, map[string]any{"error": run.Error}
 		n.Title, n.Severity, n.Body = what+" failed", domain.SeverityError, run.Error
 		n.DedupKey = n.Kind // a run that keeps failing updates one notification
 	case run.Result == domain.BackupOK && failedBefore:
 		n.Kind += ".recovered"
+		n.Code = n.Kind
 		n.Title, n.Body = what+" works again", "The last run succeeded after a failure."
 	default:
 		return

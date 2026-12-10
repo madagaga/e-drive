@@ -39,7 +39,10 @@ export interface StartupSetting {
 export interface Alert {
   id: string
   severity: 'warning' | 'critical'
+  /** English text; `code` and `params` are its translatable form (absent from an older server). */
   message: string
+  code?: string
+  params?: Record<string, unknown>
   /** Settings tab that explains it. */
   tab: string
 }

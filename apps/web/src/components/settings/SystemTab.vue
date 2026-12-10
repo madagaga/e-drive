@@ -3,8 +3,10 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { getSystem } from '../../api/settings'
 import { setAlerts } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
+import { toolEnables } from '../../i18n/server'
 import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
+import { alertMessage } from '../../lib/alerts'
 import { formatUptime, isSettingsTab } from '../../lib/settings'
 import { settingsUrl } from '../../router/routes'
 import { useRoute } from '../../router/useRoute'
@@ -57,7 +59,7 @@ onBeforeUnmount(() => {
       <ul v-else class="alerts">
         <li v-for="a in data.alerts" :key="a.id" :class="a.severity">
           <Icon name="alert" :size="18" />
-          <span>{{ a.message }}</span>
+          <span>{{ alertMessage(a) }}</span>
           <a :href="tabUrl(a.tab)" @click="onLinkClick($event, tabUrl(a.tab))">{{ t('system.open') }}</a>
         </li>
       </ul>
@@ -88,7 +90,7 @@ onBeforeUnmount(() => {
           </span>
           <div class="what">
             <strong>{{ tool.name }}</strong>
-            <span class="muted">{{ tool.enables }}</span>
+            <span class="muted">{{ toolEnables(tool.name, tool.enables) }}</span>
             <span v-if="tool.found" class="muted mono">{{ tool.version }} · {{ tool.path }}</span>
             <span v-else class="muted">{{ t('system.notInstalled') }}</span>
           </div>

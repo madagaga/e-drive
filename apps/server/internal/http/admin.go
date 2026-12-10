@@ -94,7 +94,7 @@ func (d Deps) patchProfile(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	if body.DisplayName == nil {
-		writeJSON(w, nethttp.StatusBadRequest, map[string]string{"error": "nothing to update"})
+		writeError(w, nethttp.StatusBadRequest, "nothing_to_update", "nothing to update")
 		return
 	}
 	name := strings.TrimSpace(*body.DisplayName)
@@ -202,13 +202,20 @@ type alertJSON struct {
 	ID       string `json:"id"`
 	Severity string `json:"severity"`
 	Message  string `json:"message"`
-	Tab      string `json:"tab"`
+	// Code and Params are the stable, translatable form of Message (see api/openapi.yaml).
+	Code   string         `json:"code"`
+	Params map[string]any `json:"params"`
+	Tab    string         `json:"tab"`
 }
 
 func toAlertsJSON(in []admin.Alert) []alertJSON {
 	out := make([]alertJSON, 0, len(in))
 	for _, a := range in {
-		out = append(out, alertJSON{ID: a.ID, Severity: a.Severity, Message: a.Message, Tab: a.Tab})
+		params := a.Params
+		if params == nil {
+			params = map[string]any{}
+		}
+		out = append(out, alertJSON{ID: a.ID, Severity: a.Severity, Message: a.Message, Code: a.Code, Params: params, Tab: a.Tab})
 	}
 	return out
 }
