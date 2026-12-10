@@ -18,6 +18,12 @@
 | [0002](adr/0002-perceptual-hash.md) | Perceptual hash of pictures (pHash) and `golang.org/x/image` |
 | [0003](adr/0003-duplicate-detection.md) | Duplicate detection (fingerprints, groups, decisions) and `lukechampine.com/blake3` |
 
+## Audits
+
+| Audit | Subject |
+|---|---|
+| [Code review, 2026-12-10](audits/2026-12-10-code-review.md) | Whole-repository review at commit `4fbcb20`: security, concurrency, performance, front end, CI; prioritised findings and fix status |
+
 ## Third-party notices and SBOM
 
 `THIRD_PARTY_NOTICES.md` is generated: run `bash scripts/gen-notices.sh` (Docker only) after changing a Go module, a web
