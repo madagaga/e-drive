@@ -61,6 +61,7 @@ type Service struct {
 	cache *Cache
 	q     *queue
 
+	gcMu  sync.Mutex // one cache cleanup at a time
 	mu    sync.Mutex
 	tn    Thumbnailer
 	dirty map[string]struct{} // spaces with new work to feed

@@ -44,6 +44,7 @@ type lib struct {
 	svc    *photos.FanOut
 	stores map[string]domain.NodeStore
 	roots  map[string]domain.Node
+	alb    fakeAlbums
 }
 
 func newLib(t *testing.T, ids ...string) *lib {
@@ -84,6 +85,12 @@ func (l *lib) folder(space string, parent *domain.Node, name string) domain.Node
 // photo adds a processed media file (thumbnail done) captured at taken.
 func (l *lib) photo(space string, parent *domain.Node, name string, taken time.Time) entry {
 	l.t.Helper()
+	return l.photoWith(space, parent, name, taken, nil)
+}
+
+// photoWith is photo with a chance to adjust the media row before it is stored.
+func (l *lib) photoWith(space string, parent *domain.Node, name string, taken time.Time, mut func(*domain.MediaInfo)) entry {
+	l.t.Helper()
 	ns := l.stores[space]
 	p := l.roots[space]
 	if parent != nil {
@@ -103,6 +110,9 @@ func (l *lib) photo(space string, parent *domain.Node, name string, taken time.T
 	t := taken.UTC()
 	m.MetaDone, m.TakenAt, m.TakenSource, m.Width, m.Height = true, &t, domain.TakenExif, 400, 300
 	m.ThumbStatus, m.ContentKey = domain.ThumbDone, "key-"+n.UUID
+	if mut != nil {
+		mut(&m)
+	}
 	if ok, err := ns.UpdateMedia(l.ctx, m); err != nil || !ok {
 		l.t.Fatalf("update media: %v %v", ok, err)
 	}

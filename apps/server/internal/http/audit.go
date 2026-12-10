@@ -72,14 +72,17 @@ var auditRoutes = map[string]auditRoute{
 		}
 		return "", "", "", map[string]any{"session": id}
 	}},
-	"DELETE /api/account/sessions":   {action: "session.revoke_others"},
-	"PATCH /api/spaces/{id}":         {action: "space.settings", target: spaceTarget},
-	"PATCH /api/account":             {action: "account.profile_update"},
-	"DELETE /api/storage/thumbnails": {action: "storage.clear_thumbnails"},
+	"DELETE /api/account/sessions":         {action: "session.revoke_others"},
+	"PATCH /api/spaces/{id}":               {action: "space.settings", target: spaceTarget},
+	"PATCH /api/account":                   {action: "account.profile_update"},
+	"DELETE /api/storage/thumbnails":       {action: "storage.clear_thumbnails"},
+	"POST /api/storage/thumbnails/cleanup": {action: "storage.cleanup_thumbnails"},
 	"DELETE /api/spaces/{id}/nodes": {action: "trash.move", target: func(r *nethttp.Request) (string, string, string, map[string]any) {
 		return r.PathValue("id"), "", r.URL.Query().Get("path"), nil
 	}},
 	"DELETE /api/spaces/{id}/trash": {action: "trash.empty", target: spaceTarget},
+	"PUT /api/photos/exclusions":    {action: "photos.exclude", target: photoExclusionTarget},
+	"DELETE /api/photos/exclusions": {action: "photos.include", target: photoExclusionTarget},
 	"POST /api/spaces/{id}/trash/{trashId}/restore": {action: "trash.restore", target: func(r *nethttp.Request) (string, string, string, map[string]any) {
 		return r.PathValue("id"), "", "", map[string]any{"trash_id": r.PathValue("trashId")}
 	}},
@@ -88,6 +91,10 @@ var auditRoutes = map[string]auditRoute{
 	}},
 	"POST /api/spaces/{id}/nodes/{nodeId}/versions/{v}/restore": {action: "version.restore", target: versionTarget},
 	"DELETE /api/spaces/{id}/nodes/{nodeId}/versions/{v}":       {action: "version.delete", target: versionTarget},
+}
+
+func photoExclusionTarget(r *nethttp.Request) (string, string, string, map[string]any) {
+	return r.URL.Query().Get("space"), "", r.URL.Query().Get("path"), nil
 }
 
 func versionTarget(r *nethttp.Request) (string, string, string, map[string]any) {

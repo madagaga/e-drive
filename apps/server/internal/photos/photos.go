@@ -43,12 +43,54 @@ type Request struct {
 	Folder *string
 	// Archived lists the archived pictures (the Archive view) instead of the timeline.
 	Archived bool
+	Narrow
 }
 
-// Filter says which spaces and folder a request covers.
+// Narrow holds the optional filters of the timeline; they combine with AND.
+type Narrow struct {
+	// Favorite keeps only the favourites.
+	Favorite bool
+	// Kind keeps only pictures ("image") or videos ("video").
+	Kind string
+	// Camera keeps only the media of that camera, as listed by Cameras.
+	Camera string
+	// From and To bound the capture time (From <= taken_at < To).
+	From, To *time.Time
+	// Album keeps only the members of that virtual album (ErrNotFound when it does not exist).
+	Album string
+}
+
+// Filter says which spaces and folder a request covers, and how it is narrowed.
 type Filter struct {
 	Space  string
 	Folder *string
+	Narrow
+}
+
+// validate rejects a filter that cannot match anything meaningful.
+func (n Narrow) validate() error {
+	switch n.Kind {
+	case "", domain.MediaImage, domain.MediaVideo:
+	default:
+		return fmt.Errorf("kind must be %q or %q: %w", domain.MediaImage, domain.MediaVideo, domain.ErrInvalid)
+	}
+	if n.From != nil && n.To != nil && !n.From.Before(*n.To) {
+		return fmt.Errorf("the period is empty: %w", domain.ErrInvalid)
+	}
+	return nil
+}
+
+// SpaceExclusion is a folder of a space that the owner left out of Photos; Path is "" for the whole space.
+type SpaceExclusion struct {
+	SpaceID   string
+	SpaceName string
+	Path      string
+}
+
+// Camera is a camera with the number of media it took.
+type Camera struct {
+	Name  string
+	Count int
 }
 
 // Item is a timeline entry with the space it belongs to.
@@ -103,6 +145,12 @@ type Service interface {
 	// Folders lists the folders that directly contain media (hidden folders excluded) in every active space,
 	// the most recently updated first; the second result lists the spaces that could not be queried.
 	Folders(ctx context.Context) ([]FolderAlbum, []Skipped, error)
+	// Cameras lists the cameras of the listed media, most used first.
+	Cameras(ctx context.Context) ([]Camera, []Skipped, error)
+	// Exclusions lists what the owner left out of Photos.
+	Exclusions(ctx context.Context) ([]SpaceExclusion, []Skipped, error)
+	// SetExcluded leaves a folder of a space (path "" for the whole space) out of Photos, or puts it back.
+	SetExcluded(ctx context.Context, spaceID, path string, excluded bool) error
 	// Similar finds the pictures of every active space whose perceptual hash is within maxDistance bits of the
 	// one of the given picture (itself excluded), nearest first, at most limit.
 	Similar(ctx context.Context, spaceID, nodeUUID string, maxDistance, limit int) (SimilarResult, error)
@@ -127,6 +175,8 @@ type FanOut struct {
 	Spaces domain.SpaceStore
 	Nodes  domain.NodeStores
 	Log    *slog.Logger
+	// Albums resolves the album filter; without it the filter is refused.
+	Albums domain.AlbumStore
 }
 
 var _ Service = (*FanOut)(nil)
@@ -204,12 +254,21 @@ func (f *FanOut) List(ctx context.Context, req Request) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	filterFor, err := f.filters(ctx, req.Narrow)
+	if err != nil {
+		return Page{}, err
+	}
 	// One more than the page size from every space tells whether anything is left.
 	outs := make([][]domain.Photo, len(spaces))
 	errs := make([]error, len(spaces))
 	f.fan(ctx, spaces, func(i int, ns domain.NodeStore) error {
+		pf := filterFor(spaces[i].ID)
+		pf.Folder, pf.Archived = req.Folder, req.Archived
+		if pf.OnlyUUIDs != nil && len(pf.OnlyUUIDs) == 0 {
+			return nil // no member of the album in this space
+		}
 		var err error
-		outs[i], err = ns.ListPhotos(ctx, posFor(spaces[i].ID), limit+1, domain.PhotoFilter{Folder: req.Folder, Archived: req.Archived})
+		outs[i], err = ns.ListPhotos(ctx, posFor(spaces[i].ID), limit+1, pf)
 		return err
 	}, errs)
 	if err := ctx.Err(); err != nil {
@@ -245,11 +304,17 @@ func (f *FanOut) Summary(ctx context.Context, tzOffsetMinutes int, flt Filter) (
 	if err != nil {
 		return Summary{}, err
 	}
+	filterFor, err := f.filters(ctx, flt.Narrow)
+	if err != nil {
+		return Summary{}, err
+	}
 	outs := make([]domain.PhotoSummary, len(spaces))
 	errs := make([]error, len(spaces))
 	f.fan(ctx, spaces, func(i int, ns domain.NodeStore) error {
+		pf := filterFor(spaces[i].ID)
+		pf.Folder = flt.Folder
 		var err error
-		outs[i], err = ns.PhotoSummary(ctx, tzOffsetMinutes, domain.PhotoFilter{Folder: flt.Folder})
+		outs[i], err = ns.PhotoSummary(ctx, tzOffsetMinutes, pf)
 		return err
 	}, errs)
 	if err := ctx.Err(); err != nil {
@@ -283,6 +348,42 @@ func (f *FanOut) Summary(ctx context.Context, tzOffsetMinutes int, flt Filter) (
 		return a.Month > b.Month
 	})
 	return res, nil
+}
+
+// filters checks the narrowing filters and returns, for each space, the store filter that applies to it. The
+// members of an album are read once and split by space.
+func (f *FanOut) filters(ctx context.Context, n Narrow) (func(spaceID string) domain.PhotoFilter, error) {
+	if err := n.validate(); err != nil {
+		return nil, err
+	}
+	base := domain.PhotoFilter{Favorite: n.Favorite, Kind: n.Kind, Camera: n.Camera, From: n.From, To: n.To}
+	var members map[string][]string
+	if n.Album != "" {
+		if f.Albums == nil {
+			return nil, fmt.Errorf("albums are not available: %w", domain.ErrInvalid)
+		}
+		if _, err := f.Albums.GetAlbum(ctx, n.Album); err != nil {
+			return nil, err
+		}
+		items, err := f.Albums.AlbumItems(ctx, n.Album)
+		if err != nil {
+			return nil, fmt.Errorf("read album: %w", err)
+		}
+		members = map[string][]string{}
+		for _, it := range items {
+			members[it.SpaceID] = append(members[it.SpaceID], it.NodeUUID)
+		}
+	}
+	return func(spaceID string) domain.PhotoFilter {
+		pf := base
+		if members != nil {
+			pf.OnlyUUIDs = members[spaceID]
+			if pf.OnlyUUIDs == nil {
+				pf.OnlyUUIDs = []string{}
+			}
+		}
+		return pf
+	}, nil
 }
 
 // scope returns the spaces a request covers: all of them, or the one that is named.
@@ -355,6 +456,92 @@ func (f *FanOut) Folders(ctx context.Context) ([]FolderAlbum, []Skipped, error) 
 		return all[i].Path < all[j].Path
 	})
 	return all, skipped, nil
+}
+
+// Cameras implements Service.
+func (f *FanOut) Cameras(ctx context.Context) ([]Camera, []Skipped, error) {
+	spaces, err := f.Spaces.ListSpaces(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list spaces: %w", err)
+	}
+	outs := make([][]domain.CameraCount, len(spaces))
+	errs := make([]error, len(spaces))
+	f.fan(ctx, spaces, func(i int, ns domain.NodeStore) error {
+		var err error
+		outs[i], err = ns.PhotoCameras(ctx)
+		return err
+	}, errs)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	var skipped []Skipped
+	counts := map[string]int{}
+	for i, sp := range spaces {
+		if reason, skip := f.skipReason(ctx, sp, errs[i]); skip {
+			skipped = append(skipped, Skipped{SpaceID: sp.ID, SpaceName: sp.Name, Reason: reason})
+			continue
+		}
+		for _, c := range outs[i] {
+			counts[c.Name] += c.Count
+		}
+	}
+	all := make([]Camera, 0, len(counts))
+	for name, n := range counts {
+		all = append(all, Camera{Name: name, Count: n})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Count != all[j].Count {
+			return all[i].Count > all[j].Count
+		}
+		return all[i].Name < all[j].Name
+	})
+	return all, skipped, nil
+}
+
+// Exclusions implements Service.
+func (f *FanOut) Exclusions(ctx context.Context) ([]SpaceExclusion, []Skipped, error) {
+	spaces, err := f.Spaces.ListSpaces(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list spaces: %w", err)
+	}
+	outs := make([][]domain.PhotoExclusion, len(spaces))
+	errs := make([]error, len(spaces))
+	f.fan(ctx, spaces, func(i int, ns domain.NodeStore) error {
+		var err error
+		outs[i], err = ns.PhotoExclusions(ctx)
+		return err
+	}, errs)
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	var all []SpaceExclusion
+	var skipped []Skipped
+	for i, sp := range spaces {
+		if reason, skip := f.skipReason(ctx, sp, errs[i]); skip {
+			skipped = append(skipped, Skipped{SpaceID: sp.ID, SpaceName: sp.Name, Reason: reason})
+			continue
+		}
+		for _, e := range outs[i] {
+			all = append(all, SpaceExclusion{SpaceID: sp.ID, SpaceName: sp.Name, Path: e.Path})
+		}
+	}
+	return all, skipped, nil
+}
+
+// SetExcluded implements Service.
+func (f *FanOut) SetExcluded(ctx context.Context, spaceID, path string, excluded bool) error {
+	sp, err := f.Spaces.GetSpace(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	if sp.Status != domain.SpaceActive {
+		return fmt.Errorf("space %q is %s: %w", sp.ID, sp.Status, domain.ErrNotFound)
+	}
+	ns, err := f.Nodes.For(ctx, sp)
+	if err != nil {
+		return err
+	}
+	return ns.SetPhotoExcluded(ctx, path, excluded)
 }
 
 // fan runs query on every active space concurrently; errs[i] receives its outcome.

@@ -501,7 +501,9 @@ paths:
         The images and videos of all active spaces, newest first: ordered by capture time
         (descending), then space id, then node id. Only files whose metadata has been extracted
         are listed. Files below a hidden folder (any path segment starting with `.`) or a
-        tombstoned folder, and hidden files, are left out (configurable exclusions come later).
+        tombstoned folder, hidden files, folders named like the cache of an application or of the system
+        (`@eaDir`, `#recycle`, `Thumbs`... see `listPhotoExclusions`) and the folders or spaces that the owner
+        excluded are left out.
         Spaces that are not active are not queried and are listed in `skipped_spaces`.
 
         Paging is by an opaque cursor that names a position in the order, so media that appear
@@ -510,9 +512,19 @@ paths:
         With `space` and `folder` the timeline is restricted to the media directly in one folder
         of a space (a folder album, see `listFolderAlbums`); `404` when the space or the folder
         does not exist.
+
+        The optional filters `favorite`, `kind`, `camera`, `album`, `from` and `to` narrow the timeline and
+        combine with AND; the order and the cursor paging do not change. `getPhotosSummary` takes the same
+        filters, so the scrubber counts exactly what the filtered timeline lists.
       parameters:
         - $ref: "#/components/parameters/PhotosSpace"
         - $ref: "#/components/parameters/PhotosFolder"
+        - $ref: "#/components/parameters/PhotosFavorite"
+        - $ref: "#/components/parameters/PhotosKind"
+        - $ref: "#/components/parameters/PhotosCamera"
+        - $ref: "#/components/parameters/PhotosAlbum"
+        - $ref: "#/components/parameters/PhotosFrom"
+        - $ref: "#/components/parameters/PhotosTo"
         - name: cursor
           in: query
           schema:
@@ -562,10 +574,17 @@ paths:
         Counts per calendar month (UTC) across the active spaces, for the scrubber and the section
         headers, and the number of media still being processed: `indexing` (metadata not extracted yet,
         not in the timeline) and `thumbnails_pending` (in the timeline, thumbnail still to come). The
-        same exclusions and the same `space`/`folder` filter as `listPhotos` apply.
+        same exclusions and the same filters as `listPhotos` apply (`space`, `folder`, `favorite`, `kind`,
+        `camera`, `album`, `from`, `to`); `indexing` and `thumbnails_pending` only follow `space`, `folder` and `album`.
       parameters:
         - $ref: "#/components/parameters/PhotosSpace"
         - $ref: "#/components/parameters/PhotosFolder"
+        - $ref: "#/components/parameters/PhotosFavorite"
+        - $ref: "#/components/parameters/PhotosKind"
+        - $ref: "#/components/parameters/PhotosCamera"
+        - $ref: "#/components/parameters/PhotosAlbum"
+        - $ref: "#/components/parameters/PhotosFrom"
+        - $ref: "#/components/parameters/PhotosTo"
         - name: tz_offset
           in: query
           description: |
@@ -591,6 +610,135 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/photos/cameras:
+    get:
+      operationId: listPhotoCameras
+      summary: Cameras of the library
+      description: |
+        The distinct cameras (make and model) of the media of the timeline, most used first, for the camera
+        filter. Spaces that are not active are listed in `skipped_spaces`.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The cameras.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, skipped_spaces]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, count]
+                      properties:
+                        name:
+                          type: string
+                          examples: ["Canon EOS R"]
+                        count:
+                          type: integer
+                  skipped_spaces:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SkippedSpace"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/photos/exclusions:
+    get:
+      operationId: listPhotoExclusions
+      summary: What is left out of Photos
+      description: |
+        The folders and spaces that the owner excluded ("Do not include in Photos"), and the folder names that
+        are always left out (`defaults`, compared without regard to case, at any depth; folders whose name starts
+        with `.` are left out too). Nothing is ever changed in the spaces: the files stay in Drive. A path of
+        `/` is the whole space.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The exclusions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, defaults, skipped_spaces]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [space_id, space_name, path]
+                      properties:
+                        space_id:
+                          type: string
+                        space_name:
+                          type: string
+                        path:
+                          type: string
+                          examples: ["/Trips"]
+                  defaults:
+                    type: array
+                    items:
+                      type: string
+                  skipped_spaces:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SkippedSpace"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: excludeFromPhotos
+      summary: Leave a folder or a space out of Photos
+      description: |
+        Everything below the folder disappears from the timeline, the albums by year and the folder albums
+        (new files too, and the mark follows the folder when it is renamed or moved). Excluding it again is
+        harmless. Recorded in the audit log as `photos.exclude`.
+      parameters:
+        - name: space
+          in: query
+          required: true
+          schema: { type: string }
+        - name: path
+          in: query
+          description: Path of the folder; empty or `/` for the whole space.
+          schema: { type: string }
+      responses:
+        "204":
+          description: Done.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: includeInPhotos
+      summary: Put a folder or a space back into Photos
+      description: Recorded in the audit log as `photos.include`.
+      parameters:
+        - name: space
+          in: query
+          required: true
+          schema: { type: string }
+        - name: path
+          in: query
+          description: Path of the folder; empty or `/` for the whole space.
+          schema: { type: string }
+      responses:
+        "204":
+          description: Done.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/photos/{space}/{node}/similar:
     get:
       operationId: getSimilarPhotos
@@ -3558,6 +3706,38 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/CsrfRejected"
+  /api/storage/thumbnails/cleanup:
+    post:
+      operationId: cleanupThumbnailCache
+      summary: Delete the thumbnails that no file needs any more
+      description: |
+        Thumbnails are keyed by the content of the file. The ones whose content is no longer in the index of any
+        space (files deleted, trash purged, files edited) are deleted; the others are kept. The same cleanup runs
+        every night. Files younger than an hour are left alone. `409` when a space is offline or suspended (its
+        thumbnails could not be told from unused ones) or when a cleanup is already running. Recorded in the audit
+        log as `storage.cleanup_thumbnails`.
+      responses:
+        "200":
+          description: What was looked at and removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scanned, files, bytes]
+                properties:
+                  scanned:
+                    type: integer
+                  files:
+                    type: integer
+                  bytes:
+                    type: integer
+                    format: int64
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/diagnostics/spaces:
     get:
       operationId: listSpaceDiagnostics
@@ -3788,6 +3968,47 @@ components:
       schema:
         type: string
         examples: ["/Trips"]
+    PhotosFavorite:
+      name: favorite
+      in: query
+      description: "`1` keeps only the favourites."
+      schema:
+        type: string
+        enum: ["1"]
+    PhotosKind:
+      name: kind
+      in: query
+      description: Keeps only the pictures (`image`) or only the videos (`video`).
+      schema:
+        type: string
+        enum: [image, video]
+    PhotosCamera:
+      name: camera
+      in: query
+      description: Keeps only the media of that camera, as named by `listPhotoCameras` (make and model).
+      schema:
+        type: string
+        examples: ["Canon EOS R"]
+    PhotosAlbum:
+      name: album
+      in: query
+      description: Keeps only the members of that virtual album (`404` when it does not exist).
+      schema:
+        type: string
+    PhotosFrom:
+      name: from
+      in: query
+      description: Keeps only the media captured at or after this time (start of the period).
+      schema:
+        type: string
+        format: date-time
+    PhotosTo:
+      name: to
+      in: query
+      description: Keeps only the media captured strictly before this time (end of the period); must be after `from`.
+      schema:
+        type: string
+        format: date-time
     GroupId:
       name: groupId
       in: path

@@ -40,6 +40,7 @@ type SpaceSource interface {
 type MediaWorker interface {
 	Status() media.Status
 	ClearCache() (files int, bytes int64, err error)
+	CollectGarbage(ctx context.Context) (media.GCReport, error)
 }
 
 // TextWorker is the document text service.
@@ -266,6 +267,19 @@ func (s *Service) ClearThumbnails(ctx context.Context) (files int, bytes int64, 
 		return files, bytes, fmt.Errorf("clear thumbnail cache: %w", err)
 	}
 	return files, bytes, nil
+}
+
+// CleanupThumbnails deletes the cached thumbnails that no file of any space needs any more.
+func (s *Service) CleanupThumbnails(ctx context.Context) (media.GCReport, error) {
+	if s.cfg.Media == nil {
+		return media.GCReport{}, nil
+	}
+	rep, err := s.cfg.Media.CollectGarbage(ctx)
+	s.state.Invalidate()
+	if err != nil {
+		return rep, fmt.Errorf("clean up thumbnail cache: %w", err)
+	}
+	return rep, nil
 }
 
 // Alert is a condition that needs the owner's attention.

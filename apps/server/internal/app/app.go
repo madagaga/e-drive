@@ -51,6 +51,8 @@ type Core struct {
 	Auth   *auth.Service
 	Search search.Searcher
 	Photos photos.Service
+	// lastGC is when the thumbnail cache was last cleaned up (Maintain runs in one goroutine).
+	lastGC time.Time
 	Media  *media.Service
 	Text   *doctext.Service
 	Albums *albums.Service
@@ -217,7 +219,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Text:     textSvc, Dedup: dedupSvc,
 		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
 		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
-		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log},
+		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log, Albums: st},
 		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Log: log, Now: o.space.Now}),
 		Audit:  audit.New(st, log, o.space.Now),
 		Links: links.New(links.Config{
@@ -336,8 +338,31 @@ func (c *Core) Maintain(ctx context.Context) {
 		c.log.Info("audit events purged", "count", n)
 	}
 	c.Notify.Maintain(ctx)
+	c.collectThumbnailGarbage(ctx)
 	if _, err := c.Links.Purge(ctx, time.Now().Add(-linkPurgeAfter)); err != nil {
 		c.log.Warn("link purge failed", "err", err)
+	}
+}
+
+// gcHour is the local hour at which the thumbnail cache is cleaned up, an hour after the nightly database copy.
+const gcHour = 3
+
+// collectThumbnailGarbage deletes the thumbnails that no file needs any more, once a night. It is called hourly
+// and runs on the first call that falls in gcHour; the work itself is paced and low priority.
+func (c *Core) collectThumbnailGarbage(ctx context.Context) {
+	now := time.Now()
+	if now.Hour() != gcHour || now.Sub(c.lastGC) < 12*time.Hour {
+		return
+	}
+	c.lastGC = now
+	rep, err := c.Media.CollectGarbage(ctx)
+	switch {
+	case errors.Is(err, domain.ErrConflict):
+		c.log.Info("thumbnail cleanup skipped", "reason", err)
+	case err != nil:
+		c.log.Warn("thumbnail cleanup failed", "err", err)
+	default:
+		c.log.Info("thumbnail cache cleaned up", "scanned", rep.Scanned, "deleted", rep.Files, "bytes", rep.Bytes)
 	}
 }
 

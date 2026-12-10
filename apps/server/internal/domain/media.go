@@ -197,6 +197,9 @@ type MediaStore interface {
 	// name in the same folder (captured at the same instant when both times come from the metadata) are paired,
 	// unless the name is ambiguous. A row that no longer qualifies is unpaired.
 	PairLive(ctx context.Context, nodeUUID string) error
+	// UsedContentKeys returns those of the given content keys that some media row still refers to (the garbage
+	// collector of the thumbnail cache deletes the derivatives of the others).
+	UsedContentKeys(ctx context.Context, keys []string) ([]string, error)
 	PhotoStore
 }
 
@@ -247,6 +250,41 @@ type PhotoFilter struct {
 	Folder *string
 	// Archived lists the archived pictures instead of the timeline (ListPhotos only).
 	Archived bool
+	// Favorite keeps only the favourites.
+	Favorite bool
+	// Kind keeps only the pictures (MediaImage) or only the videos (MediaVideo); "" keeps both.
+	Kind string
+	// Camera keeps only the media of that camera, as CameraName builds it ("Make Model").
+	Camera string
+	// From and To bound the capture time: From <= taken_at < To. Either may be nil.
+	From, To *time.Time
+	// OnlyUUIDs, when not nil, keeps only the nodes with these uuids (the members of an album); an empty
+	// non-nil slice keeps nothing.
+	OnlyUUIDs []string
+}
+
+// CameraName is how a camera is shown and filtered on: the make and the model, trimmed and joined.
+func CameraName(maker, model string) string {
+	return strings.TrimSpace(strings.TrimSpace(maker) + " " + strings.TrimSpace(model))
+}
+
+// CameraCount is a camera with the number of listed media it took.
+type CameraCount struct {
+	Name  string
+	Count int
+}
+
+// DefaultPhotoExcludedFolders are the names (compared without regard to case) of folders that applications
+// and operating systems fill with their own caches and trash: they never feed Photos, wherever they are.
+// Folders whose name starts with "." are left out too.
+var DefaultPhotoExcludedFolders = []string{
+	"@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information", "__MACOSX", "Thumbs", "Thumbnails", "lost+found",
+}
+
+// PhotoExclusion is a folder the owner left out of Photos. Path is "" for the root of the space, which
+// excludes the whole space.
+type PhotoExclusion struct {
+	Path string
 }
 
 // MediaFolder is a folder that directly contains media: a folder album.
@@ -276,6 +314,14 @@ type PhotoStore interface {
 	// perceptual hash is within maxDistance (at most MaxSimilarDistance) bits of hash, nearest first (then
 	// newest), at most limit of them.
 	SimilarPhotos(ctx context.Context, hash uint64, maxDistance int, exclude string, limit int) ([]SimilarPhoto, error)
+	// PhotoCameras lists the cameras of the listed media with their counts, most used first.
+	PhotoCameras(ctx context.Context) ([]CameraCount, error)
+	// SetPhotoExcluded leaves the folder (logical path, "" or "/" for the whole space) out of Photos, or puts it
+	// back. The folders that are hidden or named like a cache (DefaultPhotoExcludedFolders) are always left out.
+	// ErrNotFound when the folder does not exist.
+	SetPhotoExcluded(ctx context.Context, folder string, excluded bool) error
+	// PhotoExclusions lists the folders left out by the owner.
+	PhotoExclusions(ctx context.Context) ([]PhotoExclusion, error)
 }
 
 // Bounds of the similar-photos search.

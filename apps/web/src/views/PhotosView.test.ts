@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { PhotoItem, PhotosPage, PhotosSummary } from '../api/types'
+import { navigate } from '../router/useRoute'
 import PhotosView from './PhotosView.vue'
 
 import * as photosApi from '../api/photos'
@@ -117,6 +118,21 @@ describe('PhotosView', () => {
     expect(w.text()).toContain('Move to trash')
     await w.find('button[aria-label="Clear selection"]').trigger('click')
     expect(w.text()).not.toContain('selected')
+    w.unmount()
+  })
+
+  it('reads the filters from the URL and sends them to the API', async () => {
+    navigate('/photos?fav=1&kind=video')
+    listPhotos.mockResolvedValue({ items: [photo(0)], next_cursor: null, skipped_spaces: [] })
+    getPhotosSummary.mockResolvedValue(summary({ total: 1 }))
+    const w = mount(PhotosView)
+    await flushPromises()
+    expect(listPhotos.mock.calls[0]?.[0]).toMatchObject({ favorite: true, kind: 'video' })
+    expect((getPhotosSummary.mock.calls[0] as unknown[] | undefined)?.[1]).toMatchObject({ favorite: true, kind: 'video' })
+    const fav = w.findAll('button.chip').find((b) => b.text().includes('Favourites'))!
+    expect(fav.attributes('aria-pressed')).toBe('true')
+    await w.findAll('button').find((b) => b.text() === 'Clear all filters')!.trigger('click')
+    expect(window.location.search).toBe('')
     w.unmount()
   })
 })

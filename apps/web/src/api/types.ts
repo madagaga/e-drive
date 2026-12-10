@@ -350,6 +350,32 @@ export interface FolderAlbumsResult {
   skipped_spaces: SkippedSpace[]
 }
 
+/** A camera (make and model) of the library, with the number of media it took. */
+export interface PhotoCamera {
+  name: string
+  count: number
+}
+
+export interface PhotoCamerasResult {
+  items: PhotoCamera[]
+  skipped_spaces: SkippedSpace[]
+}
+
+/** A folder (or, with path "/", a whole space) that the owner left out of Photos. */
+export interface PhotoExclusion {
+  space_id: string
+  space_name: string
+  /** Logical path of the folder, "/" for the whole space. */
+  path: string
+}
+
+export interface PhotoExclusionsResult {
+  items: PhotoExclusion[]
+  /** Folder names that are always left out (caches of applications and of the system). */
+  defaults: string[]
+  skipped_spaces: SkippedSpace[]
+}
+
 /** A virtual album: a named, ordered selection of photos from any space. */
 export interface Album {
   id: string

@@ -88,3 +88,132 @@ func TestPhotosEndpoints(t *testing.T) {
 		t.Errorf("summary = %+v", s)
 	}
 }
+
+func TestPhotosFiltersAndExclusionsEndpoints(t *testing.T) {
+	m := newMediaEnv(t, &fakeThumbs{}, 1)
+	t1 := time.Date(2022, 3, 4, 5, 6, 7, 0, time.UTC)
+	t2 := time.Date(2023, 8, 9, 10, 11, 12, 0, time.UTC)
+	m.write("Trips/a.jpg", mediatest.JPEG(32, 16, 1, &mediatest.EXIF{Taken: t1, Make: "Canon", Model: "EOS R"}))
+	m.write("Trips/Day1/d.jpg", mediatest.JPEG(32, 16, 4, &mediatest.EXIF{Taken: t1.Add(time.Hour)}))
+	m.write("b.jpg", mediatest.JPEG(16, 16, 2, &mediatest.EXIF{Taken: t2}))
+	m.write("@eaDir/c.jpg", mediatest.JPEG(16, 16, 3, &mediatest.EXIF{Taken: t2}))
+	m.scan()
+	m.waitStatus("b.jpg", "done")
+
+	paths := func(q string) []string {
+		t.Helper()
+		var out []string
+		eventually(t, func() bool {
+			rec := m.get("/api/photos" + q)
+			if rec.Code != 200 {
+				t.Fatalf("GET /api/photos%s: %d %s", q, rec.Code, rec.Body.String())
+			}
+			var p struct {
+				Items []struct {
+					Path string `json:"path"`
+				} `json:"items"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			out = nil
+			for _, it := range p.Items {
+				out = append(out, it.Path)
+			}
+			return len(out) >= 3 || q != ""
+		})
+		return out
+	}
+	total := func(q string) int {
+		t.Helper()
+		var s struct {
+			Total int `json:"total"`
+		}
+		rec := m.get("/api/photos/summary" + q)
+		if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil || rec.Code != 200 {
+			t.Fatalf("summary%s: %d %s", q, rec.Code, rec.Body.String())
+		}
+		return s.Total
+	}
+	// The cache folder @eaDir is left out by default.
+	if got := paths(""); len(got) != 3 {
+		t.Fatalf("timeline %v", got)
+	}
+	cases := []struct {
+		q    string
+		want int
+	}{
+		{"?kind=video", 0},
+		{"?kind=image", 3},
+		{"?camera=" + url.QueryEscape("Canon EOS R"), 1},
+		{"?from=" + url.QueryEscape(t2.Format(time.RFC3339)), 1},
+		{"?to=" + url.QueryEscape(t2.Format(time.RFC3339)), 2},
+		{"?favorite=1", 0},
+	}
+	for _, c := range cases {
+		if got := paths(c.q); len(got) != c.want {
+			t.Errorf("%s: %v, want %d entries", c.q, got, c.want)
+		}
+		if n := total(c.q); n != c.want {
+			t.Errorf("summary%s: %d, want %d", c.q, n, c.want)
+		}
+	}
+	for _, bad := range []string{"?kind=audio", "?from=yesterday", "?album=nope&kind=image", "?from=" + url.QueryEscape(t2.Format(time.RFC3339)) + "&to=" + url.QueryEscape(t1.Format(time.RFC3339))} {
+		if rec := m.get("/api/photos" + bad); rec.Code != 400 && rec.Code != 404 {
+			t.Errorf("%s: status %d, want 400 or 404", bad, rec.Code)
+		}
+	}
+
+	rec := m.get("/api/photos/cameras")
+	var cams struct {
+		Items []struct {
+			Name  string `json:"name"`
+			Count int    `json:"count"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cams); err != nil || rec.Code != 200 || len(cams.Items) != 1 || cams.Items[0].Name != "Canon EOS R" {
+		t.Fatalf("cameras: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Exclude a folder: it and its subfolder leave the timeline; Drive still lists the files.
+	ex := "/api/photos/exclusions?space=" + m.space.ID
+	if rec := m.send("PUT", ex+"&path="+url.QueryEscape("/Trips"), ""); rec.Code != 204 {
+		t.Fatalf("exclude: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := paths("?kind=image"); len(got) != 1 || got[0] != "/b.jpg" {
+		t.Fatalf("after excluding Trips: %v", got)
+	}
+	if n := total(""); n != 1 {
+		t.Fatalf("summary after excluding Trips: %d", n)
+	}
+	var list struct {
+		Items []struct {
+			SpaceID string `json:"space_id"`
+			Path    string `json:"path"`
+		} `json:"items"`
+		Defaults []string `json:"defaults"`
+	}
+	rec = m.get("/api/photos/exclusions")
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != 200 || len(list.Items) != 1 || list.Items[0].Path != "/Trips" || len(list.Defaults) == 0 {
+		t.Fatalf("exclusions: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := m.send("DELETE", ex+"&path="+url.QueryEscape("/Trips"), ""); rec.Code != 204 {
+		t.Fatalf("include: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := paths("?kind=image"); len(got) != 3 {
+		t.Fatalf("after including Trips: %v", got)
+	}
+	if rec := m.send("PUT", ex+"&path=Nowhere", ""); rec.Code != 404 {
+		t.Errorf("exclude a missing folder: %d", rec.Code)
+	}
+	if rec := m.send("PUT", "/api/photos/exclusions", ""); rec.Code != 400 {
+		t.Errorf("exclude without a space: %d", rec.Code)
+	}
+
+	// The cleanup endpoint reports what it removed (nothing here: no derivative is orphaned).
+	rec = m.send("POST", "/api/storage/thumbnails/cleanup", "")
+	var rep struct{ Files, Bytes, Scanned int }
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || rec.Code != 200 || rep.Files != 0 {
+		t.Fatalf("cleanup: %d %s", rec.Code, rec.Body.String())
+	}
+}

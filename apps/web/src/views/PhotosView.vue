@@ -11,6 +11,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Icon from '../components/Icon.vue'
 import NameDialog from '../components/NameDialog.vue'
 import PhotoTile from '../components/PhotoTile.vue'
+import PhotosFilterBar from '../components/PhotosFilterBar.vue'
 import { photosStateKey } from '../components/photosState'
 import PhotosAlbums from '../components/PhotosAlbums.vue'
 import PhotosScrubber from '../components/PhotosScrubber.vue'
@@ -21,6 +22,7 @@ import { photoZoom } from '../composables/usePrefs'
 import { pushToast } from '../composables/useToasts'
 import { albumsTabUrl, dropOn, folderAlbumUrl, orderPayload, parsePhotosSource, refOf, sameOrder, sourceKey, timelineUrl } from '../lib/albums'
 import { parseView } from '../lib/lightbox'
+import { activeFilterCount, filtersKey, parsePhotoFilters, patchFilters, photosUrl, toApiFilter, type PhotoFilters } from '../lib/photoFilters'
 import { downloadNode } from '../lib/openNode'
 import { Pager } from '../lib/pager'
 import {
@@ -57,7 +59,10 @@ const zoomLabel = (z: PhotoZoom): string => (z === 'small' ? t('photos.zoomSmall
 
 const { search } = useRoute()
 const source = computed(() => parsePhotosSource(search.value))
-const sKey = computed(() => sourceKey(source.value))
+const filters = computed(() => parsePhotoFilters(search.value))
+const filtersOn = computed(() => activeFilterCount(filters.value) > 0)
+// The filters apply to the timeline and to a folder album, not to a virtual album (its content is the album).
+const sKey = computed(() => (source.value.kind === 'album' ? sourceKey(source.value) : `${sourceKey(source.value)}|${filtersKey(filters.value)}`))
 const showsAlbums = computed(() => source.value.kind === 'albums')
 const isAlbum = computed(() => source.value.kind === 'album')
 const isFolder = computed(() => source.value.kind === 'folder')
@@ -95,8 +100,7 @@ const pager = new Pager<PhotoItem>(
       skipped.value = res.skipped_spaces
       return { items: res.items, next_cursor: null }
     }
-    const filter = s.kind === 'folder' ? { space: s.spaceId, folder: s.path } : {}
-    const res = await listPhotos({ ...p, ...filter, limit: PAGE_LIMIT }, signal)
+    const res = await listPhotos({ ...p, ...apiFilter(), limit: PAGE_LIMIT }, signal)
     skipped.value = res.skipped_spaces
     return res
   },
@@ -112,16 +116,20 @@ const tzOffset = (): number => -new Date().getTimezoneOffset()
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let reloadSeq = 0
 
-function summaryFilter() {
-  const s = source.value
-  return s.kind === 'folder' ? { space: s.spaceId, folder: s.path } : {}
+/** What the URL narrows the timeline to: the space or folder album and the filters. */
+function apiFilter() {
+  return toApiFilter(filters.value)
+}
+
+function onFilter(patch: Partial<PhotoFilters>): void {
+  navigate(photosUrl(patchFilters(filters.value, patch)))
 }
 
 async function loadSummary(): Promise<void> {
   if (isAlbum.value) return
   const key = sKey.value
   try {
-    const res = await getPhotosSummary(tzOffset(), summaryFilter())
+    const res = await getPhotosSummary(tzOffset(), apiFilter())
     if (key === sKey.value) summary.value = res
   } catch {
     // keep the previous counts; the list itself reports errors
@@ -619,6 +627,7 @@ const empty = computed(() => {
 
     <PhotosAlbums v-if="showsAlbums" />
 
+    <PhotosFilterBar v-if="!showsAlbums && !isAlbum" :filters="filters" @change="onFilter" @clear="navigate(timelineUrl())" />
     <SkippedNotice v-if="!showsAlbums" :spaces="skipped" />
     <div v-if="isAlbum && applied" class="alert alert-info applied" role="status">
       <Icon name="folder" :size="16" />
@@ -705,6 +714,11 @@ const empty = computed(() => {
         <Icon name="album" :size="40" />
         <p class="big">{{ t('photos.albumEmpty') }}</p>
         <p>{{ t('photos.albumEmptyHint') }}</p>
+      </div>
+      <div v-else-if="empty && filtersOn" class="state">
+        <Icon name="photos" :size="40" />
+        <p class="big">{{ t('filters.noMatch') }}</p>
+        <button type="button" class="btn" @click="navigate(timelineUrl())">{{ t('filters.clearAll') }}</button>
       </div>
       <div v-else-if="empty && isFolder" class="state">
         <Icon name="photos" :size="40" />
