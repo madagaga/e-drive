@@ -42,17 +42,6 @@ export function rememberSpace(id: string): void {
   }
 }
 
-export function preferredSpaceId(): string | null {
-  let last: string | null = null
-  try {
-    last = localStorage.getItem(LAST_KEY)
-  } catch {
-    // storage unavailable
-  }
-  if (last && spaces.value.some((s) => s.id === last)) return last
-  return spaces.value[0]?.id ?? null
-}
-
 export function useSpaces() {
   const byId = computed(() => new Map(spaces.value.map((s) => [s.id, s])))
   return {

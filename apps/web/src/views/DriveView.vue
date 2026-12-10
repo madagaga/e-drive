@@ -34,12 +34,12 @@ import {
 } from '../lib/selection'
 import { sortNodes, type SortKey } from '../lib/sorting'
 import { t } from '../i18n/drive'
-import { driveUrl } from '../router/routes'
+import { allSpacesUrl, driveUrl } from '../router/routes'
 import { navigate, onLinkClick } from '../router/useRoute'
 
 const props = defineProps<{ spaceId: string; path: string; select?: string }>()
 
-const { byId } = useSpaces()
+const { byId, spaces } = useSpaces()
 const space = computed(() => byId.value.get(props.spaceId))
 
 // ---- Data ------------------------------------------------------------------------------
@@ -727,6 +727,10 @@ onMounted(() => {
     <div class="head">
       <div class="titles">
         <nav :aria-label="t('drive.breadcrumb')" class="crumbs">
+          <template v-if="spaces.length > 1">
+            <a :href="allSpacesUrl()" @click="onLinkClick($event, allSpacesUrl())">{{ t('drive.allSpaces') }}</a>
+            <Icon name="chevronRight" :size="14" />
+          </template>
           <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? t('drive.space') }}</a>
           <template v-for="(c, i) in trail" :key="c.path">
             <Icon name="chevronRight" :size="14" />

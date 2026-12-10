@@ -19,6 +19,7 @@ import { queryParam } from './lib/search'
 import DriveView from './views/DriveView.vue'
 import DuplicatesView from './views/DuplicatesView.vue'
 import FavoritesView from './views/FavoritesView.vue'
+import AllSpacesView from './views/AllSpacesView.vue'
 import HomeView from './views/HomeView.vue'
 import ImportView from './views/ImportView.vue'
 import InboxView from './views/InboxView.vue'
@@ -84,6 +85,8 @@ const pageTitle = computed(() => {
       return t('title.trash')
     case 'home':
       return t('title.home')
+    case 'allspaces':
+      return t('title.allSpaces')
     case 'activity':
       return t('title.settings')
     case 'notfound':
@@ -121,6 +124,7 @@ watch(pageTitle, (title) => (document.title = `${title} · e-drive`), { immediat
   <AppShell>
     <DriveView v-if="route.name === 'drive'" :space-id="route.spaceId" :path="route.path" :select="queryParam(search, 'select') ?? undefined" />
     <TrashView v-else-if="route.name === 'trash'" :space-id="route.spaceId" />
+    <AllSpacesView v-else-if="route.name === 'allspaces'" />
     <HomeView v-else-if="route.name === 'home'" />
     <PhotosView v-else-if="route.name === 'photos'" />
     <SearchView v-else-if="route.name === 'search'" />

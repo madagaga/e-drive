@@ -2,7 +2,8 @@
 //
 //   /setup                first-run setup
 //   /login
-//   /                     home (redirects to the last/first space)
+//   /                     home (redirects to /drive)
+//   /drive                combined root: every space as a top-level folder
 //   /photos               photo timeline of all spaces
 //   /search?q=...         search results (the query is not part of the route)
 //   /inbox                files waiting to be sorted, all spaces
@@ -25,6 +26,7 @@ import { isSettingsTab, type SettingsTab } from '../lib/settings'
 
 export type Route =
   | { name: 'home' }
+  | { name: 'allspaces' }
   | { name: 'setup' }
   | { name: 'login' }
   | { name: 'photos' }
@@ -57,6 +59,7 @@ export function parseRoute(pathname: string): Route {
   if (raw.length === 1) {
     if (head === 'setup') return { name: 'setup' }
     if (head === 'login') return { name: 'login' }
+    if (head === 'drive') return { name: 'allspaces' }
     if (head === 'photos') return { name: 'photos' }
     if (head === 'search') return { name: 'search' }
     if (head === 'favorites') return { name: 'favorites' }
@@ -92,6 +95,11 @@ export function parseRoute(pathname: string): Route {
 function encodeSegment(s: string, first: boolean): string {
   const e = encodeURIComponent(s)
   return first && e === 'trash' ? '%74rash' : e
+}
+
+/** The combined root of the Drive: every space as a top-level folder. */
+export function allSpacesUrl(): string {
+  return '/drive'
 }
 
 export function driveUrl(spaceId: string, path = '/'): string {
