@@ -1,8 +1,10 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import * as clientApi from '../api/client'
+import * as duplicatesApi from '../api/duplicates'
 import * as importsApi from '../api/imports'
 import * as notificationsApi from '../api/notifications'
+import * as photosApi from '../api/photos'
 import * as spacesApi from '../api/spaces'
 import type { MediaDetail } from '../api/types'
 import AppShell from '../components/AppShell.vue'
@@ -154,6 +156,29 @@ describe('settings', () => {
     await flushPromises()
     expect(document.querySelectorAll('h1')).toHaveLength(1)
     await expectNoViolations({ disable: ['region'] })
+  })
+})
+
+describe('settings archive tab', () => {
+  it('lists archived pictures and hidden files under one h1', async () => {
+    vi.spyOn(photosApi, 'listPhotos').mockResolvedValue({ items: [], next_cursor: null } as unknown as Awaited<ReturnType<typeof photosApi.listPhotos>>)
+    vi.spyOn(duplicatesApi, 'listHidden').mockResolvedValue([])
+    wrapper = mount(SettingsView, { attachTo: document.body, props: { tab: 'archive' } })
+    await flushPromises()
+    expect(document.querySelectorAll('h1')).toHaveLength(1)
+    expect(document.querySelectorAll('h2')).toHaveLength(2)
+    expect(document.body.textContent).toContain('Nothing archived')
+    expect(document.body.textContent).toContain('Nothing is hidden')
+    await expectNoViolations({ disable: ['region'] })
+  })
+
+  it('is no longer an entry of the sidebar', async () => {
+    wrapper = mount(AppShell, { attachTo: document.body })
+    await flushPromises()
+    const hrefs = [...document.querySelectorAll('nav a')].map((a) => a.getAttribute('href'))
+    expect(hrefs).not.toContain('/archive')
+    expect(hrefs).not.toContain('/hidden')
+    expect(hrefs).not.toContain('/settings/archive')
   })
 })
 

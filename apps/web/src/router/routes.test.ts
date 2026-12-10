@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityUrl, driveUrl, importUrl, parseRoute, settingsUrl, trashUrl } from './routes'
+import { activityUrl, archiveUrl, driveUrl, hiddenUrl, importUrl, parseRoute, settingsUrl, trashUrl } from './routes'
 
 describe('parseRoute', () => {
   it('knows the top-level routes', () => {
@@ -20,7 +20,7 @@ describe('parseRoute', () => {
   })
 
   it('addresses every settings tab', () => {
-    for (const tab of ['account', 'security', 'sessions', 'appearance', 'spaces', 'storage', 'backup', 'system', 'parameters', 'activity']) {
+    for (const tab of ['account', 'security', 'sessions', 'appearance', 'archive', 'spaces', 'storage', 'backup', 'system', 'parameters', 'activity']) {
       expect(parseRoute(`/settings/${tab}`)).toEqual({ name: 'settings', tab })
       expect(parseRoute(settingsUrl(tab as never))).toEqual({ name: 'settings', tab })
     }
@@ -30,6 +30,8 @@ describe('parseRoute', () => {
     expect(settingsUrl()).toBe('/settings')
     expect(activityUrl()).toBe('/settings/activity')
     expect(importUrl()).toBe('/import')
+    expect(archiveUrl()).toBe('/settings/archive')
+    expect(hiddenUrl()).toBe('/settings/archive')
   })
 
   it('parses space folders', () => {

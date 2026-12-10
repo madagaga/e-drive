@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import AccountTab from '../components/settings/AccountTab.vue'
 import ActivityTab from '../components/settings/ActivityTab.vue'
 import AppearanceTab from '../components/settings/AppearanceTab.vue'
+import ArchiveHiddenTab from '../components/settings/ArchiveHiddenTab.vue'
 import BackupTab from '../components/settings/BackupTab.vue'
 import ParametersTab from '../components/settings/ParametersTab.vue'
 import SecurityTab from '../components/settings/SecurityTab.vue'
@@ -35,6 +36,7 @@ const panels = {
   security: SecurityTab,
   sessions: SessionsTab,
   appearance: AppearanceTab,
+  archive: ArchiveHiddenTab,
   spaces: SpacesTab,
   storage: StorageTab,
   backup: BackupTab,
