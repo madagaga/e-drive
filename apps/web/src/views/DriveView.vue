@@ -16,7 +16,7 @@ import { sortDir, sortKey, viewMode } from '../composables/usePrefs'
 import { useMenu, type MenuItem } from '../composables/useMenu'
 import { pushToast } from '../composables/useToasts'
 import { addUploads, onUploadDone } from '../composables/useUploads'
-import { rememberSpace, setSpaceStatus, useSpaces } from '../composables/useSpaces'
+import { setSpaceStatus, useSpaces } from '../composables/useSpaces'
 import { planConflicts, type ConflictChoice } from '../lib/conflicts'
 import { itemFromNode, type LightboxItem } from '../lib/lightbox'
 import { opensInline } from '../lib/fileTypes'
@@ -34,12 +34,12 @@ import {
 } from '../lib/selection'
 import { sortNodes, type SortKey } from '../lib/sorting'
 import { t } from '../i18n/drive'
-import { driveUrl } from '../router/routes'
+import { allSpacesUrl, driveUrl } from '../router/routes'
 import { navigate, onLinkClick } from '../router/useRoute'
 
 const props = defineProps<{ spaceId: string; path: string; select?: string }>()
 
-const { byId } = useSpaces()
+const { byId, spaces } = useSpaces()
 const space = computed(() => byId.value.get(props.spaceId))
 
 // ---- Data ------------------------------------------------------------------------------
@@ -100,7 +100,6 @@ watch(
     pendingSelect = select
     sel.value = emptySelection
     if (id !== old?.[0]) listedStatus.value = null
-    rememberSpace(props.spaceId)
     void load()
   },
   { immediate: true },
@@ -727,6 +726,10 @@ onMounted(() => {
     <div class="head">
       <div class="titles">
         <nav :aria-label="t('drive.breadcrumb')" class="crumbs">
+          <template v-if="spaces.length > 1">
+            <a :href="allSpacesUrl()" @click="onLinkClick($event, allSpacesUrl())">{{ t('drive.allSpaces') }}</a>
+            <Icon name="chevronRight" :size="14" />
+          </template>
           <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? t('drive.space') }}</a>
           <template v-for="(c, i) in trail" :key="c.path">
             <Icon name="chevronRight" :size="14" />

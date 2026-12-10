@@ -7,15 +7,15 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import { pushToast } from '../composables/useToasts'
-import { rememberSpace, useSpaces } from '../composables/useSpaces'
+import { useSpaces } from '../composables/useSpaces'
 import { daysUntil, formatDateTime, formatSize } from '../lib/format'
 import { t } from '../i18n/drive'
-import { driveUrl } from '../router/routes'
+import { allSpacesUrl, driveUrl } from '../router/routes'
 import { onLinkClick } from '../router/useRoute'
 
 const props = defineProps<{ spaceId: string }>()
 
-const { byId } = useSpaces()
+const { byId, spaces } = useSpaces()
 const space = computed(() => byId.value.get(props.spaceId))
 
 const items = shallowRef<TrashItem[]>([])
@@ -47,7 +47,6 @@ async function load(): Promise<void> {
 watch(
   () => props.spaceId,
   () => {
-    rememberSpace(props.spaceId)
     void load()
   },
   { immediate: true },
@@ -91,6 +90,10 @@ async function empty(): Promise<void> {
     <div class="head">
       <div class="titles">
         <nav :aria-label="t('drive.breadcrumb')" class="crumbs">
+          <template v-if="spaces.length > 1">
+            <a :href="allSpacesUrl()" @click="onLinkClick($event, allSpacesUrl())">{{ t('drive.allSpaces') }}</a>
+            <Icon name="chevronRight" :size="14" />
+          </template>
           <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? t('drive.space') }}</a>
           <Icon name="chevronRight" :size="14" />
           <span aria-current="page">{{ t('trash.title') }}</span>

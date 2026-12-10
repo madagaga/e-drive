@@ -5,10 +5,9 @@ import { useProfile } from '../composables/useProfile'
 import type { MenuItem } from '../composables/useMenu'
 import { useMenu } from '../composables/useMenu'
 import { theme, type ThemeMode } from '../composables/useTheme'
-import { driveUrl, settingsUrl } from '../router/routes'
+import { settingsUrl } from '../router/routes'
 import { navigate, useRoute } from '../router/useRoute'
 import ContextMenu from './ContextMenu.vue'
-import CreateSpaceDialog from './CreateSpaceDialog.vue'
 import Icon from './Icon.vue'
 import NotificationBell from './NotificationBell.vue'
 import type { IconName } from './icons'
@@ -16,14 +15,12 @@ import SearchBox from './SearchBox.vue'
 import SidebarFooter from './SidebarFooter.vue'
 import SidebarNav from './SidebarNav.vue'
 import UploadPanel from './UploadPanel.vue'
-import type { Space } from '../api/types'
 import { getVersion } from '../api/client'
 import { t } from '../i18n/shell'
 
 const { path } = useRoute()
 const { initial } = useProfile()
 const navOpen = ref(false)
-const creating = ref(false)
 const version = ref('')
 const { menu, openBelow, close } = useMenu()
 const burger = ref<HTMLButtonElement | null>(null)
@@ -71,10 +68,6 @@ function openAccountMenu(e: MouseEvent): void {
   )
 }
 
-function onCreated(space: Space): void {
-  navigate(driveUrl(space.id))
-}
-
 function themeIcon(): IconName {
   return theme.value === 'dark' ? 'moon' : theme.value === 'light' ? 'sun' : 'monitor'
 }
@@ -89,7 +82,7 @@ function themeIcon(): IconName {
         <span class="logo"><Icon name="logo" /></span>
         <span class="wordmark">e-drive</span>
       </div>
-      <SidebarNav @create-space="creating = true" />
+      <SidebarNav />
       <div class="grow" />
       <SidebarFooter :version="version" />
     </aside>
@@ -114,7 +107,6 @@ function themeIcon(): IconName {
 
     <UploadPanel />
     <ContextMenu v-if="menu" :menu="menu" @close="close" />
-    <CreateSpaceDialog v-if="creating" @close="creating = false" @created="onCreated" />
   </div>
 </template>
 

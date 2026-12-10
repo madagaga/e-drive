@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { activityUrl, archiveUrl, driveUrl, hiddenUrl, importUrl, parseRoute, settingsUrl, trashUrl } from './routes'
+import { activityUrl, allSpacesUrl, archiveUrl, driveUrl, hiddenUrl, importUrl, parseRoute, settingsUrl, trashUrl } from './routes'
 
 describe('parseRoute', () => {
   it('knows the top-level routes', () => {
     expect(parseRoute('/')).toEqual({ name: 'home' })
+    expect(parseRoute('/drive')).toEqual({ name: 'allspaces' })
+    expect(parseRoute('/drive/x')).toEqual({ name: 'notfound' })
+    expect(allSpacesUrl()).toBe('/drive')
     expect(parseRoute('/setup')).toEqual({ name: 'setup' })
     expect(parseRoute('/login')).toEqual({ name: 'login' })
     expect(parseRoute('/photos')).toEqual({ name: 'photos' })

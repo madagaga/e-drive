@@ -6,7 +6,6 @@ const spaces = ref<Space[]>([])
 const loaded = ref(false)
 const loadError = ref<string | null>(null)
 
-const LAST_KEY = 'e-drive.lastSpace'
 
 export async function loadSpaces(): Promise<void> {
   try {
@@ -32,25 +31,6 @@ export function setSpaceStatus(id: string, status: SpaceStatus): void {
   if (cur && cur.status !== status) {
     spaces.value = spaces.value.map((s) => (s.id === id ? { ...s, status } : s))
   }
-}
-
-export function rememberSpace(id: string): void {
-  try {
-    localStorage.setItem(LAST_KEY, id)
-  } catch {
-    // storage unavailable
-  }
-}
-
-export function preferredSpaceId(): string | null {
-  let last: string | null = null
-  try {
-    last = localStorage.getItem(LAST_KEY)
-  } catch {
-    // storage unavailable
-  }
-  if (last && spaces.value.some((s) => s.id === last)) return last
-  return spaces.value[0]?.id ?? null
 }
 
 export function useSpaces() {
