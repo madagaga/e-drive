@@ -16,11 +16,9 @@ import { parseRoute, settingsUrl } from './router/routes'
 import { navigate, useRoute } from './router/useRoute'
 import { t } from './i18n/shell'
 import { queryParam } from './lib/search'
-import ArchiveView from './views/ArchiveView.vue'
 import DriveView from './views/DriveView.vue'
 import DuplicatesView from './views/DuplicatesView.vue'
 import FavoritesView from './views/FavoritesView.vue'
-import HiddenView from './views/HiddenView.vue'
 import HomeView from './views/HomeView.vue'
 import ImportView from './views/ImportView.vue'
 import InboxView from './views/InboxView.vue'
@@ -48,6 +46,8 @@ watch(
     else if (s === 'authenticated' && (r.name === 'login' || r.name === 'setup')) navigate('/', { replace: true })
     // The activity log moved into the Settings page.
     else if (r.name === 'activity') navigate(settingsUrl('activity'), { replace: true })
+    // The archive and the hidden items moved into the Settings page.
+    else if (r.name === 'archive' || r.name === 'hidden') navigate(settingsUrl('archive'), { replace: true })
   },
   { immediate: true },
 )
@@ -128,8 +128,6 @@ watch(pageTitle, (title) => (document.title = `${title} · e-drive`), { immediat
     <InboxView v-else-if="route.name === 'inbox'" />
     <DuplicatesView v-else-if="route.name === 'duplicates'" />
     <ImportView v-else-if="route.name === 'import'" />
-    <ArchiveView v-else-if="route.name === 'archive'" />
-    <HiddenView v-else-if="route.name === 'hidden'" />
     <SettingsView v-else-if="route.name === 'settings'" :tab="route.tab" />
     <LinksView v-else-if="route.name === 'links'" />
     <section v-else class="missing">

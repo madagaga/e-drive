@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { archiveNodes, unarchiveNodes } from '../api/duplicates'
-import { describeError } from '../api/client'
-import { listPhotos } from '../api/photos'
-import type { PhotoItem } from '../api/types'
-import Icon from '../components/Icon.vue'
-import NodeThumb from '../components/NodeThumb.vue'
-import { pushToast } from '../composables/useToasts'
-import { t } from '../i18n/drive'
-import { formatDate } from '../lib/format'
-import { photoKey } from '../lib/photoLayout'
+import { archiveNodes, unarchiveNodes } from '../../api/duplicates'
+import { describeError } from '../../api/client'
+import { listPhotos } from '../../api/photos'
+import type { PhotoItem } from '../../api/types'
+import Icon from '../Icon.vue'
+import NodeThumb from '../NodeThumb.vue'
+import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/drive'
+import { formatDate } from '../../lib/format'
+import { photoKey } from '../../lib/photoLayout'
 
 // The pictures taken out of the Photos timeline (they are still in the drive): browse them and bring them back.
 
@@ -68,9 +68,9 @@ async function restore(p: PhotoItem): Promise<void> {
 </script>
 
 <template>
-  <section class="view">
+  <section class="view" aria-labelledby="settings-archive-title">
     <div class="head">
-      <h1>{{ t('archive.title') }}</h1>
+      <h2 id="settings-archive-title">{{ t('archive.title') }}</h2>
       <p class="sub">{{ t('archive.sub') }}</p>
     </div>
     <div v-if="error" class="state" role="alert">
@@ -107,17 +107,12 @@ async function restore(p: PhotoItem): Promise<void> {
 .view {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  overflow: hidden;
+  gap: 12px;
 }
-.head {
-  padding: 20px 24px 12px;
-}
-h1 {
+h2 {
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.015em;
 }
 .sub {
   margin: 2px 0 0;
@@ -125,9 +120,7 @@ h1 {
   font-size: 13px;
 }
 .body {
-  flex: 1;
-  padding: 0 24px 24px;
-  overflow: auto;
+  min-width: 0;
 }
 .grid {
   display: grid;
@@ -171,7 +164,7 @@ h1 {
 }
 .state {
   display: flex;
-  flex: 1;
+  padding: 24px 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;

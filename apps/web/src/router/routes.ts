@@ -9,10 +9,9 @@
 //   /favorites            favourites of all spaces
 //   /duplicates           exact copies and similar pictures to review
 //   /import               the Google Takeout import wizard
-//   /archive              archived pictures
-//   /hidden               files hidden from the e-drive views
+//   /archive, /hidden     redirect to /settings/archive (archived pictures and hidden files)
 //   /settings             the Settings page, on its Account tab
-//   /settings/:tab        account, security, sessions, appearance, spaces, storage, backup, system, parameters, activity
+//   /settings/:tab        account, security, sessions, appearance, archive, spaces, storage, backup, system, parameters, activity
 //   /links                shared (public) links
 //   /activity             redirects to /settings/activity
 //   /s/:spaceId/*path     folder of a space (path "/" at the root)
@@ -133,11 +132,11 @@ export function importUrl(): string {
 }
 
 export function archiveUrl(): string {
-  return '/archive'
+  return settingsUrl('archive')
 }
 
 export function hiddenUrl(): string {
-  return '/hidden'
+  return settingsUrl('archive')
 }
 
 export function linksUrl(): string {

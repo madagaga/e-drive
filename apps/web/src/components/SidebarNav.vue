@@ -5,11 +5,9 @@ import { t } from '../i18n/shell'
 import { useDuplicates } from '../composables/useDuplicates'
 import { useInbox } from '../composables/useInbox'
 import {
-  archiveUrl,
   driveUrl,
   duplicatesUrl,
   favoritesUrl,
-  hiddenUrl,
   importUrl,
   inboxUrl,
   linksUrl,
@@ -102,10 +100,6 @@ const onTrash = computed(() => route.value.name === 'trash')
       <Icon name="photos" />
       <span>{{ t('nav.photos') }}</span>
     </a>
-    <a :href="archiveUrl()" class="item" :aria-current="route.name === 'archive' ? 'page' : undefined" @click="onLinkClick($event, archiveUrl())">
-      <Icon name="archive" />
-      <span>{{ t('nav.archive') }}</span>
-    </a>
     <a :href="duplicatesUrl()" class="item" :aria-current="route.name === 'duplicates' ? 'page' : undefined" @click="onLinkClick($event, duplicatesUrl())">
       <Icon name="copy" />
       <span>{{ t('nav.duplicates') }}</span>
@@ -114,10 +108,6 @@ const onTrash = computed(() => route.value.name === 'trash')
     <a :href="importUrl()" class="item" :aria-current="route.name === 'import' ? 'page' : undefined" @click="onLinkClick($event, importUrl())">
       <Icon name="download" />
       <span>{{ t('nav.import') }}</span>
-    </a>
-    <a :href="hiddenUrl()" class="item" :aria-current="route.name === 'hidden' ? 'page' : undefined" @click="onLinkClick($event, hiddenUrl())">
-      <Icon name="hide" />
-      <span>{{ t('nav.hidden') }}</span>
     </a>
     <a :href="linksUrl()" class="item" :aria-current="route.name === 'links' ? 'page' : undefined" @click="onLinkClick($event, linksUrl())">
       <Icon name="link" />

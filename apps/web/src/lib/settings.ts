@@ -10,6 +10,7 @@ export type SettingsTab =
   | 'security'
   | 'sessions'
   | 'appearance'
+  | 'archive'
   | 'spaces'
   | 'storage'
   | 'backup'
@@ -31,6 +32,7 @@ export const ACCOUNT_TABS: readonly TabDef[] = [
   { id: 'security', icon: 'shield', get label() { return t('tab.security.label') }, get description() { return t('tab.security.description') } },
   { id: 'sessions', icon: 'smartphone', get label() { return t('tab.sessions.label') }, get description() { return t('tab.sessions.description') } },
   { id: 'appearance', icon: 'sun', get label() { return t('appearance.title') }, get description() { return t('appearance.description') } },
+  { id: 'archive', icon: 'archive', get label() { return t('tab.archive.label') }, get description() { return t('tab.archive.description') } },
 ]
 
 export const INSTANCE_TABS: readonly TabDef[] = [

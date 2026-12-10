@@ -40,6 +40,8 @@ export const t = defineMessages(
     'tab.system.description': 'Version, helper tools, background work and alerts.',
     'tab.parameters.label': 'Parameters',
     'tab.parameters.description': 'Instance settings that apply without a restart.',
+    'tab.archive.label': 'Archive & hidden',
+    'tab.archive.description': 'Pictures kept out of Photos and files hidden from the drive. Bring them back here.',
     'tab.activity.label': 'Activity',
     'tab.activity.description': 'Security-relevant events on this instance. Secrets and passwords are never recorded.',
 
@@ -380,6 +382,8 @@ export const t = defineMessages(
     'tab.system.description': 'Version, outils annexes, tâches de fond et alertes.',
     'tab.parameters.label': 'Paramètres',
     'tab.parameters.description': 'Réglages de l’instance qui s’appliquent sans redémarrage.',
+    'tab.archive.label': 'Archives et masqués',
+    'tab.archive.description': 'Images retirées des Photos et fichiers masqués du Drive. Rétablissez-les ici.',
     'tab.activity.label': 'Activité',
     'tab.activity.description':
       'Événements liés à la sécurité sur cette instance. Les secrets et les mots de passe ne sont jamais enregistrés.',

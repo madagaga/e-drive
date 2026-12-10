@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef } from 'vue'
-import { listHidden, maskNodes, unmaskNodes, type HiddenItem } from '../api/duplicates'
-import { describeError } from '../api/client'
-import FileIcon from '../components/FileIcon.vue'
-import Icon from '../components/Icon.vue'
-import NodeThumb from '../components/NodeThumb.vue'
-import { refreshDuplicates } from '../composables/useDuplicates'
-import { pushToast } from '../composables/useToasts'
-import { t } from '../i18n/drive'
-import { formatDate, formatSize } from '../lib/format'
+import { listHidden, maskNodes, unmaskNodes, type HiddenItem } from '../../api/duplicates'
+import { describeError } from '../../api/client'
+import FileIcon from '../FileIcon.vue'
+import Icon from '../Icon.vue'
+import NodeThumb from '../NodeThumb.vue'
+import { refreshDuplicates } from '../../composables/useDuplicates'
+import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/drive'
+import { formatDate, formatSize } from '../../lib/format'
 
 // Files hidden from the e-drive views (drive, photos, search). They are still on the disk: show them again here.
 
@@ -68,9 +68,9 @@ async function show(h: HiddenItem): Promise<void> {
 </script>
 
 <template>
-  <section class="view">
+  <section class="view" aria-labelledby="settings-hidden-title">
     <div class="head">
-      <h1>{{ t('hidden.title') }}</h1>
+      <h2 id="settings-hidden-title">{{ t('hidden.title') }}</h2>
       <p class="sub">{{ t('hidden.sub') }}</p>
     </div>
     <div v-if="error" class="state" role="alert">
@@ -107,17 +107,12 @@ async function show(h: HiddenItem): Promise<void> {
 .view {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  overflow: hidden;
+  gap: 12px;
 }
-.head {
-  padding: 20px 24px 12px;
-}
-h1 {
+h2 {
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.015em;
 }
 .sub {
   margin: 2px 0 0;
@@ -125,9 +120,7 @@ h1 {
   font-size: 13px;
 }
 .body {
-  flex: 1;
-  padding: 0 24px 24px;
-  overflow: auto;
+  min-width: 0;
 }
 .rows {
   margin: 0;
@@ -174,7 +167,7 @@ h1 {
 }
 .state {
   display: flex;
-  flex: 1;
+  padding: 24px 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
