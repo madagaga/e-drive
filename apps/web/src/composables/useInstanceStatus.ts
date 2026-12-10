@@ -6,7 +6,7 @@ import { getStorage, listAlerts, type Alert } from '../api/settings'
 // signs in, every few minutes, and after the actions that change them.
 
 const alerts = ref<Alert[]>([])
-const gauge = ref<{ used: number; total: number } | null>(null)
+const gauge = ref<{ used: number; free: number } | null>(null)
 
 /** How often the status is read again while the app is open. */
 const POLL_MS = 5 * 60_000
@@ -20,7 +20,7 @@ export async function refreshInstanceStatus(): Promise<void> {
   if (mine !== seq) return
   // A failure keeps the previous value: the dot and the gauge are not worth an error message.
   if (a.status === 'fulfilled') alerts.value = a.value
-  if (s.status === 'fulfilled') gauge.value = { used: s.value.used_bytes, total: s.value.total_bytes }
+  if (s.status === 'fulfilled') gauge.value = { used: s.value.used_bytes, free: s.value.free_bytes }
 }
 
 /** Sets the alerts from a report that already has them (the System tab). */

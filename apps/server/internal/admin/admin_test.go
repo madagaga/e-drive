@@ -97,14 +97,104 @@ func TestStorageCountsEachFilesystemOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.TotalBytes != 1000 || rep.UsedBytes != 600 {
-		t.Errorf("total %d used %d, want 1000 and 600 (the shared filesystem counts once)", rep.TotalBytes, rep.UsedBytes)
+	if rep.TotalBytes != 1000 || rep.FreeBytes != 400 {
+		t.Errorf("total %d free %d, want 1000 and 400 (the shared filesystem counts once)", rep.TotalBytes, rep.FreeBytes)
 	}
-	if len(rep.Spaces) != 2 || !rep.Spaces[0].Shared || !rep.Spaces[1].Shared {
+	if rep.UsedBytes != 0 {
+		t.Errorf("used = %d, want 0 (the indexes are unreadable here, the disk fill is not a space figure)", rep.UsedBytes)
+	}
+	if len(rep.Spaces) != 2 || !rep.Spaces[0].Shared || !rep.Spaces[1].Shared || rep.Spaces[0].UsageKnown {
 		t.Errorf("spaces = %+v", rep.Spaces)
 	}
 }
 
+type fakeUsageStore struct {
+	domain.NodeStore
+	u     domain.SpaceUsage
+	calls *int
+}
+
+func (f fakeUsageStore) Usage(context.Context) (domain.SpaceUsage, error) {
+	*f.calls++
+	return f.u, nil
+}
+
+type fakeUsageNodes struct {
+	usage map[string]domain.SpaceUsage
+	calls int
+}
+
+func (f *fakeUsageNodes) For(_ context.Context, sp domain.Space) (domain.NodeStore, error) {
+	u, ok := f.usage[sp.ID]
+	if !ok {
+		return nil, errors.New("no store")
+	}
+	return fakeUsageStore{u: u, calls: &f.calls}, nil
+}
+func (f *fakeUsageNodes) Close() error { return nil }
+
+func TestStorageUsageFromIndexes(t *testing.T) {
+	now := time.Now()
+	nodes := &fakeUsageNodes{usage: map[string]domain.SpaceUsage{
+		"a": {Files: 100, Versions: 10, Trash: 5},
+		"b": {Files: 40},
+		// "c" is offline and its index cannot be opened; "d" is offline but its index is known.
+		"d": {Files: 7, Trash: 1},
+	}}
+	root := t.TempDir()
+	s := New(Config{
+		Spaces: fakeSpaces{spaces: []domain.Space{
+			{ID: "a", Name: "A", Root: root, Status: domain.SpaceActive, FsID: "dev1"},
+			{ID: "b", Name: "B", Root: root, Status: domain.SpaceActive, FsID: "dev1"}, // same disk as A
+			{ID: "c", Name: "C", Root: "/gone", Status: domain.SpaceOffline, FsID: "dev2"},
+			{ID: "d", Name: "D", Root: "/gone2", Status: domain.SpaceOffline, FsID: "dev3"},
+		}},
+		Nodes: nodes, StateDir: t.TempDir(), Now: func() time.Time { return now },
+		Disk: func(p string) (sysinfo.Disk, error) {
+			if p == root {
+				return sysinfo.Disk{Total: 1000, Used: 900, Free: 100}, nil
+			}
+			return sysinfo.Disk{}, errors.New("unmounted")
+		},
+	})
+	rep, err := s.Storage(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The disk is 90% full of other data, yet the figure only counts what the indexes hold.
+	if rep.UsedBytes != 100+10+5+40+7+1 {
+		t.Errorf("used = %d, want 163", rep.UsedBytes)
+	}
+	if rep.FreeBytes != 100 || rep.TotalBytes != 1000 {
+		t.Errorf("free %d total %d, want 100 and 1000 (shared disk once, offline spaces unknown)", rep.FreeBytes, rep.TotalBytes)
+	}
+	a := rep.Spaces[0]
+	if !a.UsageKnown || a.Usage.Files != 100 || a.Usage.Versions != 10 || a.Usage.Trash != 5 || a.Err != "" || !a.Shared {
+		t.Errorf("space a = %+v", a)
+	}
+	if c := rep.Spaces[2]; c.UsageKnown || c.Err == "" {
+		t.Errorf("space c (offline, no index) = %+v", c)
+	}
+	if d := rep.Spaces[3]; !d.UsageKnown || d.Usage.Total() != 8 || d.Err == "" {
+		t.Errorf("space d (offline, known index, unknown free) = %+v", d)
+	}
+
+	// The sums are cached between two calls, then refreshed after the TTL.
+	before := nodes.calls
+	if _, err := s.Storage(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if nodes.calls != before {
+		t.Errorf("index queried again within the TTL (%d -> %d)", before, nodes.calls)
+	}
+	now = now.Add(usageTTL + time.Second)
+	if _, err := s.Storage(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if nodes.calls == before {
+		t.Error("index not queried again after the TTL")
+	}
+}
 func TestAlertsToolsDiskAndOfflineSpace(t *testing.T) {
 	s, _, root := setup(t, fixedDisk(1000, 50), "vipsthumbnail", "ffmpeg") // pdftotext missing, disk 95% full
 	alerts, err := s.Alerts(context.Background())

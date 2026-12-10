@@ -80,10 +80,17 @@ export interface DiskUsage {
   free: number
 }
 
-export interface SpaceDisk extends DiskUsage {
+export interface SpaceDisk {
   space_id: string
   name: string
   root: string
+  /** What the index of the space holds; null when the index cannot be read. */
+  files_bytes: number | null
+  versions_bytes: number | null
+  trash_bytes: number | null
+  used_bytes: number | null
+  /** The filesystem of the space; null when it is not reachable. */
+  disk: DiskUsage | null
   error: string | null
   shared: boolean
 }
@@ -100,8 +107,12 @@ export interface StateUsage {
 }
 
 export interface StorageReport {
-  total_bytes: number
+  /** What the spaces hold, summed from their indexes (files, versions, trash). */
   used_bytes: number
+  /** Free space of the distinct filesystems of the spaces. */
+  free_bytes: number
+  /** Size of those filesystems (secondary). */
+  total_bytes: number
   spaces: SpaceDisk[]
   state: StateUsage
   state_disk: DiskUsage | null

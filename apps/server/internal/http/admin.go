@@ -280,19 +280,30 @@ func (d Deps) getStorage(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	type spaceDiskJSON struct {
-		SpaceID string `json:"space_id"`
-		Name    string `json:"name"`
-		Root    string `json:"root"`
-		diskJSON
-		Error  *string `json:"error"`
-		Shared bool    `json:"shared"`
+		SpaceID       string    `json:"space_id"`
+		Name          string    `json:"name"`
+		Root          string    `json:"root"`
+		FilesBytes    *int64    `json:"files_bytes"`
+		VersionsBytes *int64    `json:"versions_bytes"`
+		TrashBytes    *int64    `json:"trash_bytes"`
+		UsedBytes     *int64    `json:"used_bytes"`
+		Disk          *diskJSON `json:"disk"`
+		Error         *string   `json:"error"`
+		Shared        bool      `json:"shared"`
 	}
 	spaces := make([]spaceDiskJSON, 0, len(rep.Spaces))
 	for _, s := range rep.Spaces {
-		j := spaceDiskJSON{SpaceID: s.SpaceID, Name: s.SpaceName, Root: s.Root, diskJSON: toDiskJSON(s.Disk), Shared: s.Shared}
+		j := spaceDiskJSON{SpaceID: s.SpaceID, Name: s.SpaceName, Root: s.Root, Shared: s.Shared}
+		if s.UsageKnown {
+			files, versions, trash, used := s.Usage.Files, s.Usage.Versions, s.Usage.Trash, s.Usage.Total()
+			j.FilesBytes, j.VersionsBytes, j.TrashBytes, j.UsedBytes = &files, &versions, &trash, &used
+		}
 		if s.Err != "" {
 			e := s.Err
 			j.Error = &e
+		} else {
+			v := toDiskJSON(s.Disk)
+			j.Disk = &v
 		}
 		spaces = append(spaces, j)
 	}
@@ -302,7 +313,7 @@ func (d Deps) getStorage(w nethttp.ResponseWriter, r *nethttp.Request) {
 		stateDisk = &v
 	}
 	writeJSON(w, nethttp.StatusOK, map[string]any{
-		"total_bytes": rep.TotalBytes, "used_bytes": rep.UsedBytes, "spaces": spaces,
+		"used_bytes": rep.UsedBytes, "free_bytes": rep.FreeBytes, "total_bytes": rep.TotalBytes, "spaces": spaces,
 		"state": map[string]any{
 			"databases": rep.State.Databases, "thumbnails": rep.State.Thumbnails, "trash": rep.State.Trash,
 			"versions": rep.State.Versions, "other": rep.State.Other, "total": rep.State.Total,

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useInstanceStatus } from '../composables/useInstanceStatus'
 import { t } from '../i18n/shell'
 import { formatSize } from '../lib/format'
-import { usedPercent } from '../lib/settings'
+import { gaugePercent } from '../lib/settings'
 import { parseRoute, settingsUrl } from '../router/routes'
 import { useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
@@ -14,14 +14,14 @@ const { path, onLinkClick } = useRoute()
 const { gauge, hasAlerts, alerts } = useInstanceStatus()
 
 const onSettings = computed(() => parseRoute(path.value).name === 'settings')
-const percent = computed(() => (gauge.value ? usedPercent(gauge.value.used, gauge.value.total) : 0))
+const percent = computed(() => (gauge.value ? gaugePercent(gauge.value.used, gauge.value.free) : 0))
 const alertTitle = computed(() => t('nav.alerts', { count: alerts.value.length }))
 </script>
 
 <template>
   <div class="foot">
     <a
-      v-if="gauge && gauge.total > 0"
+      v-if="gauge && gauge.used + gauge.free > 0"
       :href="settingsUrl('storage')"
       class="gauge"
       @click="onLinkClick($event, settingsUrl('storage'))"
@@ -29,7 +29,7 @@ const alertTitle = computed(() => t('nav.alerts', { count: alerts.value.length }
       <div class="meter" role="meter" :aria-valuenow="Math.round(percent)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('nav.storageUsed')">
         <span :class="{ full: percent >= 90 }" :style="{ width: `${percent}%` }" />
       </div>
-      <small>{{ t('nav.usedOf', { used: formatSize(gauge.used) || formatSize(0), total: formatSize(gauge.total) }) }}</small>
+      <small>{{ t('nav.usedFree', { used: formatSize(gauge.used) || formatSize(0), free: formatSize(gauge.free) || formatSize(0) }) }}</small>
     </a>
     <a
       :href="settingsUrl()"

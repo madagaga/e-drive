@@ -7,6 +7,7 @@ import {
   formatSettingValue,
   formatUptime,
   formatValue,
+  gaugePercent,
   isMobileUserAgent,
   isSettingsTab,
   joinValue,
@@ -131,6 +132,11 @@ describe('misc', () => {
     expect(usedPercent(50, 200)).toBe(25)
     expect(usedPercent(5, 0)).toBe(0)
     expect(usedPercent(500, 200)).toBe(100)
+    // The sidebar gauge is used / (used + free), whatever the size of the disk.
+    expect(gaugePercent(25, 75)).toBe(25)
+    expect(gaugePercent(0, 0)).toBe(0)
+    expect(gaugePercent(10, 0)).toBe(100)
+    expect(gaugePercent(0, 50)).toBe(0)
   })
 
   it('formats an uptime', () => {

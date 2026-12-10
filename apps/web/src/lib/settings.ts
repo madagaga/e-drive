@@ -215,6 +215,11 @@ export function usedPercent(used: number, total: number): number {
   return Math.min(100, Math.max(0, (used * 100) / total))
 }
 
+/** The fill of the sidebar gauge: what the spaces hold against what they hold plus what is still free. */
+export function gaugePercent(used: number, free: number): number {
+  return usedPercent(used, Math.max(used, 0) + Math.max(free, 0))
+}
+
 /** "3 d 4 h", "5 h 12 min", "42 min", "30 s". */
 export function formatUptime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds))
