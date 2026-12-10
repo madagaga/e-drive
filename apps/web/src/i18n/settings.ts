@@ -253,6 +253,25 @@ export const t = defineMessages(
       one: 'Thumbnail cache cleared: {count} file, {size} freed.',
       other: 'Thumbnail cache cleared: {count} files, {size} freed.',
     },
+    'storage.cleanup': 'Clean up now',
+    'storage.cleaningUp': 'Cleaning up…',
+    'storage.cleanupHint': 'Deletes only the thumbnails that no file needs any more (deleted or edited files). Nothing is regenerated. This also runs every night.',
+    'storage.cleanedUp': {
+      one: 'Thumbnail cache cleaned up: {count} unused file removed, {size} freed.',
+      other: 'Thumbnail cache cleaned up: {count} unused files removed, {size} freed.',
+    },
+    'storage.cleanedNothing': 'Thumbnail cache is clean: no unused thumbnail found.',
+
+    // ---- Photos exclusions (Spaces tab) ----
+    'photosExcl.title': 'Left out of Photos',
+    'photosExcl.description': 'Folders and spaces you chose not to include in Photos. Their files stay in Drive.',
+    'photosExcl.none': 'Nothing is left out. Use “Exclude from Photos” in the menu of a folder in Drive.',
+    'photosExcl.listAria': 'Folders left out of Photos',
+    'photosExcl.include': 'Include again',
+    'photosExcl.includeAria': 'Include {name} in Photos again',
+    'photosExcl.wholeSpace': '{space} (whole space)',
+    'photosExcl.removed': '{name} appears in Photos again.',
+    'photosExcl.defaults': 'Always left out: hidden folders (name starting with a dot) and cache folders such as {names}.',
 
     // ---- System tab ----
     'system.alerts': 'Alerts',
@@ -614,6 +633,25 @@ export const t = defineMessages(
       one: 'Cache des miniatures vidé : {count} fichier, {size} libérés.',
       other: 'Cache des miniatures vidé : {count} fichiers, {size} libérés.',
     },
+    'storage.cleanup': 'Nettoyer maintenant',
+    'storage.cleaningUp': 'Nettoyage…',
+    'storage.cleanupHint': 'Supprime uniquement les miniatures dont plus aucun fichier n’a besoin (fichiers supprimés ou modifiés). Rien n’est régénéré. Ce nettoyage a aussi lieu chaque nuit.',
+    'storage.cleanedUp': {
+      one: 'Cache des miniatures nettoyé : {count} fichier inutile supprimé, {size} libérés.',
+      other: 'Cache des miniatures nettoyé : {count} fichiers inutiles supprimés, {size} libérés.',
+    },
+    'storage.cleanedNothing': 'Le cache des miniatures est propre : aucune miniature inutile.',
+
+    // ---- Exclusions de Photos (onglet Espaces) ----
+    'photosExcl.title': 'Exclus de Photos',
+    'photosExcl.description': 'Dossiers et espaces que vous avez choisi de ne pas inclure dans Photos. Leurs fichiers restent dans Drive.',
+    'photosExcl.none': 'Rien n’est exclu. Utilisez « Exclure de Photos » dans le menu d’un dossier dans Drive.',
+    'photosExcl.listAria': 'Dossiers exclus de Photos',
+    'photosExcl.include': 'Inclure de nouveau',
+    'photosExcl.includeAria': 'Inclure de nouveau {name} dans Photos',
+    'photosExcl.wholeSpace': '{space} (espace entier)',
+    'photosExcl.removed': '{name} apparaît de nouveau dans Photos.',
+    'photosExcl.defaults': 'Toujours exclus : les dossiers cachés (nom commençant par un point) et les dossiers de cache comme {names}.',
 
     // ---- System tab ----
     'system.alerts': 'Alertes',

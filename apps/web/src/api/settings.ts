@@ -180,6 +180,11 @@ export function clearThumbnailCache(): Promise<{ files: number; bytes: number }>
   return request('/api/storage/thumbnails', { method: 'DELETE' })
 }
 
+/** Deletes the thumbnails that no file of any space needs any more. */
+export function cleanupThumbnailCache(): Promise<{ scanned: number; files: number; bytes: number }> {
+  return request('/api/storage/thumbnails/cleanup', { method: 'POST' })
+}
+
 export async function listSpaceDiagnostics(signal?: AbortSignal): Promise<SpaceDiagnostic[]> {
   const res = await request<{ items: SpaceDiagnostic[] }>('/api/diagnostics/spaces', sig(signal))
   return res.items

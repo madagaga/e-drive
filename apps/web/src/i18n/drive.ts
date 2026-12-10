@@ -67,6 +67,13 @@ export const t = defineMessages(
     'menu.newFolder': 'New folder',
     'menu.upload': 'Upload files…',
     'menu.rescan': 'Rescan this folder',
+    'menu.photosExclude': 'Exclude from Photos',
+    'menu.photosExcludeHere': 'Exclude this folder from Photos',
+    'menu.photosExcludeSpace': 'Exclude this space from Photos',
+    'menu.photosInclude': 'Include in Photos',
+    'menu.photosInherited': 'Excluded from Photos with its parent folder',
+    'drive.photosExcluded': '“{name}” no longer appears in Photos. Its files stay here.',
+    'drive.photosIncluded': '“{name}” appears in Photos again.',
     'menu.keyDelete': 'Del',
 
     // Toasts of the Drive view
@@ -240,6 +247,13 @@ export const t = defineMessages(
     'menu.newFolder': 'Nouveau dossier',
     'menu.upload': 'Téléverser des fichiers…',
     'menu.rescan': 'Réanalyser ce dossier',
+    'menu.photosExclude': 'Exclure de Photos',
+    'menu.photosExcludeHere': 'Exclure ce dossier de Photos',
+    'menu.photosExcludeSpace': 'Exclure cet espace de Photos',
+    'menu.photosInclude': 'Inclure dans Photos',
+    'menu.photosInherited': 'Exclu de Photos avec son dossier parent',
+    'drive.photosExcluded': '« {name} » n’apparaît plus dans Photos. Ses fichiers restent ici.',
+    'drive.photosIncluded': '« {name} » apparaît de nouveau dans Photos.',
     'menu.keyDelete': 'Suppr',
 
     'drive.favAdded': { one: 'Ajouté aux favoris', other: '{count} éléments ajoutés aux favoris' },

@@ -1,11 +1,22 @@
 import { request } from './client'
-import type { FolderAlbumsResult, PhotosPage, PhotosSummary, SimilarResult } from './types'
+import type { FolderAlbumsResult, PhotoCamerasResult, PhotoExclusionsResult, PhotosPage, PhotosSummary, SimilarResult } from './types'
 
 /** Restricts the timeline to the media directly in one folder of a space. */
 export interface PhotosFilter {
   space?: string
   /** Path of the folder in the space ("/" for the root); needs `space`. */
   folder?: string
+  /** Keep only the favourites. */
+  favorite?: boolean
+  /** Keep only the pictures or only the videos. */
+  kind?: 'image' | 'video'
+  /** Keep only the media of that camera (a name from `listPhotoCameras`). */
+  camera?: string
+  /** Keep only the members of that virtual album. */
+  album?: string
+  /** RFC 3339 instants: captured at or after `from`, strictly before `to`. */
+  from?: string
+  to?: string
 }
 
 export interface PhotosQuery extends PhotosFilter {
@@ -20,6 +31,12 @@ export interface PhotosQuery extends PhotosFilter {
 function filterParams(params: URLSearchParams, f: PhotosFilter): void {
   if (f.space) params.set('space', f.space)
   if (f.space && f.folder !== undefined) params.set('folder', f.folder)
+  if (f.favorite) params.set('favorite', '1')
+  if (f.kind) params.set('kind', f.kind)
+  if (f.camera) params.set('camera', f.camera)
+  if (f.album) params.set('album', f.album)
+  if (f.from) params.set('from', f.from)
+  if (f.to) params.set('to', f.to)
 }
 
 export function listPhotos(q: PhotosQuery = {}, signal?: AbortSignal): Promise<PhotosPage> {
@@ -44,6 +61,28 @@ export function getPhotosSummary(tzOffsetMinutes: number, filter: PhotosFilter =
 export function listFolderAlbums(signal?: AbortSignal): Promise<FolderAlbumsResult> {
   return request<FolderAlbumsResult>('/api/albums/folders', signal ? { signal } : {})
 }
+/** The cameras of the library, most used first (for the camera filter). */
+export function listPhotoCameras(signal?: AbortSignal): Promise<PhotoCamerasResult> {
+  return request<PhotoCamerasResult>('/api/photos/cameras', signal ? { signal } : {})
+}
+
+/** What the owner left out of Photos, and the folder names that are always left out. */
+export function listPhotoExclusions(signal?: AbortSignal): Promise<PhotoExclusionsResult> {
+  return request<PhotoExclusionsResult>('/api/photos/exclusions', signal ? { signal } : {})
+}
+
+const exclusionUrl = (spaceId: string, path: string): string => `/api/photos/exclusions?${new URLSearchParams({ space: spaceId, path }).toString()}`
+
+/** Leaves a folder ("/" = the whole space) out of Photos; its files stay in Drive. */
+export function excludeFromPhotos(spaceId: string, path: string): Promise<void> {
+  return request<void>(exclusionUrl(spaceId, path), { method: 'PUT' })
+}
+
+/** Puts a folder back into Photos. */
+export function includeInPhotos(spaceId: string, path: string): Promise<void> {
+  return request<void>(exclusionUrl(spaceId, path), { method: 'DELETE' })
+}
+
 /** The widest distance the server answers exactly, and its default. */
 export const MAX_SIMILAR_DISTANCE = 11
 export const DEFAULT_SIMILAR_DISTANCE = 6

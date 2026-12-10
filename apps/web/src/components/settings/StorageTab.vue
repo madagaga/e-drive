@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { clearThumbnailCache, getStorage, type SpaceDisk } from '../../api/settings'
+import { cleanupThumbnailCache, clearThumbnailCache, getStorage, type SpaceDisk } from '../../api/settings'
+import { describeError } from '../../api/client'
 import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
 import { pushToast } from '../../composables/useToasts'
@@ -14,6 +15,7 @@ import TabHeader from './TabHeader.vue'
 
 const { data, loading, error, reload } = useLoader((signal) => getStorage(true, signal))
 const confirming = ref(false)
+const cleaning = ref(false)
 
 const own = computed(() => {
   const s = data.value?.state
@@ -44,6 +46,22 @@ async function clearCache(): Promise<void> {
 /** What the space holds against what it holds plus what is free on its disk. */
 function gauge(s: SpaceDisk): number {
   return Math.round(gaugePercent(s.used_bytes ?? 0, s.disk?.free ?? 0))
+}
+
+/** Deletes the thumbnails that no file needs any more (the nightly job, on demand). */
+async function cleanUp(): Promise<void> {
+  if (cleaning.value) return
+  cleaning.value = true
+  try {
+    const res = await cleanupThumbnailCache()
+    pushToast(res.files === 0 ? t('storage.cleanedNothing') : t('storage.cleanedUp', { count: res.files, size: size(res.bytes) }), { kind: 'success' })
+    void reload()
+    void refreshInstanceStatus()
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  } finally {
+    cleaning.value = false
+  }
 }
 </script>
 
@@ -94,10 +112,14 @@ function gauge(s: SpaceDisk): number {
       </ul>
       <p v-if="data.state.measured_at" class="note">{{ t('storage.measured', { date: formatDateTime(data.state.measured_at) }) }}</p>
       <div class="actions">
-        <button type="button" class="btn" :disabled="data.state.thumbnails === 0" @click="confirming = true">
+        <button type="button" class="btn" :disabled="data.state.thumbnails === 0 || cleaning" aria-describedby="cleanup-hint" @click="cleanUp">
+          <Icon name="refresh" :size="16" :class="{ spin: cleaning }" />{{ cleaning ? t('storage.cleaningUp') : t('storage.cleanup') }}
+        </button>
+        <button type="button" class="btn" :disabled="data.state.thumbnails === 0 || cleaning" @click="confirming = true">
           <Icon name="trash" :size="16" />{{ t('storage.clearCache') }}
         </button>
       </div>
+      <p id="cleanup-hint" class="note">{{ t('storage.cleanupHint') }}</p>
     </SettingsCard>
   </template>
 
@@ -204,5 +226,7 @@ function gauge(s: SpaceDisk): number {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 </style>

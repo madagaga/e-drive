@@ -12,6 +12,7 @@ import NodeItem from '../components/NodeItem.vue'
 import ShareLinkDialog from '../components/ShareLinkDialog.vue'
 import VersionsDialog from '../components/VersionsDialog.vue'
 import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
+import { loadPhotoExclusions, setPhotoExcluded, usePhotoExclusions } from '../composables/usePhotoExclusions'
 import { sortDir, sortKey, viewMode } from '../composables/usePrefs'
 import { useMenu, type MenuItem } from '../composables/useMenu'
 import { pushToast } from '../composables/useToasts'
@@ -21,7 +22,8 @@ import { planConflicts, type ConflictChoice } from '../lib/conflicts'
 import { itemFromNode, type LightboxItem } from '../lib/lightbox'
 import { opensInline } from '../lib/fileTypes'
 import { downloadNode as downloadFile, openNode as openFile } from '../lib/openNode'
-import { crumbs, parentOf } from '../lib/paths'
+import { exclusionState } from '../lib/photoExclusions'
+import { crumbs, joinPath, parentOf } from '../lib/paths'
 import {
   applyClick,
   clearSelection,
@@ -357,6 +359,34 @@ function writeDisabled(): boolean {
   return !canWrite.value
 }
 
+const { exclusions: photoExclusions } = usePhotoExclusions()
+
+/** The menu entry that leaves a folder out of Photos, or puts it back (the files stay here in Drive). */
+function photosEntry(path: string, background: boolean): MenuItem {
+  const state = exclusionState(photoExclusions.value, props.spaceId, path)
+  if (state === 'self') return { id: 'photosInclude', label: t('menu.photosInclude'), icon: 'photos', separator: true }
+  if (state === 'inherited') return { id: 'photosInherited', label: t('menu.photosInherited'), icon: 'photos', disabled: true, separator: true }
+  const label = background ? (path === '/' ? t('menu.photosExcludeSpace') : t('menu.photosExcludeHere')) : t('menu.photosExclude')
+  return { id: 'photosExclude', label, icon: 'photos', separator: true }
+}
+
+/** The folder the "Photos" menu entries act on: the selected folder, else the one being listed. */
+function photosTarget(): { path: string; name: string } {
+  const n = single.value
+  if (n?.kind === 'folder') return { path: joinPath(props.path, n.name), name: n.name }
+  return { path: props.path, name: props.path === '/' ? (space.value?.name ?? '') : (props.path.split('/').pop() ?? '') }
+}
+
+async function togglePhotosExclusion(excluded: boolean): Promise<void> {
+  const target = photosTarget()
+  try {
+    await setPhotoExcluded(props.spaceId, target.path, excluded)
+    pushToast(excluded ? t('drive.photosExcluded', { name: target.name }) : t('drive.photosIncluded', { name: target.name }), { kind: 'success' })
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  }
+}
+
 function itemMenu(targets: FsNode[]): MenuItem[] {
   const one = targets.length === 1 ? (targets[0] as FsNode) : null
   const items: MenuItem[] = []
@@ -378,6 +408,7 @@ function itemMenu(targets: FsNode[]): MenuItem[] {
   if (one?.kind === 'file') items.push({ id: 'versions', label: t('menu.versions'), icon: 'clock' })
   items.push({ id: 'rename', label: t('menu.rename'), icon: 'pencil', hint: 'F2', disabled: writeDisabled() || !one })
   items.push({ id: 'move', label: t('menu.moveTo'), icon: 'folderMove', disabled: writeDisabled() })
+  if (one?.kind === 'folder') items.push(photosEntry(joinPath(props.path, one.name), false))
   items.push({ id: 'trash', label: t('menu.trash'), icon: 'trash', hint: t('menu.keyDelete'), danger: true, disabled: writeDisabled(), separator: true })
   return items
 }
@@ -387,6 +418,7 @@ function backgroundMenu(): MenuItem[] {
     { id: 'newFolder', label: t('menu.newFolder'), icon: 'folderPlus', disabled: writeDisabled() },
     { id: 'upload', label: t('menu.upload'), icon: 'upload', disabled: writeDisabled() },
     { id: 'rescan', label: t('menu.rescan'), icon: 'refresh', separator: true },
+    photosEntry(props.path, true),
   ]
 }
 
@@ -424,6 +456,12 @@ function runAction(id: string): void {
       break
     case 'rescan':
       void rescan()
+      break
+    case 'photosExclude':
+      void togglePhotosExclusion(true)
+      break
+    case 'photosInclude':
+      void togglePhotosExclusion(false)
       break
   }
 }
@@ -702,6 +740,7 @@ function onDrop(e: DragEvent): void {
 }
 
 onMounted(() => {
+  void loadPhotoExclusions().catch(() => undefined) // only labels the "Photos" menu entry
   // Dropping a file outside the drop zone must not make the browser navigate to it.
   const stop = (e: DragEvent) => {
     if (hasFiles(e) && !(e.target as HTMLElement | null)?.closest?.('.view')) e.preventDefault()
