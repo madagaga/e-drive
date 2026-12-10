@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { t } from '../i18n/auth'
 
@@ -42,7 +42,7 @@ function onInput(e: Event, i: number): void {
   for (let k = 0; k < typed.length && i + k < props.length; k++) cur[i + k] = typed[k] as string
   const next = cur.join('').replace(/ /g, '')
   commit(next)
-  input.value = digits.value[i] ?? ''
+  input.value = next[i] ?? ''
   focusBox(Math.min(i + typed.length, props.length - 1))
 }
 
@@ -84,8 +84,9 @@ defineExpose({ focus: () => focusBox(props.modelValue.length) })
       :aria-invalid="invalid ? 'true' : undefined"
       type="text"
       inputmode="numeric"
+      :name="i === 0 ? 'otp' : undefined"
       :autocomplete="i === 0 ? 'one-time-code' : 'off'"
-      maxlength="6"
+      :maxlength="length"
       :value="d"
       :aria-label="t('code.digit', { n: i + 1 })"
       @input="onInput($event, i)"

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { t } from '../../i18n/settings'
 
 // "Confirm it is you": the current password and one second factor, shared by every
@@ -17,6 +17,7 @@ const uid = Math.random().toString(36).slice(2, 9)
       <input
         :id="`pw-${uid}`"
         v-model="password"
+        name="current-password"
         class="input"
         type="password"
         autocomplete="current-password"

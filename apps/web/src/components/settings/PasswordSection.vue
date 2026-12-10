@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { changePassword } from '../../api/account'
 import { describeAccountError } from '../../api/accountErrors'
@@ -8,6 +8,7 @@ import { buildReauth, canReauth, passwordFormError } from '../../lib/account'
 import { t } from '../../i18n/settings'
 import { formatCountdown } from '../../lib/format'
 import Icon from '../Icon.vue'
+import UsernameField from '../UsernameField.vue'
 import ReauthFields from './ReauthFields.vue'
 import SettingsCard from './SettingsCard.vue'
 
@@ -59,6 +60,7 @@ async function submit(): Promise<void> {
     :description="t('password.description')"
   >
     <form class="form" novalidate @submit.prevent="submit">
+      <UsernameField id="password-username" />
       <div v-if="lockout.active.value" class="alert alert-warn" role="alert">
         <Icon name="clock" />
         <span>{{ t('lockout.message', { time: formatCountdown(lockout.remaining.value) }) }}</span>
@@ -70,7 +72,7 @@ async function submit(): Promise<void> {
       <ReauthFields v-model:password="current" v-model:code="code" :disabled="busy" />
       <div class="field">
         <label for="new-pw">{{ t('password.new') }}</label>
-        <input id="new-pw" v-model="next" class="input" type="password" autocomplete="new-password" :disabled="busy" />
+        <input id="new-pw" v-model="next" name="new-password" class="input" type="password" autocomplete="new-password" :disabled="busy" />
         <span class="hint">{{ t('password.newHint') }}</span>
       </div>
       <div class="field">
@@ -78,6 +80,7 @@ async function submit(): Promise<void> {
         <input
           id="new-pw2"
           v-model="confirm"
+          name="confirm-password"
           class="input"
           :class="{ 'is-invalid': confirm !== '' && confirm !== next }"
           :aria-invalid="confirm !== '' && confirm !== next ? 'true' : undefined"

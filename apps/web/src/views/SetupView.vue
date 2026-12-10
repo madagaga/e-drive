@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { finishSetup, startSetup } from '../api/auth'
 import { ApiError, describeError } from '../api/client'
@@ -6,6 +6,7 @@ import type { SetupStartResponse } from '../api/types'
 import AuthLayout from '../components/AuthLayout.vue'
 import CodeInput from '../components/CodeInput.vue'
 import Icon from '../components/Icon.vue'
+import UsernameField from '../components/UsernameField.vue'
 import RecoveryCodes from '../components/RecoveryCodes.vue'
 import SetupWizard from '../components/SetupWizard.vue'
 import { t } from '../i18n/auth'
@@ -115,6 +116,7 @@ function enter(to: string): void {
 <template>
   <AuthLayout>
     <form v-if="step === 'account'" class="form" novalidate @submit.prevent="start">
+      <UsernameField />
       <div class="head">
         <h1>{{ t('setup.title') }}</h1>
         <span class="sub">{{ t('setup.step1') }}</span>
@@ -130,7 +132,7 @@ function enter(to: string): void {
       </div>
       <div class="field">
         <label for="tok">{{ t('setup.token') }}</label>
-        <input id="tok" v-model="token" class="input mono" type="text" autocomplete="off" spellcheck="false" autofocus />
+        <input id="tok" v-model="token" name="setup-token" class="input mono" type="text" autocomplete="off" spellcheck="false" autofocus />
       </div>
       <div class="field">
         <label for="pw">{{ t('auth.password') }}</label>
@@ -138,6 +140,7 @@ function enter(to: string): void {
           <input
             id="pw"
             v-model="password"
+            name="new-password"
             class="input"
             :type="showPassword ? 'text' : 'password'"
             autocomplete="new-password"
@@ -160,6 +163,7 @@ function enter(to: string): void {
         <input
           id="pw2"
           v-model="confirm"
+          name="confirm-password"
           class="input"
           :class="{ 'is-invalid': confirm !== '' && confirm !== password }"
           :aria-invalid="confirm !== '' && confirm !== password ? 'true' : undefined"
