@@ -239,7 +239,8 @@ func (s *Service) Apply(ctx context.Context, albumID, spaceID, destPath string) 
 	s.jobs.mu.Lock()
 	s.jobs.last[albumID] = job
 	s.jobs.mu.Unlock()
-	go s.runApply(p, job.ID, albumID, destUUID, release)
+	// The job outlives the request: keep its values, drop its cancellation.
+	go s.runApply(context.WithoutCancel(ctx), p, job.ID, albumID, destUUID, release)
 	return *s.jobs.snapshot(albumID), nil
 }
 
@@ -264,9 +265,8 @@ func (s *Service) ensureFolder(ctx context.Context, p *plan) (string, error) {
 	return f.UUID, nil
 }
 
-func (s *Service) runApply(p *plan, batch, albumID, destUUID string, release func()) {
+func (s *Service) runApply(ctx context.Context, p *plan, batch, albumID, destUUID string, release func()) {
 	defer release()
-	ctx := context.Background()
 	dest := p.preview.Path
 	for _, it := range p.items {
 		var failure *JobError
