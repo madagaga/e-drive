@@ -55,6 +55,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/licenses:
+    get:
+      operationId: getLicenses
+      summary: Notices and licences of the third-party components shipped with the server
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The notices, as Markdown text.
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/mounts:
     get:
       operationId: listMounts

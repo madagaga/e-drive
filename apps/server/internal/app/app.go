@@ -24,6 +24,7 @@ import (
 	"e-drive/internal/domain"
 	edhttp "e-drive/internal/http"
 	"e-drive/internal/importer"
+	"e-drive/internal/licenses"
 	"e-drive/internal/links"
 	"e-drive/internal/media"
 	"e-drive/internal/notify"
@@ -367,6 +368,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup,
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
+		Licenses: licenses.Text(),
 	}), nil
 }
 

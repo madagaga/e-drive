@@ -87,6 +87,24 @@ func TestVersionStoreError(t *testing.T) {
 	}
 }
 
+func TestLicenses(t *testing.T) {
+	h := NewHandler(Deps{
+		Store: fakeStore{}, Auth: fakeAuth{}, Licenses: "# Third-party notices\n",
+		Logger: slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	})
+	if rec := get(t, h, "/api/licenses"); rec.Code != 401 {
+		t.Fatalf("without a session: %d", rec.Code)
+	}
+	req := httptest.NewRequest(nethttp.MethodGet, "/api/licenses", nil)
+	req.AddCookie(&nethttp.Cookie{Name: SessionCookie, Value: "good"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Body.String() != "# Third-party notices\n" ||
+		!strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("with a session: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+}
+
 func TestFallbackAndUnknownAPI(t *testing.T) {
 	h := newTestHandler(fakeStore{})
 	if rec := get(t, h, "/some/spa/route"); rec.Body.String() != "spa" {

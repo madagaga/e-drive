@@ -52,6 +52,8 @@ type Deps struct {
 	Update   UpdateService       // optional: enables /api/admin/updates
 	// Notifications is the in-app notification center; optional: enables /api/notifications.
 	Notifications NotificationService
+	// Licenses is the Markdown text of the third-party notices; optional: enables GET /api/licenses.
+	Licenses string
 }
 
 // UploadsPath is where the tus upload handler is mounted.
@@ -70,6 +72,13 @@ func NewHandler(d Deps) nethttp.Handler {
 		writeJSON(w, nethttp.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /api/version", d.version)
+	if d.Licenses != "" {
+		mux.HandleFunc("GET /api/licenses", func(w nethttp.ResponseWriter, r *nethttp.Request) {
+			// text/plain so that a browser shows it instead of downloading a .md file.
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte(d.Licenses))
+		})
+	}
 	d.registerAuth(mux)
 	if d.Spaces != nil {
 		d.registerSpaces(mux)

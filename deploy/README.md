@@ -8,20 +8,26 @@ Requirements: a Linux machine (amd64 or arm64) with Docker and the Compose plugi
 
 ## 1. Get the image
 
-No image is published yet; build it on the target machine from a copy of the
-repository:
+CI publishes a multi-architecture image (linux/amd64 and linux/arm64) to
+`ghcr.io/madagaga/e-drive`: `latest` follows the newest release tag (`vX.Y.Z`),
+`edge` follows `main`. `docker-compose.yml` uses `latest`. Get the compose files
+(clone the repository, or copy the `deploy/` folder), then:
 
 ```sh
 cd e-drive/deploy
 cp .env.example .env        # then edit it (see below)
-docker compose build app
+docker compose pull app
 ```
+
+To build the image on the target machine instead (for example from your own
+changes): `docker compose build app`.
 
 ## 2. Configure `.env` and your disks
 
 - `EDRIVE_DOMAIN`: the public name of the instance (its DNS must point to the Caddy machine).
 - `PUID` / `PGID`: owner of the files on your disks (`id -u`, `id -g`). The app
-  reads and writes as this user.
+  reads and writes as this user. Any numeric uid/gid works, including ones with
+  no account in the image: the container adds the entries it needs at each start.
 - Disks: in `docker-compose.yml`, add one volume per disk under `app.volumes`,
   each mounted at `/data/<name>`:
 
@@ -211,11 +217,15 @@ want to know how long a real recovery takes before you need it.
 
 ## 6. Update
 
+With the published image:
+
 ```sh
-git pull                    # or copy the new sources
-docker compose build app
+docker compose pull app
 docker compose up -d app
 ```
+
+If you build the image yourself: `git pull` (or copy the new sources), then
+`docker compose build app && docker compose up -d app`.
 
 ### Updates: three channels
 
@@ -251,6 +261,8 @@ updates" in Settings > Parameters. The server then never contacts GitHub by itse
 press it.
 
 The `api` number of `release.json` comes from `api/VERSION`; raise it on each breaking change of the HTTP API.
+
+Updates and problems also show up in the notification bell of the web UI (backup failures, new releases, new duplicate groups).
 
 ## 7. Thumbnails (images and videos) and document text
 
@@ -302,7 +314,7 @@ The security controls and how each one is verified are listed in [`docs/security
 
 ## 9. Import from Google (Takeout)
 
-The **Import** page (sidebar) brings in files from a link, a drive or the import folder; with a Google Takeout it also brings in your Google Photos (with their dates, places and albums) and your Google Drive
+The **Import** page (in the sidebar) is a wizard: pick a source (a public link, the import folder or a drive of the host), then the destination, check, import. It brings in files from a link, a drive or the import folder; with a Google Takeout it also brings in your Google Photos (with their dates, places and albums) and your Google Drive
 files from a [Google Takeout](https://takeout.google.com). Nothing is ever deleted at Google, and e-drive never asks for
 your Google password or session. Google Drive files can also be copied with `rclone` into a mounted folder and adopted as
 a space; the Takeout is the only complete way to get Google Photos out.
@@ -311,7 +323,7 @@ a space; the Takeout is the only complete way to get Google Photos out.
 
 1. On takeout.google.com choose **Google Photos** and **Drive** (a product you leave out is not exported), the format
    `.zip` and the largest part size (50 GB). Google prepares the archives and mails you a link, valid about a week.
-2. Download **all** the parts (`takeout-<date>-001.zip`, `-002.zip`, ...). The Import tab warns when a number is
+2. Download **all** the parts (`takeout-<date>-001.zip`, `-002.zip`, ...). The Import page warns when a number is
    missing from a series. A part may hold a photo while its JSON file is in another part: import them together.
 3. Make them visible to e-drive, in one of two ways.
 
@@ -322,7 +334,7 @@ the `/import` line of `docker-compose.yml` and set `EDRIVE_IMPORT_DIR=/import` i
       - /mnt/import:/import:ro      # drop ":ro" to let e-drive delete the archives after the import
 ```
 
-The folder can be a share of your NAS. An already **extracted** Takeout also works: pick its folder in the Import tab.
+The folder can be a share of your NAS. An already **extracted** Takeout also works: pick its folder on the Import page.
 e-drive recognizes a Takeout by its layout (a top `Takeout/` folder, `Google Photos/` or `Google Drive/` folders, or the
 `archive_browser.html` page), archive by archive; anything else is imported as plain files (see section 10). Links inside
 the folder are never followed, and nothing outside it is read. The data folder (`/data`) is not an import source. The archives are read **where they are**, one entry at a time, never extracted to disk: you need room for the
@@ -342,7 +354,7 @@ import. Caveats:
   refused before it is stored. The announced and the real size are both checked.
 - The container needs Internet access: it has it on the `front` network of the compose file.
 
-Google Drive over OAuth (mode A, "Add to Drive" in Takeout, then connect e-drive to it) is shown in the tab as not
+Google Drive over OAuth (mode A, "Add to Drive" in Takeout, then connect e-drive to it) is shown on the Import page as not
 available yet: it needs an OAuth client of your own.
 
 ### Run it
@@ -383,7 +395,7 @@ has to be decompressed twice (once to read the JSON files, once to import), pref
 
 ## 10. Importing from a USB drive
 
-The Import tab is not only for Google: it brings in the files, folders and archives of the **import folder**, or the file
+The Import page is not only for Google: it brings in the files, folders and archives of the **import folder**, or the file
 behind a direct download link, always from outside e-drive. A drive plugged into the host is the typical case.
 
 1. Mount the drives of the host into the container: in `docker-compose.yml`, uncomment
@@ -406,3 +418,19 @@ the Takeout JSON date, then the modification time. A file already in the destina
 
 The `:ro` mount protects the drive: e-drive never writes there. The option to delete archives after an import is only
 offered when the import folder is writable (mount it without `:ro`).
+
+## 11. Licences and SBOM
+
+e-drive is free software under the GNU AGPL v3 (`LICENSE`). The third-party code it ships, with its licences, is listed in
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md): the Go modules and web packages inside the `edrive` binary, and the
+Alpine packages of the image (`ffmpeg`, `vips`, `poppler`, `rsync`, `ssh`... run as separate programs). The same text is
+embedded in the binary:
+
+```sh
+docker compose exec app edrive licenses          # prints it
+```
+
+or **Settings > System > About > Third-party licences** in the web UI (`/api/licenses`, after sign-in).
+
+Every container image has an SPDX software bill of materials (CI artifact `edrive-sbom.spdx.json`), and each GitHub
+release carries an SPDX SBOM of the `edrive-linux-amd64` and `edrive-linux-arm64` binaries, plus the notices file.

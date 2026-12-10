@@ -23,6 +23,10 @@ getVersion()
         <dd class="mono">{{ info.instance_id }}</dd>
       </template>
     </dl>
+    <p class="licenses">
+      {{ t('about.license') }}
+      <a href="/api/licenses" target="_blank" rel="noopener">{{ t('about.thirdParty') }}</a>
+    </p>
   </SettingsCard>
 </template>
 
@@ -41,6 +45,15 @@ dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.licenses {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.licenses a {
+  color: var(--color-accent-text);
+  text-decoration: underline;
 }
 .mono {
   font-family: var(--font-mono);

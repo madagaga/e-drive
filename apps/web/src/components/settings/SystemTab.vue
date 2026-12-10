@@ -11,6 +11,7 @@ import { useRoute } from '../../router/useRoute'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
 import UpdatesSection from './UpdatesSection.vue'
+import AboutSection from './AboutSection.vue'
 import TabHeader from './TabHeader.vue'
 
 const { data, loading, error, reload } = useLoader(getSystem)
@@ -76,6 +77,7 @@ onBeforeUnmount(() => {
     </SettingsCard>
 
     <UpdatesSection />
+    <AboutSection />
 
     <SettingsCard :title="t('system.tools')" :description="t('system.toolsDescription')">
       <ul class="tools">
