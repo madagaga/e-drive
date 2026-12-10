@@ -145,7 +145,7 @@ async function submit(): Promise<void> {
         <Icon name="clock" />
         <span><strong>{{ t('auth.tooMany') }}</strong> {{ t('auth.paused', { time: formatCountdown(countdown.remaining.value) }) }}</span>
       </div>
-      <div v-else-if="error" class="alert alert-error" role="alert">
+      <div v-else-if="error" id="login-error" class="alert alert-error" role="alert">
         <Icon name="alert" />
         <span>{{ error }}</span>
       </div>
@@ -157,6 +157,8 @@ async function submit(): Promise<void> {
           v-model="recovery"
           class="input mono"
           :class="{ 'is-invalid': error !== null }"
+          :aria-invalid="error !== null ? 'true' : undefined"
+          :aria-describedby="error !== null && !locked ? 'login-error' : undefined"
           type="text"
           placeholder="xxxx-xxxx"
           autocomplete="off"

@@ -69,7 +69,7 @@ async function submit(): Promise<void> {
 <template>
   <AppDialog :title="title" :busy="busy" @close="emit('close')">
     <form id="name-form" class="form" novalidate @submit.prevent="submit">
-      <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
+      <div v-if="error" id="name-error" class="alert alert-error" role="alert">{{ error }}</div>
       <div class="field">
         <label for="name-input">{{ label }}</label>
         <input
@@ -78,6 +78,8 @@ async function submit(): Promise<void> {
           v-model="name"
           class="input"
           :class="{ 'is-invalid': error !== null }"
+          :aria-invalid="error !== null ? 'true' : undefined"
+          :aria-describedby="error !== null ? 'name-error' : undefined"
           type="text"
           autocomplete="off"
           spellcheck="false"

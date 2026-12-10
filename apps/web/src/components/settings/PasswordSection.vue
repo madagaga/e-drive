@@ -80,11 +80,13 @@ async function submit(): Promise<void> {
           v-model="confirm"
           class="input"
           :class="{ 'is-invalid': confirm !== '' && confirm !== next }"
+          :aria-invalid="confirm !== '' && confirm !== next ? 'true' : undefined"
+          :aria-describedby="formError ? 'new-pw2-err' : undefined"
           type="password"
           autocomplete="new-password"
           :disabled="busy"
         />
-        <span v-if="formError" class="hint err" role="status">{{ formError }}</span>
+        <span v-if="formError" id="new-pw2-err" class="hint err" role="status">{{ formError }}</span>
       </div>
       <div class="actions">
         <button type="submit" class="btn btn-primary" :disabled="!canSubmit">

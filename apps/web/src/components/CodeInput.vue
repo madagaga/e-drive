@@ -81,6 +81,7 @@ defineExpose({ focus: () => focusBox(props.modelValue.length) })
       :ref="(el) => setBox(el, i)"
       class="box"
       :class="{ invalid }"
+      :aria-invalid="invalid ? 'true' : undefined"
       type="text"
       inputmode="numeric"
       :autocomplete="i === 0 ? 'one-time-code' : 'off'"
@@ -108,7 +109,7 @@ defineExpose({ focus: () => focusBox(props.modelValue.length) })
   flex: 1 1 0;
   min-width: 0;
   height: 60px;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-border-input);
   border-radius: var(--radius-input);
   background: var(--color-surface);
   font: 600 24px var(--font-display);

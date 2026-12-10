@@ -66,12 +66,14 @@ function stateOf(s: { status: string; read_only: boolean }): string | null {
           v-model="name"
           class="input"
           :class="{ 'is-invalid': tooLong }"
+          :aria-invalid="tooLong ? 'true' : undefined"
+          :aria-describedby="tooLong ? 'display-name-err' : undefined"
           type="text"
           autocomplete="name"
           :maxlength="MAX_NAME * 2"
           :placeholder="t('account.namePlaceholder')"
         />
-        <small v-if="tooLong" class="err">{{ t('account.tooLong', { max: MAX_NAME }) }}</small>
+        <small v-if="tooLong" id="display-name-err" class="err">{{ t('account.tooLong', { max: MAX_NAME }) }}</small>
       </div>
       <button type="submit" class="btn btn-primary" :disabled="!dirty || tooLong || busy">{{ busy ? t('common.saving') : t('common.save') }}</button>
     </form>

@@ -43,13 +43,6 @@ const label = computed(() => {
     :class="{ selected, selecting, dropping }"
     :draggable="draggable ? 'true' : undefined"
     :style="{ width: `${w}px`, height: `${h}px`, transform: `translateX(${x}px)` }"
-    role="button"
-    tabindex="0"
-    :aria-label="label"
-    :aria-pressed="selecting ? selected : undefined"
-    @click="emit('activate', $event)"
-    @keydown.enter.prevent="emit('activate', $event)"
-    @keydown.space.prevent="emit('check', $event)"
     @dragstart="emit('dragstart', $event)"
     @dragover="emit('dragover', $event)"
     @dragend="emit('dragend', $event)"
@@ -57,6 +50,17 @@ const label = computed(() => {
   >
     <span class="ph"><Icon :name="item.kind === 'video' ? 'play' : 'photos'" :size="Math.min(32, Math.round(h / 3))" /></span>
     <NodeThumb :space-id="item.space_id" :node-id="item.id" :media="item" />
+    <!-- The cell itself is a button; the check mark is a sibling, never nested in it. -->
+    <button
+      type="button"
+      class="open"
+      :draggable="draggable ? 'true' : undefined"
+      :aria-label="label"
+      :aria-pressed="selecting ? selected : undefined"
+      @click="emit('activate', $event)"
+      @keydown.space.prevent="emit('check', $event)"
+      @keyup.space.prevent
+    />
     <button type="button" class="check" :aria-label="selected ? t('tile.deselect', { name: item.name }) : t('tile.select', { name: item.name })" :aria-pressed="selected" @click.stop="emit('check', $event)">
       <Icon name="check" :size="14" />
     </button>
@@ -91,8 +95,23 @@ const label = computed(() => {
   outline: 3px solid var(--color-accent);
   outline-offset: -3px;
 }
+.open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.open:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 6px rgb(255 255 255 / 0.9);
+}
 .check {
   position: absolute;
+  z-index: 2;
   top: 8px;
   left: 8px;
   display: grid;
@@ -108,7 +127,7 @@ const label = computed(() => {
   transition: opacity var(--transition);
 }
 .tile:hover .check,
-.tile:focus-visible .check,
+.open:focus-visible ~ .check,
 .tile.selecting .check {
   opacity: 1;
 }
@@ -124,6 +143,8 @@ const label = computed(() => {
 }
 .fav {
   position: absolute;
+  z-index: 2;
+  pointer-events: none;
   top: 8px;
   right: 8px;
   display: grid;

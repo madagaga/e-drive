@@ -50,8 +50,8 @@ const panel = computed(() => panels[props.tab])
   <div class="settings">
     <nav class="side" :aria-label="t('view.nav')">
       <template v-for="g in groups" :key="g.id">
-        <h2 class="group">{{ g.label }}</h2>
-        <ul>
+        <div :id="`settings-group-${g.id}`" class="group">{{ g.label }}</div>
+        <ul :aria-labelledby="`settings-group-${g.id}`">
           <li v-for="d in g.tabs" :key="d.id">
             <a
               :href="settingsUrl(d.id)"
@@ -67,11 +67,11 @@ const panel = computed(() => panels[props.tab])
         </ul>
       </template>
     </nav>
-    <main class="content" tabindex="-1">
+    <div class="content">
       <div class="inner">
         <component :is="panel" :key="tab" />
       </div>
-    </main>
+    </div>
   </div>
 </template>
 

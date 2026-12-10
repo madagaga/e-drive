@@ -116,6 +116,7 @@ function resetToDefault(s: Setting): Promise<void> {
                 v-model="draftOf(s).amount"
                 class="input amount"
                 :class="{ 'is-invalid': draftOf(s).error }"
+                :aria-invalid="draftOf(s).error ? 'true' : undefined"
                 type="text"
                 inputmode="decimal"
                 :disabled="s.locked || draftOf(s).busy"

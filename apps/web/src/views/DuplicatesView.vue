@@ -683,7 +683,7 @@ h2 {
   width: 18px;
   height: 18px;
   box-sizing: border-box;
-  border: 2px solid var(--color-border-strong);
+  border: 2px solid var(--color-border-input);
   border-radius: 50%;
   background: var(--color-surface);
 }

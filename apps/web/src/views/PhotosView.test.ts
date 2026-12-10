@@ -59,7 +59,7 @@ describe('PhotosView', () => {
     getPhotosSummary.mockResolvedValue(summary())
     const w = mount(PhotosView)
     await flushPromises()
-    expect(w.findAll('[role="button"][aria-label]')).toHaveLength(3)
+    expect(w.findAll('button.open[aria-label]')).toHaveLength(3)
     expect(w.text()).toContain('Today')
     expect(w.text()).toContain('3 items')
     expect(w.find('nav[aria-label="Jump to a date"]').exists()).toBe(true)
