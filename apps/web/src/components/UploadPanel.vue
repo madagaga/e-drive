@@ -10,6 +10,7 @@ import {
 } from '../composables/useUploads'
 import { t } from '../i18n/dialogs'
 import { formatSize } from '../lib/format'
+import { uploadErrorText } from '../lib/uploadErrors'
 import Icon from './Icon.vue'
 
 const { items, active } = useUploads()
@@ -36,7 +37,7 @@ function statusText(it: UploadItem): string {
     case 'canceled':
       return t('uploads.canceled')
     case 'error':
-      return it.error ?? t('uploads.error')
+      return it.error ? uploadErrorText(it.error) : t('uploads.error')
   }
 }
 </script>

@@ -1,4 +1,5 @@
 import { computed, readonly, ref } from 'vue'
+import { describeError } from '../api/client'
 import { createSpace as apiCreateSpace, listSpaces } from '../api/spaces'
 import type { CreateSpaceRequest, Space, SpaceStatus } from '../api/types'
 
@@ -12,7 +13,7 @@ export async function loadSpaces(): Promise<void> {
     spaces.value = await listSpaces()
     loadError.value = null
   } catch (e) {
-    loadError.value = e instanceof Error ? e.message : 'Failed to load spaces'
+    loadError.value = describeError(e)
   } finally {
     loaded.value = true
   }

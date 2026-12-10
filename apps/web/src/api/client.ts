@@ -164,7 +164,6 @@ export function describeError(e: unknown): string {
     }
     return t('error.http', { status: e.status })
   }
-  if (e instanceof Error) return e.message
   return t('error.unknown')
 }
 export function getVersion(signal?: AbortSignal) {

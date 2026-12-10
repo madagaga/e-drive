@@ -203,10 +203,10 @@ export function parentFolder(p: string): string {
 
 // ---- Progress and results ---------------------------------------------------------------------
 
-/** The phase names the server sends; any other one is shown as it is. */
-const PHASES = ['Starting', 'Preparing', 'Downloading', 'Importing', 'Simulating'] as const
+/** The phase names the server sends; any other one (a newer server) is shown as a generic label. */
+const PHASES = ['Starting', 'Preparing', 'Downloading', 'Importing', 'Simulating', 'Reading the archives', 'Creating albums'] as const
 function phaseLabel(phase: string): string {
-  return (PHASES as readonly string[]).includes(phase) ? t(`imports.phase.${phase as (typeof PHASES)[number]}`) : phase
+  return (PHASES as readonly string[]).includes(phase) ? t(`imports.phase.${phase as (typeof PHASES)[number]}`) : t('imports.phase.other')
 }
 
 /** One line for the running job: "Importing: 120 of 4,000 files (1.2 GB)". */
