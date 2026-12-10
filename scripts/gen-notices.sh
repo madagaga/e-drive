@@ -36,7 +36,14 @@ docker run --rm -v "$HOST_ROOT/apps/web:/in:ro" -v "$VOL:/out" "$BUN_IMAGE" sh -
 
 echo ">> image: $PACKAGES"
 docker run --rm -v "$VOL:/out" "$ALPINE_IMAGE" sh -c \
-  "apk upgrade --no-cache -q && apk add --no-cache -q $PACKAGES && cp /lib/apk/db/installed /out/apk-installed"
+  "set -e; : > /out/apk-installed
+   # The image ships for amd64 and arm64, whose dependency sets differ: resolve both, without emulation.
+   for arch in x86_64 aarch64; do
+     r=/tmp/root-\$arch; mkdir -p \$r/etc/apk/keys
+     cp /usr/share/apk/keys/\$arch/* \$r/etc/apk/keys/; cp /etc/apk/repositories \$r/etc/apk/
+     apk add -q --root \$r --initdb --arch \$arch --no-cache --no-scripts \$(cat /etc/apk/world) $PACKAGES
+     cat \$r/lib/apk/db/installed >> /out/apk-installed; printf '\n' >> /out/apk-installed
+   done"
 
 echo ">> generate"
 docker run --rm -v "$HOST_ROOT:/src" -v "$VOL:/in:ro" -w /src/.github/scripts/notices \

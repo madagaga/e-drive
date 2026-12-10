@@ -221,6 +221,7 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | nspr | MPL-2.0 | https://www.mozilla.org/projects/nspr/ |
 | nss | MPL-2.0 | https://developer.mozilla.org/docs/Mozilla/Projects/NSS |
 | numactl | LGPL-2.1-only | https://github.com/numactl/numactl |
+| onevpl-libs | MIT | https://github.com/oneapi-src/oneVPL |
 | openexr-libiex | BSD-3-Clause | https://www.openexr.com/ |
 | openexr-libilmthread | BSD-3-Clause | https://www.openexr.com/ |
 | openexr-libopenexr | BSD-3-Clause | https://www.openexr.com/ |
