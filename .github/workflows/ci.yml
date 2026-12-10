@@ -233,7 +233,7 @@ jobs:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
       - name: SBOM (syft)
-        uses: anchore/sbom-action@v0.24
+        uses: anchore/sbom-action@v0
         with:
           image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           format: spdx-json
@@ -298,7 +298,7 @@ jobs:
           cat dist/release.json
       # SPDX SBOM of each binary (syft reads the Go build information embedded in it).
       - name: SBOM of the linux/amd64 binary
-        uses: anchore/sbom-action@v0.24
+        uses: anchore/sbom-action@v0
         with:
           file: dist/edrive-linux-amd64
           format: spdx-json
@@ -306,7 +306,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: SBOM of the linux/arm64 binary
-        uses: anchore/sbom-action@v0.24
+        uses: anchore/sbom-action@v0
         with:
           file: dist/edrive-linux-arm64
           format: spdx-json
