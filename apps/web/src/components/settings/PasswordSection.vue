@@ -5,6 +5,7 @@ import { describeAccountError } from '../../api/accountErrors'
 import { pushToast } from '../../composables/useToasts'
 import { useLockout } from '../../composables/useLockout'
 import { buildReauth, canReauth, passwordFormError } from '../../lib/account'
+import { t } from '../../i18n/settings'
 import { formatCountdown } from '../../lib/format'
 import Icon from '../Icon.vue'
 import ReauthFields from './ReauthFields.vue'
@@ -39,7 +40,7 @@ async function submit(): Promise<void> {
     const res = await changePassword(buildReauth(current.value, code.value), next.value)
     current.value = code.value = next.value = confirm.value = ''
     const n = res.revoked_sessions
-    pushToast(n > 0 ? `Password changed. ${n} other ${n === 1 ? 'session was' : 'sessions were'} signed out.` : 'Password changed.', {
+    pushToast(n > 0 ? t('password.changedSessions', { count: n }) : t('password.changed'), {
       kind: 'success',
     })
     emit('changed')
@@ -54,13 +55,13 @@ async function submit(): Promise<void> {
 
 <template>
   <SettingsCard
-    title="Password"
-    description="Changing the password signs out every other session. This device stays signed in."
+    :title="t('password.title')"
+    :description="t('password.description')"
   >
     <form class="form" novalidate @submit.prevent="submit">
       <div v-if="lockout.active.value" class="alert alert-warn" role="alert">
         <Icon name="clock" />
-        <span>Too many attempts. Try again in {{ formatCountdown(lockout.remaining.value) }}.</span>
+        <span>{{ t('lockout.message', { time: formatCountdown(lockout.remaining.value) }) }}</span>
       </div>
       <div v-else-if="error" class="alert alert-error" role="alert">
         <Icon name="alert" />
@@ -68,12 +69,12 @@ async function submit(): Promise<void> {
       </div>
       <ReauthFields v-model:password="current" v-model:code="code" :disabled="busy" />
       <div class="field">
-        <label for="new-pw">New password</label>
+        <label for="new-pw">{{ t('password.new') }}</label>
         <input id="new-pw" v-model="next" class="input" type="password" autocomplete="new-password" :disabled="busy" />
-        <span class="hint">10 to 1024 characters, no other rule.</span>
+        <span class="hint">{{ t('password.newHint') }}</span>
       </div>
       <div class="field">
-        <label for="new-pw2">Confirm new password</label>
+        <label for="new-pw2">{{ t('password.confirm') }}</label>
         <input
           id="new-pw2"
           v-model="confirm"
@@ -87,7 +88,7 @@ async function submit(): Promise<void> {
       </div>
       <div class="actions">
         <button type="submit" class="btn btn-primary" :disabled="!canSubmit">
-          {{ busy ? 'Changing…' : 'Change password' }}
+          {{ busy ? t('password.changing') : t('password.change') }}
         </button>
       </div>
     </form>

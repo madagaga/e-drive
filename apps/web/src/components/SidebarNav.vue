@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSpaces } from '../composables/useSpaces'
+import { t } from '../i18n/shell'
 import { useDuplicates } from '../composables/useDuplicates'
 import { useInbox } from '../composables/useInbox'
 import {
@@ -35,18 +36,18 @@ const onTrash = computed(() => route.value.name === 'trash')
 </script>
 
 <template>
-  <nav class="nav" aria-label="Main navigation">
+  <nav class="nav" :aria-label="t('nav.main')">
     <div class="group-head">
       <a href="/" class="group" :aria-current="route.name === 'home' ? 'page' : undefined" @click="onLinkClick($event, '/')">
         <Icon name="drive" />
-        <span>Drive</span>
+        <span>{{ t('nav.drive') }}</span>
       </a>
-      <button type="button" class="icon-btn add" aria-label="Add a space" title="Add a space" @click="$emit('create-space')">
+      <button type="button" class="icon-btn add" :aria-label="t('nav.addSpace')" :title="t('nav.addSpace')" @click="$emit('create-space')">
         <Icon name="plus" :size="16" />
       </button>
     </div>
 
-    <ul class="spaces" aria-label="Spaces">
+    <ul class="spaces" :aria-label="t('nav.spaces')">
       <li v-for="s in spaces" :key="s.id">
         <a
           :href="driveUrl(s.id)"
@@ -57,15 +58,15 @@ const onTrash = computed(() => route.value.name === 'trash')
         >
           <span class="dot" aria-hidden="true" />
           <span class="sname">{{ s.name }}</span>
-          <span v-if="s.status === 'offline'" class="tag">offline</span>
-          <span v-else-if="s.status === 'suspended'" class="tag tag-dark">suspended</span>
-          <span v-else-if="s.read_only" class="ro" title="Read-only">
+          <span v-if="s.status === 'offline'" class="tag">{{ t('nav.offline') }}</span>
+          <span v-else-if="s.status === 'suspended'" class="tag tag-dark">{{ t('nav.suspended') }}</span>
+          <span v-else-if="s.read_only" class="ro" :title="t('nav.readOnly')">
             <Icon name="lock" :size="13" />
-            <span class="visually-hidden">read-only</span>
+            <span class="visually-hidden">{{ t('nav.readOnlyShort') }}</span>
           </span>
         </a>
       </li>
-      <li v-if="loaded && spaces.length === 0" class="none">No spaces yet</li>
+      <li v-if="loaded && spaces.length === 0" class="none">{{ t('nav.noSpaces') }}</li>
     </ul>
 
     <a
@@ -75,8 +76,8 @@ const onTrash = computed(() => route.value.name === 'trash')
       @click="onLinkClick($event, inboxUrl())"
     >
       <Icon name="inbox" />
-      <span>Inbox</span>
-      <span v-if="inboxCount > 0" class="badge" :aria-label="`${inboxCount} files to sort`">{{ inboxCount > 99 ? '99+' : inboxCount }}</span>
+      <span>{{ t('nav.inbox') }}</span>
+      <span v-if="inboxCount > 0" class="badge" :aria-label="t('nav.inboxBadge', { count: inboxCount })">{{ inboxCount > 99 ? '99+' : inboxCount }}</span>
     </a>
     <a
       :href="favoritesUrl()"
@@ -85,7 +86,7 @@ const onTrash = computed(() => route.value.name === 'trash')
       @click="onLinkClick($event, favoritesUrl())"
     >
       <Icon name="star" />
-      <span>Favourites</span>
+      <span>{{ t('nav.favorites') }}</span>
     </a>
     <a
       v-if="trashTarget"
@@ -95,32 +96,32 @@ const onTrash = computed(() => route.value.name === 'trash')
       @click="onLinkClick($event, trashUrl(trashTarget))"
     >
       <Icon name="trash" />
-      <span>Trash</span>
+      <span>{{ t('nav.trash') }}</span>
     </a>
     <a href="/photos" class="item" :aria-current="route.name === 'photos' ? 'page' : undefined" @click="onLinkClick($event, '/photos')">
       <Icon name="photos" />
-      <span>Photos</span>
+      <span>{{ t('nav.photos') }}</span>
     </a>
     <a :href="archiveUrl()" class="item" :aria-current="route.name === 'archive' ? 'page' : undefined" @click="onLinkClick($event, archiveUrl())">
       <Icon name="archive" />
-      <span>Archive</span>
+      <span>{{ t('nav.archive') }}</span>
     </a>
     <a :href="duplicatesUrl()" class="item" :aria-current="route.name === 'duplicates' ? 'page' : undefined" @click="onLinkClick($event, duplicatesUrl())">
       <Icon name="copy" />
-      <span>Duplicates</span>
-      <span v-if="dupSummary && dupSummary.groups > 0" class="badge badge-warn" :aria-label="`${dupSummary.groups} ${dupSummary.groups === 1 ? 'group' : 'groups'} of duplicates`">{{ dupSummary.groups > 99 ? '99+' : dupSummary.groups }}</span>
+      <span>{{ t('nav.duplicates') }}</span>
+      <span v-if="dupSummary && dupSummary.groups > 0" class="badge badge-warn" :aria-label="t('nav.duplicatesBadge', { count: dupSummary.groups })">{{ dupSummary.groups > 99 ? '99+' : dupSummary.groups }}</span>
     </a>
     <a :href="importUrl()" class="item" :aria-current="route.name === 'import' ? 'page' : undefined" @click="onLinkClick($event, importUrl())">
       <Icon name="download" />
-      <span>Import</span>
+      <span>{{ t('nav.import') }}</span>
     </a>
     <a :href="hiddenUrl()" class="item" :aria-current="route.name === 'hidden' ? 'page' : undefined" @click="onLinkClick($event, hiddenUrl())">
       <Icon name="hide" />
-      <span>Hidden items</span>
+      <span>{{ t('nav.hidden') }}</span>
     </a>
     <a :href="linksUrl()" class="item" :aria-current="route.name === 'links' ? 'page' : undefined" @click="onLinkClick($event, linksUrl())">
       <Icon name="link" />
-      <span>Shared links</span>
+      <span>{{ t('nav.links') }}</span>
     </a>
   </nav>
 </template>

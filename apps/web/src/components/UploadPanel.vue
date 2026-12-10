@@ -8,6 +8,7 @@ import {
   useUploads,
   type UploadItem,
 } from '../composables/useUploads'
+import { t } from '../i18n/dialogs'
 import { formatSize } from '../lib/format'
 import Icon from './Icon.vue'
 
@@ -16,39 +17,39 @@ const collapsed = ref(false)
 
 const finished = computed(() => items.filter((i) => i.status === 'done' || i.status === 'canceled').length)
 const title = computed(() => {
-  if (active.value > 0) return `Uploading ${active.value} file${active.value === 1 ? '' : 's'}`
+  if (active.value > 0) return t('uploads.uploading', { count: active.value })
   const failed = items.filter((i) => i.status === 'error').length
-  if (failed > 0) return `${failed} upload${failed === 1 ? '' : 's'} failed`
-  return 'Uploads'
+  if (failed > 0) return t('uploads.failedCount', { count: failed })
+  return t('uploads.title')
 })
 
 function statusText(it: UploadItem): string {
   switch (it.status) {
     case 'queued':
-      return 'Waiting'
+      return t('uploads.waiting')
     case 'uploading':
-      return `${formatSize(it.loaded)} of ${formatSize(it.size)}`
+      return t('uploads.progress', { loaded: formatSize(it.loaded), size: formatSize(it.size) })
     case 'paused':
-      return `Paused at ${formatSize(it.loaded)} of ${formatSize(it.size)}`
+      return t('uploads.pausedAt', { loaded: formatSize(it.loaded), size: formatSize(it.size) })
     case 'done':
-      return 'Uploaded'
+      return t('uploads.done')
     case 'canceled':
-      return 'Canceled'
+      return t('uploads.canceled')
     case 'error':
-      return it.error ?? 'Failed'
+      return it.error ?? t('uploads.error')
   }
 }
 </script>
 
 <template>
-  <section v-if="items.length > 0" class="upload-panel" aria-label="Uploads">
+  <section v-if="items.length > 0" class="upload-panel" :aria-label="t('uploads.title')">
     <header class="head">
       <h2 class="title">{{ title }}</h2>
-      <button v-if="finished > 0" type="button" class="btn btn-quiet small" @click="clearFinished">Clear finished</button>
+      <button v-if="finished > 0" type="button" class="btn btn-quiet small" @click="clearFinished">{{ t('uploads.clear') }}</button>
       <button
         type="button"
         class="icon-btn"
-        :aria-label="collapsed ? 'Expand uploads' : 'Collapse uploads'"
+        :aria-label="collapsed ? t('uploads.expand') : t('uploads.collapse')"
         :aria-expanded="!collapsed"
         @click="collapsed = !collapsed"
       >
@@ -65,7 +66,7 @@ function statusText(it: UploadItem): string {
             class="bar"
             :value="it.loaded"
             :max="Math.max(it.size, 1)"
-            :aria-label="`Progress of ${it.name}`"
+            :aria-label="t('uploads.progressOf', { name: it.name })"
           />
         </div>
         <div class="actions">
@@ -73,7 +74,7 @@ function statusText(it: UploadItem): string {
             v-if="it.status === 'uploading' || it.status === 'queued'"
             type="button"
             class="icon-btn"
-            :aria-label="`Pause ${it.name}`"
+            :aria-label="t('uploads.pause', { name: it.name })"
             @click="pauseUpload(it.id)"
           >
             <Icon name="pause" :size="16" />
@@ -82,7 +83,7 @@ function statusText(it: UploadItem): string {
             v-if="it.status === 'paused'"
             type="button"
             class="icon-btn"
-            :aria-label="`Resume ${it.name}`"
+            :aria-label="t('uploads.resume', { name: it.name })"
             @click="resumeUpload(it.id)"
           >
             <Icon name="play" :size="16" />
@@ -91,7 +92,7 @@ function statusText(it: UploadItem): string {
             v-if="it.status === 'error'"
             type="button"
             class="icon-btn"
-            :aria-label="`Retry ${it.name}`"
+            :aria-label="t('uploads.retry', { name: it.name })"
             @click="resumeUpload(it.id)"
           >
             <Icon name="refresh" :size="16" />
@@ -100,7 +101,7 @@ function statusText(it: UploadItem): string {
             v-if="it.status !== 'done' && it.status !== 'canceled'"
             type="button"
             class="icon-btn"
-            :aria-label="`Cancel ${it.name}`"
+            :aria-label="t('uploads.cancel', { name: it.name })"
             @click="cancelUpload(it.id)"
           >
             <Icon name="x" :size="16" />

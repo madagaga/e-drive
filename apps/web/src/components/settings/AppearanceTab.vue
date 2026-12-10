@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { localePref, type LocalePref } from '../../i18n'
+import { t } from '../../i18n/settings'
 import { theme, type ThemeMode } from '../../composables/useTheme'
 import Icon from '../Icon.vue'
 import type { IconName } from '../icons'
@@ -6,17 +9,24 @@ import SettingsCard from './SettingsCard.vue'
 import TabHeader from './TabHeader.vue'
 
 // The same state as the theme button of the header: changing one moves the other.
-const options: ReadonlyArray<{ id: ThemeMode; label: string; hint: string; icon: IconName }> = [
-  { id: 'system', label: 'System', hint: 'Follow the setting of your device', icon: 'monitor' },
-  { id: 'light', label: 'Light', hint: 'Always use the light theme', icon: 'sun' },
-  { id: 'dark', label: 'Dark', hint: 'Always use the dark theme', icon: 'moon' },
-]
+const options = computed<ReadonlyArray<{ id: ThemeMode; label: string; hint: string; icon: IconName }>>(() => [
+  { id: 'system', label: t('appearance.system'), hint: t('appearance.systemHint'), icon: 'monitor' },
+  { id: 'light', label: t('appearance.light'), hint: t('appearance.lightHint'), icon: 'sun' },
+  { id: 'dark', label: t('appearance.dark'), hint: t('appearance.darkHint'), icon: 'moon' },
+])
+
+// Language names are always written in their own language, so they stay findable whatever the current one.
+const languages = computed<ReadonlyArray<{ id: LocalePref; label: string; hint: string }>>(() => [
+  { id: 'auto', label: t('appearance.languageAuto'), hint: t('appearance.languageAutoHint') },
+  { id: 'en', label: 'English', hint: '' },
+  { id: 'fr', label: 'Français', hint: '' },
+])
 </script>
 
 <template>
-  <TabHeader title="Appearance" description="How e-drive looks on this device." />
-  <SettingsCard title="Theme" description="Saved in this browser only: each device keeps its own choice.">
-    <div class="cards" role="radiogroup" aria-label="Theme">
+  <TabHeader :title="t('appearance.title')" :description="t('appearance.description')" />
+  <SettingsCard :title="t('appearance.theme')" :description="t('appearance.themeDescription')">
+    <div class="cards" role="radiogroup" :aria-label="t('appearance.theme')">
       <label v-for="o in options" :key="o.id" class="card" :class="{ on: theme === o.id }">
         <input v-model="theme" class="visually-hidden" type="radio" name="theme" :value="o.id" />
         <span class="ico"><Icon :name="o.icon" :size="22" /></span>
@@ -25,8 +35,16 @@ const options: ReadonlyArray<{ id: ThemeMode; label: string; hint: string; icon:
       </label>
     </div>
   </SettingsCard>
+  <SettingsCard :title="t('appearance.language')" :description="t('appearance.languageDescription')">
+    <div class="cards" role="radiogroup" :aria-label="t('appearance.language')">
+      <label v-for="l in languages" :key="l.id" class="card" :class="{ on: localePref === l.id }">
+        <input v-model="localePref" class="visually-hidden" type="radio" name="language" :value="l.id" />
+        <span class="name">{{ l.label }}</span>
+        <span v-if="l.hint" class="hint">{{ l.hint }}</span>
+      </label>
+    </div>
+  </SettingsCard>
 </template>
-
 <style scoped>
 .cards {
   display: grid;

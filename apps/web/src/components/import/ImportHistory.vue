@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import { deleteImport, getImport, importReportUrl, resumeImport, type ImportJob } from '../../api/imports'
 import { describeError } from '../../api/client'
+import { t } from '../../i18n/import'
+import { formatNumber } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { canResume, jobKind, statusView } from '../../lib/imports'
 import Icon from '../Icon.vue'
@@ -48,17 +50,17 @@ async function act(fn: () => Promise<unknown>): Promise<void> {
 function summary(j: ImportJob): string {
   const r = j.report
   if (!r) return j.error ?? ''
-  const verb = j.dry_run ? 'would import' : 'imported'
-  const files = r.imported === 1 ? 'file' : 'files'
-  const errors = r.errors === 1 ? 'error' : 'errors'
-  return `${r.imported.toLocaleString('en-US')} ${files} ${verb}${r.duplicates ? `, ${r.duplicates.toLocaleString('en-US')} already there` : ''}${r.errors ? `, ${r.errors} ${errors}` : ''}`
+  let out = t(j.dry_run ? 'importHistory.wouldImport' : 'importHistory.imported', { count: r.imported, num: formatNumber(r.imported) })
+  if (r.duplicates) out += t('importHistory.already', { num: formatNumber(r.duplicates) })
+  if (r.errors) out += t('importHistory.errors', { count: r.errors })
+  return out
 }
 
 void props
 </script>
 
 <template>
-  <SettingsCard v-if="jobs.length" title="History" description="The last imports and checks, with their reports.">
+  <SettingsCard v-if="jobs.length" :title="t('importHistory.title')" :description="t('importHistory.description')">
     <p v-if="error" class="err" role="alert">{{ error }}</p>
     <ul class="jobs">
       <li v-for="j in jobs" :key="j.id" class="job">
@@ -71,14 +73,14 @@ void props
         <div v-if="open === j.id && full" class="body">
           <p v-if="full.error" class="err">{{ full.error }}</p>
           <ImportReportView v-if="full.report" :report="full.report" />
-          <p v-else-if="full.status !== 'running'" class="muted">No report: the job did not get as far as reading the archives.</p>
+          <p v-else-if="full.status !== 'running'" class="muted">{{ t('importHistory.noReport') }}</p>
           <div class="btns">
             <button v-if="canResume(full)" type="button" class="btn btn-primary" :disabled="busy || running" @click="act(() => resumeImport(full!.id))">
-              <Icon name="play" :size="16" />Resume
+              <Icon name="play" :size="16" />{{ t('importHistory.resume') }}
             </button>
-            <a v-if="full.report" class="btn" :href="importReportUrl(full.id)" download><Icon name="download" :size="16" />Download the report</a>
+            <a v-if="full.report" class="btn" :href="importReportUrl(full.id)" download><Icon name="download" :size="16" />{{ t('importHistory.download') }}</a>
             <button v-if="full.status !== 'running'" type="button" class="btn btn-quiet" :disabled="busy" @click="act(() => deleteImport(full!.id))">
-              <Icon name="trash" :size="16" />Remove from the history
+              <Icon name="trash" :size="16" />{{ t('importHistory.remove') }}
             </button>
           </div>
         </div>

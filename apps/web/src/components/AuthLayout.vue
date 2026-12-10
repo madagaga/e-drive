@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n/auth'
 import Icon from './Icon.vue'
 </script>
 
@@ -13,10 +14,8 @@ import Icon from './Icon.vue'
         <span class="wordmark">e-drive</span>
       </div>
       <div class="pitch">
-        <span class="headline">Your files and photos, at home.</span>
-        <span class="lede">
-          Hosted on your own hardware. Your files stay readable on disk, even without the app.
-        </span>
+        <span class="headline">{{ t('layout.headline') }}</span>
+        <span class="lede">{{ t('layout.lede') }}</span>
       </div>
     </section>
     <main class="main">
@@ -24,7 +23,7 @@ import Icon from './Icon.vue'
         <slot />
         <div class="secure">
           <Icon name="lock" :size="15" />
-          Two-factor authentication required
+          {{ t('layout.secure') }}
         </div>
       </div>
     </main>

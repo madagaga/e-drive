@@ -9,6 +9,7 @@ import {
   refreshNotifications,
   useNotifications,
 } from '../composables/useNotifications'
+import { t } from '../i18n/shell'
 import { badgeLabel, bellLabel, groupByDay, relativeTime } from '../lib/notifications'
 import { useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
@@ -30,6 +31,7 @@ const badge = computed(() => badgeLabel(unread.value))
 const groups = computed(() => groupByDay(items.value, now.value))
 
 const ICONS: Record<AppNotification['severity'], IconName> = { info: 'info', warning: 'warning', error: 'alert' }
+const SEVERITY_KEYS = { info: 'notif.severity.info', warning: 'notif.severity.warning', error: 'notif.severity.error' } as const
 
 async function show(): Promise<void> {
   open.value = true
@@ -127,19 +129,19 @@ async function dismiss(n: AppNotification, e: MouseEvent): Promise<void> {
       <span v-if="badge" class="badge" aria-hidden="true">{{ badge }}</span>
     </button>
 
-    <section v-if="open" id="notification-panel" ref="panel" class="panel" role="dialog" aria-label="Notifications" tabindex="-1">
+    <section v-if="open" id="notification-panel" ref="panel" class="panel" role="dialog" :aria-label="t('notif.title')" tabindex="-1">
       <header class="head">
-        <h2>Notifications</h2>
-        <button type="button" class="link" :disabled="unread === 0" @click="readAllNotifications()">Mark all as read</button>
+        <h2>{{ t('notif.title') }}</h2>
+        <button type="button" class="link" :disabled="unread === 0" @click="readAllNotifications()">{{ t('notif.markAllRead') }}</button>
       </header>
 
       <div class="body">
-        <p v-if="!loaded && !failed" class="empty" role="status">Loading…</p>
-        <p v-else-if="!loaded && failed" class="empty" role="alert">Notifications could not be loaded.</p>
+        <p v-if="!loaded && !failed" class="empty" role="status">{{ t('notif.loading') }}</p>
+        <p v-else-if="!loaded && failed" class="empty" role="alert">{{ t('notif.failed') }}</p>
         <div v-else-if="items.length === 0" class="empty" role="status">
           <Icon name="bell" :size="28" />
-          <strong>You're all caught up</strong>
-          <span>Imports, backups and other events will show up here.</span>
+          <strong>{{ t('notif.emptyTitle') }}</strong>
+          <span>{{ t('notif.emptyText') }}</span>
         </div>
         <template v-else>
           <section v-for="g in groups" :key="g.label" class="group" :aria-label="g.label">
@@ -151,19 +153,19 @@ async function dismiss(n: AppNotification, e: MouseEvent): Promise<void> {
                   <span class="text">
                     <span class="title">
                       <span v-if="n.read_at === null" class="dot" aria-hidden="true" />
-                      <span class="sr-only">{{ n.read_at === null ? 'Unread, ' : '' }}{{ n.severity }}: </span>{{ n.title }}
+                      <span class="sr-only">{{ t(n.read_at === null ? 'notif.srUnread' : 'notif.srRead', { severity: t(SEVERITY_KEYS[n.severity]) }) }}</span>{{ n.title }}
                     </span>
                     <span v-if="n.body" class="msg">{{ n.body }}</span>
                     <time class="when" :datetime="n.created_at">{{ relativeTime(n.created_at, now) }}</time>
                   </span>
                 </button>
-                <button type="button" class="x" :aria-label="`Dismiss: ${n.title}`" @click="dismiss(n, $event)">
+                <button type="button" class="x" :aria-label="t('notif.dismiss', { title: n.title })" @click="dismiss(n, $event)">
                   <Icon name="x" :size="16" />
                 </button>
               </li>
             </ul>
           </section>
-          <button v-if="hasMore()" type="button" class="more" @click="loadMoreNotifications()">Show older</button>
+          <button v-if="hasMore()" type="button" class="more" @click="loadMoreNotifications()">{{ t('notif.showOlder') }}</button>
         </template>
       </div>
     </section>

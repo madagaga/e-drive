@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { cancelBackup, runBackup, type BackupOverview } from '../../api/backup'
 import { describeError } from '../../api/client'
 import { durationText, progressText, runOutcome, snapshotLabel } from '../../lib/backup'
+import { t } from '../../i18n/backup'
 import { formatDateTime, formatSize } from '../../lib/format'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
@@ -17,6 +18,12 @@ const run = computed(() => props.overview.last_run)
 const outcome = computed(() => runOutcome(run.value))
 const progress = computed(() => props.overview.running)
 const enabled = computed(() => props.overview.config.enabled)
+
+/** "(2 min 5 s, 1.2 GB transferred)": the size is only known for a run that succeeded. */
+function runDetail(r: NonNullable<typeof run.value>): string {
+  const duration = durationText(r.started_at, r.finished_at)
+  return r.result === 'ok' ? t('status.durationTransferred', { duration, size: formatSize(r.bytes) }) : t('status.duration', { duration })
+}
 
 async function act(fn: () => Promise<void>): Promise<void> {
   busy.value = true
@@ -33,33 +40,33 @@ async function act(fn: () => Promise<void>): Promise<void> {
 </script>
 
 <template>
-  <SettingsCard title="Backup status">
+  <SettingsCard :title="t('status.title')">
     <div v-if="progress" class="progress" role="status" aria-live="polite">
       <div class="line">
         <Icon name="refresh" :size="16" />
-        <span>{{ progress.kind === 'db' ? 'Copying the databases' : 'Backing up' }}: {{ progressText(progress) }}</span>
+        <span>{{ t(progress.kind === 'db' ? 'status.progressDb' : 'status.progressBackup', { progress: progressText(progress) }) }}</span>
       </div>
       <div class="bar" aria-hidden="true"><span /></div>
     </div>
 
     <dl class="facts">
-      <dt>Last backup</dt>
+      <dt>{{ t('status.lastBackup') }}</dt>
       <dd>
         <template v-if="run">
           <span class="tone" :class="outcome.tone">{{ outcome.text }}</span>
           {{ formatDateTime(run.finished_at) }}
-          <span class="muted">({{ durationText(run.started_at, run.finished_at) }}<template v-if="run.result === 'ok'">, {{ formatSize(run.bytes) }} transferred</template>)</span>
+          <span class="muted">{{ runDetail(run) }}</span>
         </template>
-        <template v-else>Never run</template>
+        <template v-else>{{ t('outcome.never') }}</template>
       </dd>
       <template v-if="run?.snapshot">
-        <dt>Latest snapshot</dt>
+        <dt>{{ t('status.latestSnapshot') }}</dt>
         <dd>{{ snapshotLabel(run.snapshot) }}</dd>
       </template>
-      <dt>Next backup</dt>
+      <dt>{{ t('status.next') }}</dt>
       <dd>
         <template v-if="overview.next_run">{{ formatDateTime(overview.next_run) }}</template>
-        <template v-else>Off</template>
+        <template v-else>{{ t('status.off') }}</template>
       </dd>
     </dl>
     <p v-if="run?.error" class="detail" :class="outcome.tone">{{ run.error }}</p>
@@ -67,11 +74,11 @@ async function act(fn: () => Promise<void>): Promise<void> {
 
     <div class="btns">
       <button v-if="!progress" type="button" class="btn btn-primary" :disabled="busy || !enabled" @click="act(runBackup)">
-        <Icon name="upload" :size="16" />Back up now
+        <Icon name="upload" :size="16" />{{ t('status.backUpNow') }}
       </button>
-      <button v-else type="button" class="btn" :disabled="busy" @click="act(cancelBackup)"><Icon name="x" :size="16" />Cancel</button>
+      <button v-else type="button" class="btn" :disabled="busy" @click="act(cancelBackup)"><Icon name="x" :size="16" />{{ t('status.cancel') }}</button>
     </div>
-    <p v-if="!enabled && !progress" class="muted">Turn the backup on above to run it.</p>
+    <p v-if="!enabled && !progress" class="muted">{{ t('status.turnOnHint') }}</p>
   </SettingsCard>
 </template>
 

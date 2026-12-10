@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { describeError } from '../api/client'
+import { t } from '../i18n/shell'
 import AppDialog from './AppDialog.vue'
 
 // Confirmation for destructive actions. `action` rejections are shown in the dialog.
@@ -30,9 +31,9 @@ async function run(): Promise<void> {
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <slot />
     <template #footer>
-      <button type="button" class="btn" autofocus @click="emit('close')">Cancel</button>
+      <button type="button" class="btn" autofocus @click="emit('close')">{{ t('dialog.cancel') }}</button>
       <button type="button" class="btn btn-danger" :disabled="busy" @click="run">
-        {{ busy ? 'Working…' : confirm }}
+        {{ busy ? t('dialog.working') : confirm }}
       </button>
     </template>
   </AppDialog>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '../i18n/shell'
 import { SEARCH_DEBOUNCE_MS, createDebouncer, normalizeQuery, queryParam } from '../lib/search'
 import { parseRoute, searchUrl } from '../router/routes'
 import { navigate, useRoute } from '../router/useRoute'
@@ -80,8 +81,8 @@ onBeforeUnmount(() => {
       type="search"
       class="field"
       name="q"
-      placeholder="Search in e-drive"
-      aria-label="Search files and folders"
+      :placeholder="t('search.placeholder')"
+      :aria-label="t('search.label')"
       aria-keyshortcuts="/"
       autocomplete="off"
       spellcheck="false"
@@ -89,7 +90,7 @@ onBeforeUnmount(() => {
       @input="onInput"
       @keydown="onKeydown"
     />
-    <button v-if="value !== ''" type="button" class="clear" aria-label="Clear search" title="Clear search" @click="clear">
+    <button v-if="value !== ''" type="button" class="clear" :aria-label="t('search.clear')" :title="t('search.clear')" @click="clear">
       <Icon name="x" :size="16" />
     </button>
     <kbd v-else class="hint" aria-hidden="true">/</kbd>

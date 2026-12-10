@@ -11,6 +11,7 @@ import type { TotpEnrolStart } from '../../api/types'
 import { ApiError, describeError } from '../../api/client'
 import { useLockout } from '../../composables/useLockout'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/settings'
 import { buildReauth, canReauth } from '../../lib/account'
 import { formatCountdown } from '../../lib/format'
 import CodeInput from '../CodeInput.vue'
@@ -119,7 +120,7 @@ function confirmEnrol(): Promise<void> {
       if (err instanceof ApiError && err.status === 404) open('idle')
       throw err
     }
-    pushToast('Authenticator replaced. Use the new one the next time you sign in.', { kind: 'success' })
+    pushToast(t('twofactor.replaced'), { kind: 'success' })
     open('idle')
     emit('changed')
   })
@@ -128,12 +129,12 @@ function confirmEnrol(): Promise<void> {
 
 <template>
   <SettingsCard
-    title="Two-factor authentication"
-    description="Sign-in needs your password and a code from your authenticator app. Recovery codes are the fallback if you lose it."
+    :title="t('twofactor.title')"
+    :description="t('twofactor.description')"
   >
     <div v-if="lockout.active.value" class="alert alert-warn" role="alert">
       <Icon name="clock" />
-      <span>Too many attempts. Try again in {{ formatCountdown(lockout.remaining.value) }}.</span>
+      <span>{{ t('lockout.message', { time: formatCountdown(lockout.remaining.value) }) }}</span>
     </div>
     <div v-else-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
@@ -143,32 +144,30 @@ function confirmEnrol(): Promise<void> {
     <div class="block">
       <div class="line">
         <div class="what">
-          <h3>Recovery codes</h3>
+          <h3>{{ t('twofactor.recoveryCodes') }}</h3>
           <p v-if="unused !== null" class="state" :class="{ low: lowCodes }">
-            {{ unused }} of 10 unused<template v-if="lowCodes"> · generate new codes soon</template>
+            {{ t(lowCodes ? 'twofactor.unusedLow' : 'twofactor.unused', { count: unused }) }}
           </p>
         </div>
-        <button v-if="mode === 'idle'" type="button" class="btn" @click="open('regen')">Regenerate…</button>
+        <button v-if="mode === 'idle'" type="button" class="btn" @click="open('regen')">{{ t('twofactor.regenerate') }}</button>
       </div>
 
       <form v-if="mode === 'regen'" class="form" novalidate @submit.prevent="regenerate">
-        <p class="note">The current codes stop working as soon as new ones are generated.</p>
+        <p class="note">{{ t('twofactor.regenNote') }}</p>
         <ReauthFields v-model:password="password" v-model:code="code" :disabled="busy" />
         <div class="actions">
           <button type="submit" class="btn btn-primary" :disabled="!canSubmit">
-            {{ busy ? 'Generating…' : 'Generate new codes' }}
+            {{ busy ? t('twofactor.generating') : t('twofactor.generate') }}
           </button>
-          <button type="button" class="btn" :disabled="busy" @click="cancel">Cancel</button>
+          <button type="button" class="btn" :disabled="busy" @click="cancel">{{ t('common.cancel') }}</button>
         </div>
       </form>
 
       <div v-else-if="mode === 'codes'" class="form">
-        <p class="note">
-          Save these 10 new codes now. Each works once, and they are not shown again.
-        </p>
+        <p class="note">{{ t('twofactor.saveNow') }}</p>
         <RecoveryCodes :codes="newCodes" />
         <div class="actions">
-          <button type="button" class="btn btn-primary" @click="doneWithCodes">I have saved them</button>
+          <button type="button" class="btn btn-primary" @click="doneWithCodes">{{ t('twofactor.saved') }}</button>
         </div>
       </div>
     </div>
@@ -176,38 +175,38 @@ function confirmEnrol(): Promise<void> {
     <div class="block">
       <div class="line">
         <div class="what">
-          <h3>Authenticator app</h3>
-          <p class="state">Replace it when you change phone or lose access to the current one.</p>
+          <h3>{{ t('twofactor.authenticator') }}</h3>
+          <p class="state">{{ t('twofactor.replaceHint') }}</p>
         </div>
-        <button v-if="mode === 'idle'" type="button" class="btn" @click="open('reauth')">Replace…</button>
+        <button v-if="mode === 'idle'" type="button" class="btn" @click="open('reauth')">{{ t('twofactor.replace') }}</button>
       </div>
 
       <form v-if="mode === 'reauth'" class="form" novalidate @submit.prevent="startEnrol">
-        <p class="note">Your current authenticator keeps working until you confirm a code from the new one.</p>
+        <p class="note">{{ t('twofactor.keepsWorking') }}</p>
         <ReauthFields v-model:password="password" v-model:code="code" :disabled="busy" />
         <div class="actions">
           <button type="submit" class="btn btn-primary" :disabled="!canSubmit">
-            {{ busy ? 'Checking…' : 'Continue' }}
+            {{ busy ? t('twofactor.checking') : t('twofactor.continue') }}
           </button>
-          <button type="button" class="btn" :disabled="busy" @click="cancel">Cancel</button>
+          <button type="button" class="btn" :disabled="busy" @click="cancel">{{ t('common.cancel') }}</button>
         </div>
       </form>
 
       <form v-else-if="mode === 'enrol' && enrol" class="form" novalidate @submit.prevent="confirmEnrol">
-        <p class="note">Scan the QR code with the new authenticator, then enter the 6-digit code it shows.</p>
+        <p class="note">{{ t('twofactor.scan') }}</p>
         <div class="qr-wrap">
-          <QrCode :value="enrol.otpauth_uri" label="QR code to add e-drive to your authenticator app" />
+          <QrCode :value="enrol.otpauth_uri" :label="t('twofactor.qrLabel')" />
         </div>
         <div class="field">
-          <span class="label">Can't scan? Enter this key manually</span>
+          <span class="label">{{ t('twofactor.cantScan') }}</span>
           <code class="secret">{{ enrol.totp_secret }}</code>
         </div>
         <CodeInput v-model="newCode" :invalid="error !== null" :disabled="busy" />
         <div class="actions">
           <button type="submit" class="btn btn-primary" :disabled="newCode.length !== 6 || busy || lockout.active.value">
-            {{ busy ? 'Verifying…' : 'Verify and switch' }}
+            {{ busy ? t('twofactor.verifying') : t('twofactor.verify') }}
           </button>
-          <button type="button" class="btn" :disabled="busy" @click="cancel">Cancel</button>
+          <button type="button" class="btn" :disabled="busy" @click="cancel">{{ t('common.cancel') }}</button>
         </div>
       </form>
     </div>

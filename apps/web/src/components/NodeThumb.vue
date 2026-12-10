@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { thumbUrl } from '../api/spaces'
 import type { MediaInfo } from '../api/types'
 import { MAX_THUMB_ATTEMPTS, formatDuration, mayHaveThumb, thumbRetryDelay } from '../lib/thumbs'
+import { t } from '../i18n/drive'
 import Icon from './Icon.vue'
 
 // The thumbnail of an image or video card. It fills its (positioned) parent and fades in over the type
@@ -124,7 +125,7 @@ onBeforeUnmount(() => {
     <span v-if="media.kind === 'video'" class="badge">
       <Icon name="play" :size="11" filled />
       <span v-if="duration">{{ duration }}</span>
-      <span v-else class="visually-hidden">Video</span>
+      <span v-else class="visually-hidden">{{ t('common.video') }}</span>
     </span>
   </span>
 </template>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, watch } from 'vue'
 import { getSystem } from '../../api/settings'
 import { setAlerts } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
+import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
 import { formatUptime, isSettingsTab } from '../../lib/settings'
 import { settingsUrl } from '../../router/routes'
@@ -40,35 +41,35 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <TabHeader title="System" description="Version, helper tools, background work and alerts." />
+  <TabHeader :title="t('tab.system.label')" :description="t('tab.system.description')" />
 
   <div v-if="error" class="alert alert-error" role="alert">
     <Icon name="alert" />
     <span>{{ error }}</span>
-    <button type="button" class="btn" @click="reload()">Try again</button>
+    <button type="button" class="btn" @click="reload()">{{ t('common.tryAgain') }}</button>
   </div>
-  <p v-else-if="loading && data === null" class="muted" role="status">Loading…</p>
+  <p v-else-if="loading && data === null" class="muted" role="status">{{ t('common.loading') }}</p>
 
   <template v-if="data">
-    <SettingsCard title="Alerts">
-      <p v-if="data.alerts.length === 0" class="ok"><Icon name="check" :size="16" />Nothing needs your attention.</p>
+    <SettingsCard :title="t('system.alerts')">
+      <p v-if="data.alerts.length === 0" class="ok"><Icon name="check" :size="16" />{{ t('system.noAlerts') }}</p>
       <ul v-else class="alerts">
         <li v-for="a in data.alerts" :key="a.id" :class="a.severity">
           <Icon name="alert" :size="18" />
           <span>{{ a.message }}</span>
-          <a :href="tabUrl(a.tab)" @click="onLinkClick($event, tabUrl(a.tab))">Open</a>
+          <a :href="tabUrl(a.tab)" @click="onLinkClick($event, tabUrl(a.tab))">{{ t('system.open') }}</a>
         </li>
       </ul>
     </SettingsCard>
 
-    <SettingsCard title="Server">
+    <SettingsCard :title="t('system.server')">
       <dl class="facts">
-        <dt>Version</dt>
+        <dt>{{ t('system.version') }}</dt>
         <dd>{{ data.version }}</dd>
-        <dt>Running since</dt>
+        <dt>{{ t('system.runningSince') }}</dt>
         <dd>{{ formatDateTime(data.started_at) }} ({{ formatUptime(data.uptime_seconds) }})</dd>
-        <dt>Platform</dt>
-        <dd>{{ data.os }} / {{ data.arch }}, {{ data.cpus }} {{ data.cpus === 1 ? 'CPU' : 'CPUs' }}</dd>
+        <dt>{{ t('system.platform') }}</dt>
+        <dd>{{ data.os }} / {{ data.arch }}, {{ t('system.cpus', { count: data.cpus }) }}</dd>
         <dt>Go</dt>
         <dd>{{ data.go_version }}</dd>
       </dl>
@@ -76,39 +77,39 @@ onBeforeUnmount(() => {
 
     <UpdatesSection />
 
-    <SettingsCard title="Helper tools" description="Optional programs found on this machine. Without one, the feature it enables is turned off.">
+    <SettingsCard :title="t('system.tools')" :description="t('system.toolsDescription')">
       <ul class="tools">
-        <li v-for="t in data.tools" :key="t.name">
-          <span class="state" :class="t.found ? 'on' : 'off'" :title="t.found ? 'Found' : 'Not found'">
-            <Icon :name="t.found ? 'check' : 'x'" :size="14" />
-            <span class="visually-hidden">{{ t.found ? 'found' : 'not found' }}</span>
+        <li v-for="tool in data.tools" :key="tool.name">
+          <span class="state" :class="tool.found ? 'on' : 'off'" :title="tool.found ? t('system.found') : t('system.notFound')">
+            <Icon :name="tool.found ? 'check' : 'x'" :size="14" />
+            <span class="visually-hidden">{{ tool.found ? t('system.foundHidden') : t('system.notFoundHidden') }}</span>
           </span>
           <div class="what">
-            <strong>{{ t.name }}</strong>
-            <span class="muted">{{ t.enables }}</span>
-            <span v-if="t.found" class="muted mono">{{ t.version }} · {{ t.path }}</span>
-            <span v-else class="muted">Not installed.</span>
+            <strong>{{ tool.name }}</strong>
+            <span class="muted">{{ tool.enables }}</span>
+            <span v-if="tool.found" class="muted mono">{{ tool.version }} · {{ tool.path }}</span>
+            <span v-else class="muted">{{ t('system.notInstalled') }}</span>
           </div>
         </li>
       </ul>
     </SettingsCard>
 
-    <SettingsCard title="Background work" description="Thumbnails, document text, duplicates and scans run quietly in the background.">
+    <SettingsCard :title="t('system.background')" :description="t('system.backgroundDescription')">
       <ul class="workers">
         <li v-for="w in data.workers" :key="w.id">
           <div class="line">
             <strong>{{ w.label }}</strong>
             <span class="counts">
-              <span>{{ w.running }} running</span>
-              <span>{{ w.queued }} queued</span>
-              <span :class="{ bad: w.failed > 0 }">{{ w.failed }} failed</span>
+              <span>{{ t('system.running', { count: w.running }) }}</span>
+              <span>{{ t('system.queued', { count: w.queued }) }}</span>
+              <span :class="{ bad: w.failed > 0 }">{{ t('system.failedCount', { count: w.failed }) }}</span>
             </span>
           </div>
-          <p v-if="w.last_error" class="err">Last error: {{ w.last_error }}</p>
+          <p v-if="w.last_error" class="err">{{ t('system.lastError', { error: w.last_error }) }}</p>
         </li>
       </ul>
       <div class="actions">
-        <button type="button" class="btn" :disabled="loading" @click="reload()"><Icon name="refresh" :size="16" />Refresh</button>
+        <button type="button" class="btn" :disabled="loading" @click="reload()"><Icon name="refresh" :size="16" />{{ t('common.refresh') }}</button>
       </div>
     </SettingsCard>
   </template>

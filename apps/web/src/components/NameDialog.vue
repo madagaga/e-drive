@@ -2,6 +2,7 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { describeError } from '../api/client'
 import { splitExtension } from '../lib/paths'
+import { t } from '../i18n/dialogs'
 import AppDialog from './AppDialog.vue'
 
 // Asks for a name (new folder, rename). `action` performs the request; a rejection is
@@ -31,12 +32,12 @@ onMounted(async () => {
 })
 
 function validate(n: string): string | null {
-  if (n === '') return 'Enter a name.'
-  if (n === '.' || n === '..') return 'This name is not allowed.'
-  if (/[/\\]/.test(n)) return 'A name cannot contain / or \\.'
+  if (n === '') return t('name.enter')
+  if (n === '.' || n === '..') return t('name.notAllowed')
+  if (/[/\\]/.test(n)) return t('name.slash')
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(n)) return 'A name cannot contain control characters.'
-  if (new TextEncoder().encode(n).length > 255) return 'This name is too long (255 bytes at most).'
+  if (/[\u0000-\u001f\u007f]/.test(n)) return t('name.control')
+  if (new TextEncoder().encode(n).length > 255) return t('name.tooLong')
   return null
 }
 
@@ -84,9 +85,9 @@ async function submit(): Promise<void> {
       </div>
     </form>
     <template #footer>
-      <button type="button" class="btn" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn" @click="emit('close')">{{ t('name.cancel') }}</button>
       <button type="submit" form="name-form" class="btn btn-primary" :disabled="busy">
-        {{ busy ? 'Working…' : confirm }}
+        {{ busy ? t('name.working') : confirm }}
       </button>
     </template>
   </AppDialog>

@@ -6,7 +6,8 @@ import type { SearchHit, SkippedSpace } from '../api/types'
 import HitList from '../components/HitList.vue'
 import Icon from '../components/Icon.vue'
 import SkippedNotice from '../components/SkippedNotice.vue'
-import { hasSearchableText, kindParam, normalizeQuery, queryParam, SEARCH_KINDS } from '../lib/search'
+import { t } from '../i18n/drive'
+import { hasSearchableText, kindParam, normalizeQuery, queryParam, SEARCH_KINDS, searchKindLabel } from '../lib/search'
 import { searchUrl } from '../router/routes'
 import { navigate, useRoute } from '../router/useRoute'
 
@@ -63,15 +64,15 @@ function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
 <template>
   <section class="view">
     <div class="head">
-      <h1>Search</h1>
+      <h1>{{ t('search.title') }}</h1>
       <p v-if="searchable" class="sub">
         <template v-if="!loading && !error">
-          {{ items.length === 1 ? '1 result' : `${items.length}${items.length >= LIMIT ? '+' : ''} results` }} for “{{ query }}”
+          {{ t('search.results', { count: items.length, plus: items.length >= LIMIT ? '+' : '', query }) }}
         </template>
-        <template v-else>“{{ query }}”</template>
+        <template v-else>{{ t('search.quoted', { query }) }}</template>
       </p>
     </div>
-    <div v-if="searchable" class="kinds" role="group" aria-label="Type of results">
+    <div v-if="searchable" class="kinds" role="group" :aria-label="t('search.kindGroup')">
       <button
         v-for="k in SEARCH_KINDS"
         :key="k.id"
@@ -81,7 +82,7 @@ function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
         :aria-pressed="kind === k.id"
         @click="pickKind(k.id)"
       >
-        {{ k.label }}
+        {{ searchKindLabel(k.id) }}
       </button>
     </div>
     <SkippedNotice :spaces="skipped" />
@@ -89,23 +90,23 @@ function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="run">Try again</button>
+      <button type="button" class="btn" @click="run">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="!searchable" class="state">
       <Icon name="search" :size="40" />
-      <p class="big">{{ query === '' ? 'Search your files and folders' : 'Nothing to search for' }}</p>
-      <p>{{ query === '' ? 'Type a name, part of a name or a word from a document in the box above. Press / to jump to it.' : 'Use letters or digits.' }}</p>
+      <p class="big">{{ query === '' ? t('search.prompt') : t('search.noText') }}</p>
+      <p>{{ query === '' ? t('search.promptHint') : t('search.noTextHint') }}</p>
     </div>
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
-      <p>Searching…</p>
+      <p>{{ t('search.searching') }}</p>
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="search" :size="40" />
-      <p class="big">No results for “{{ query }}”</p>
-      <p>Only items already indexed are found: rescan a space if its files changed recently.</p>
+      <p class="big">{{ t('search.none', { query }) }}</p>
+      <p>{{ t('search.noneHint') }}</p>
     </div>
-    <HitList v-else :items="items" :label="`Results for ${query}`" :aria-busy="loading" @favorite-changed="onFavoriteChanged" />
+    <HitList v-else :items="items" :label="t('search.listLabel', { query })":aria-busy="loading" @favorite-changed="onFavoriteChanged" />
   </section>
 </template>
 

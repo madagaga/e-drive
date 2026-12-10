@@ -7,6 +7,7 @@ import type { PhotoItem } from '../api/types'
 import Icon from '../components/Icon.vue'
 import NodeThumb from '../components/NodeThumb.vue'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/drive'
 import { formatDate } from '../lib/format'
 import { photoKey } from '../lib/photoLayout'
 
@@ -47,9 +48,9 @@ async function restore(p: PhotoItem): Promise<void> {
   try {
     await unarchiveNodes([{ space_id: p.space_id, node_id: p.id }])
     items.value = items.value.filter((i) => photoKey(i) !== key)
-    pushToast(`“${p.name}” is back in Photos`, {
+    pushToast(t('archive.back', { name: p.name }), {
       action: {
-        label: 'Undo',
+        label: t('common.undo'),
         run: async () => {
           await archiveNodes([{ space_id: p.space_id, node_id: p.id }])
           await load(true)
@@ -69,34 +70,34 @@ async function restore(p: PhotoItem): Promise<void> {
 <template>
   <section class="view">
     <div class="head">
-      <h1>Archive</h1>
-      <p class="sub">Pictures kept out of the Photos timeline. They are still in your drive and in search.</p>
+      <h1>{{ t('archive.title') }}</h1>
+      <p class="sub">{{ t('archive.sub') }}</p>
     </div>
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load(true)">Try again</button>
+      <button type="button" class="btn" @click="load(true)">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="archive" :size="40" />
-      <p class="big">Nothing archived</p>
+      <p class="big">{{ t('archive.none') }}</p>
     </div>
     <div v-else class="body">
-      <ul class="grid" aria-label="Archived pictures">
+      <ul class="grid" :aria-label="t('archive.list')">
         <li v-for="p in items" :key="photoKey(p)" class="tile">
           <div class="pic"><NodeThumb :space-id="p.space_id" :node-id="p.id" :media="p" /></div>
           <div class="cap">
             <span class="name" :title="p.path">{{ p.name }}</span>
             <span class="date">{{ formatDate(p.taken_at) }}</span>
           </div>
-          <button type="button" class="btn" :disabled="busy.has(photoKey(p))" @click="restore(p)">Unarchive</button>
+          <button type="button" class="btn" :disabled="busy.has(photoKey(p))" @click="restore(p)">{{ t('archive.unarchive') }}</button>
         </li>
       </ul>
       <div v-if="cursor" class="more">
-        <button type="button" class="btn" :disabled="loading" @click="load(false)">{{ loading ? 'Loading…' : 'Load more' }}</button>
+        <button type="button" class="btn" :disabled="loading" @click="load(false)">{{ loading ? t('common.loading') : t('archive.loadMore') }}</button>
       </div>
     </div>
   </section>

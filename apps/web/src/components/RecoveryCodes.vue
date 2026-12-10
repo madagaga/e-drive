@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/auth'
 import Icon from './Icon.vue'
 
 // The one-time recovery codes with "Copy" and "Download .txt". Used after the first-run
@@ -12,14 +13,14 @@ const text = computed(() => props.codes.join('\n'))
 async function copy(): Promise<void> {
   try {
     await navigator.clipboard.writeText(text.value)
-    pushToast('Recovery codes copied', { kind: 'success' })
+    pushToast(t('recovery.copied'), { kind: 'success' })
   } catch {
-    pushToast('Could not copy. Select the codes and copy them manually.', { kind: 'error' })
+    pushToast(t('recovery.copyFailed'), { kind: 'error' })
   }
 }
 
 function download(): void {
-  const blob = new Blob([`e-drive recovery codes\nEach code works once.\n\n${text.value}\n`], { type: 'text/plain' })
+  const blob = new Blob([`${t('recovery.fileHeader')}\n\n${text.value}\n`], { type: 'text/plain' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -33,12 +34,12 @@ function download(): void {
 
 <template>
   <div class="recovery">
-    <ul class="codes" aria-label="Recovery codes">
+    <ul class="codes" :aria-label="t('recovery.list')">
       <li v-for="c in codes" :key="c">{{ c }}</li>
     </ul>
     <div class="row">
-      <button type="button" class="btn" @click="copy"><Icon name="copy" :size="16" />Copy</button>
-      <button type="button" class="btn" @click="download"><Icon name="download" :size="16" />Download .txt</button>
+      <button type="button" class="btn" @click="copy"><Icon name="copy" :size="16" />{{ t('recovery.copy') }}</button>
+      <button type="button" class="btn" @click="download"><Icon name="download" :size="16" />{{ t('recovery.download') }}</button>
     </div>
   </div>
 </template>

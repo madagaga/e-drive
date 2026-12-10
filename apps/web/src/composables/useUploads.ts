@@ -1,5 +1,6 @@
 import { computed, reactive, readonly } from 'vue'
 import { TusAbortError, TusUpload } from '../api/tus'
+import { t } from '../i18n/dialogs'
 
 export type UploadStatus = 'queued' | 'uploading' | 'paused' | 'done' | 'error' | 'canceled'
 
@@ -60,7 +61,7 @@ async function run(it: UploadItem): Promise<void> {
       // pause() / cancel() already set the target status.
     } else {
       it.status = 'error'
-      it.error = e instanceof Error ? e.message : 'Upload failed'
+      it.error = e instanceof Error ? e.message : t('uploads.failed')
     }
   }
   pump()

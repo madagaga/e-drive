@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { t } from '../i18n/auth'
 
 // Six single-digit boxes behaving as one field: typing advances, Backspace goes back,
 // pasting a code fills all the boxes.
@@ -73,7 +74,7 @@ defineExpose({ focus: () => focusBox(props.modelValue.length) })
 
 <template>
   <fieldset class="code" :disabled="disabled">
-    <legend class="visually-hidden">{{ length }}-digit code</legend>
+    <legend class="visually-hidden">{{ t('code.legend', { length }) }}</legend>
     <input
       v-for="(d, i) in digits"
       :key="i"
@@ -85,7 +86,7 @@ defineExpose({ focus: () => focusBox(props.modelValue.length) })
       :autocomplete="i === 0 ? 'one-time-code' : 'off'"
       maxlength="6"
       :value="d"
-      :aria-label="`Digit ${i + 1}`"
+      :aria-label="t('code.digit', { n: i + 1 })"
       @input="onInput($event, i)"
       @keydown="onKeydown($event, i)"
       @paste="onPaste"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ImportProgress } from '../../api/imports'
+import { t } from '../../i18n/import'
 import { progressLine, progressPercent } from '../../lib/imports'
 import Icon from '../Icon.vue'
 
@@ -15,7 +16,7 @@ const percent = computed(() => (props.progress ? progressPercent(props.progress)
   <div class="progress" role="status" aria-live="polite">
     <div class="line">
       <Icon name="refresh" :size="16" />
-      <span>{{ progress ? progressLine(progress) : 'Starting…' }}</span>
+      <span>{{ progress ? progressLine(progress) : t('importProgress.starting') }}</span>
     </div>
     <div class="bar" :class="{ indeterminate: percent === null }" aria-hidden="true">
       <span :style="percent === null ? undefined : { width: `${percent}%` }" />

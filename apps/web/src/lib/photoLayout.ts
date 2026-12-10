@@ -3,6 +3,8 @@
 // the layout is rebuilt for the whole loaded list (20,000 items) on every page or resize.
 
 import type { PhotoMonthCount } from '../api/types'
+import { formatDateStyle, locale } from '../i18n'
+import { t } from '../i18n/photos'
 
 export const TILE_GAP = 4
 export const DAY_HEADER_H = 40
@@ -31,22 +33,27 @@ export function monthKey(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`
 }
 
-/** "Today", "Yesterday", else "Sunday 7 December 2026" (local time). */
+const upperFirst = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** "Today", "Yesterday", else "Sunday 7 December 2026" (local time; other languages: names from Intl). */
 export function dayLabel(d: Date, now: Date): string {
   const key = dayKey(d)
-  if (key === dayKey(now)) return 'Today'
-  if (key === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday'
-  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+  if (key === dayKey(now)) return t('layout.today')
+  if (key === dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return t('layout.yesterday')
+  if (locale.value === 'en') return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
+  return formatDateStyle(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 /** "December 2026" for month 1-12. */
 export function monthLabel(year: number, month: number): string {
-  return `${MONTHS[month - 1] ?? ''} ${year}`
+  if (locale.value === 'en') return `${MONTHS[month - 1] ?? ''} ${year}`
+  return upperFirst(formatDateStyle(new Date(year, month - 1, 1), { month: 'long', year: 'numeric' }))
 }
 
 /** Short month name for the scrubber ("Dec"). */
 export function monthShort(month: number): string {
-  return (MONTHS[month - 1] ?? '').slice(0, 3)
+  if (locale.value === 'en') return (MONTHS[month - 1] ?? '').slice(0, 3)
+  return upperFirst(formatDateStyle(new Date(2000, month - 1, 1), { month: 'short' }))
 }
 
 /** RFC 3339 instant that starts the next month (local time): the `before` parameter that lands on that month. */

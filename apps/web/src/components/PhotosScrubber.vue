@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
 import type { PhotoMonthCount } from '../api/types'
+import { t } from '../i18n/photos'
 import { monthShort, scrubEntries, sectionAtTop, type ScrubEntry } from '../lib/photoLayout'
 import { photosStateKey } from './photosState'
 
@@ -73,7 +74,7 @@ function onKey(ev: MouseEvent, e: ScrubEntry): void {
 </script>
 
 <template>
-  <nav v-if="months.length > 0" class="rail" aria-label="Jump to a date">
+  <nav v-if="months.length > 0" class="rail" :aria-label="t('scrubber.jump')">
     <div class="track" @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp">
       <button
         v-for="e in entries"
@@ -85,7 +86,7 @@ function onKey(ev: MouseEvent, e: ScrubEntry): void {
         :data-year="e.year"
         :data-month="e.month"
         :aria-current="isActive(e) ? 'true' : undefined"
-        :title="`${e.count} item${e.count === 1 ? '' : 's'}`"
+        :title="t('photos.items', { count: e.count })"
         @click="onKey($event, e)"
       >
         {{ e.kind === 'year' ? e.year : monthShort(e.month) }}

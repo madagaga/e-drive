@@ -18,6 +18,7 @@ import SidebarNav from './SidebarNav.vue'
 import UploadPanel from './UploadPanel.vue'
 import type { Space } from '../api/types'
 import { getVersion } from '../api/client'
+import { t } from '../i18n/shell'
 
 const { path } = useRoute()
 const { initial } = useProfile()
@@ -35,13 +36,12 @@ getVersion()
   .then((v) => (version.value = v.version))
   .catch(() => (version.value = ''))
 
-const themeItems: MenuItem[] = [
-  { id: 'system', label: 'System', icon: 'monitor' },
-  { id: 'light', label: 'Light', icon: 'sun' },
-  { id: 'dark', label: 'Dark', icon: 'moon' },
-]
-
 function openThemeMenu(e: MouseEvent): void {
+  const themeItems: MenuItem[] = [
+    { id: 'system', label: t('shell.themeSystem'), icon: 'monitor' },
+    { id: 'light', label: t('shell.themeLight'), icon: 'sun' },
+    { id: 'dark', label: t('shell.themeDark'), icon: 'moon' },
+  ]
   const items = themeItems.map((i) => ({ ...i, checked: theme.value === i.id }))
   openBelow(e.currentTarget as HTMLElement, items, (id) => (theme.value = id as ThemeMode), true)
 }
@@ -50,8 +50,8 @@ function openAccountMenu(e: MouseEvent): void {
   openBelow(
     e.currentTarget as HTMLElement,
     [
-      { id: 'settings', label: 'Settings', icon: 'settings' },
-      { id: 'logout', label: 'Sign out', icon: 'logout', separator: true },
+      { id: 'settings', label: t('shell.settings'), icon: 'settings' },
+      { id: 'logout', label: t('shell.signOut'), icon: 'logout', separator: true },
     ],
     (id) => (id === 'settings' ? navigate(settingsUrl()) : void signOut()),
     true,
@@ -69,7 +69,7 @@ function themeIcon(): IconName {
 
 <template>
   <div class="shell">
-    <a class="skip" href="#main">Skip to content</a>
+    <a class="skip" href="#main">{{ t('shell.skip') }}</a>
     <div v-if="navOpen" class="scrim" @click="navOpen = false" />
     <aside class="side" :class="{ open: navOpen }">
       <div class="brand">
@@ -83,16 +83,16 @@ function themeIcon(): IconName {
 
     <div class="col">
       <header class="top">
-        <button type="button" class="icon-btn burger" aria-label="Open navigation" @click="navOpen = true">
+        <button type="button" class="icon-btn burger" :aria-label="t('shell.openNav')" @click="navOpen = true">
           <Icon name="menu" :size="20" />
         </button>
         <SearchBox />
         <div class="grow" />
         <NotificationBell />
-        <button type="button" class="icon-btn round" aria-haspopup="menu" aria-label="Theme" @click="openThemeMenu">
+        <button type="button" class="icon-btn round" aria-haspopup="menu" :aria-label="t('shell.theme')" @click="openThemeMenu">
           <Icon :name="themeIcon()" :size="20" />
         </button>
-        <button type="button" class="avatar" aria-haspopup="menu" aria-label="Account" @click="openAccountMenu">{{ initial }}</button>
+        <button type="button" class="avatar" aria-haspopup="menu" :aria-label="t('shell.account')" @click="openAccountMenu">{{ initial }}</button>
       </header>
       <main id="main" class="panel" tabindex="-1">
         <slot />

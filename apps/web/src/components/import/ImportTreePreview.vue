@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ImportReport } from '../../api/imports'
+import { t } from '../../i18n/import'
 import { buildTree } from '../../lib/imports'
 import ImportTreeFolder from './ImportTreeFolder.vue'
 
@@ -14,13 +15,13 @@ const roots = computed(() => buildTree(props.report.tree ?? []))
   <section v-if="roots.length" class="preview">
     <button type="button" class="head" :aria-expanded="open" aria-controls="import-tree" @click="open = !open">
       <span class="chev" aria-hidden="true">{{ open ? '▾' : '▸' }}</span>
-      Preview of the folders
+      {{ t('importTree.preview') }}
     </button>
     <div v-if="open" id="import-tree">
       <ul class="tree">
         <ImportTreeFolder v-for="r in roots" :key="r.id" :folder="r" open />
       </ul>
-      <p v-if="report.tree_truncated" class="note">Only the first levels are shown.</p>
+      <p v-if="report.tree_truncated" class="note">{{ t('importTree.truncated') }}</p>
     </div>
   </section>
 </template>

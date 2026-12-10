@@ -25,8 +25,8 @@ import NodeThumb from '../components/NodeThumb.vue'
 import { markDuplicatesSeen, refreshDuplicates, useDuplicates } from '../composables/useDuplicates'
 import { useSpaces } from '../composables/useSpaces'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/duplicates'
 import {
-  TRASH_NOTE,
   batchPreviewText,
   canArchive,
   choiceOf,
@@ -40,6 +40,7 @@ import {
   memberRef,
   reclaimableText,
   toggleKeep,
+  trashNote,
 } from '../lib/duplicates'
 import { formatDateTime, formatSize } from '../lib/format'
 import { hiddenUrl } from '../router/routes'
@@ -133,14 +134,14 @@ function removeGroup(id: string): void {
 
 async function undoTrash(items: TrashedCopy[]): Promise<void> {
   let failed = 0
-  for (const t of items) {
+  for (const copy of items) {
     try {
-      await restoreTrashItem(t.space_id, t.trash_id)
+      await restoreTrashItem(copy.space_id, copy.trash_id)
     } catch {
       failed++
     }
   }
-  if (failed > 0) pushToast(`${failed} could not be restored from the trash`, { kind: 'error' })
+  if (failed > 0) pushToast(t('duplicates.restoreFailed', { count: failed }), { kind: 'error' })
   await load(true)
   void refreshDuplicates()
 }
@@ -163,10 +164,10 @@ function sendToTrash(): Promise<void> {
   if (!g || !c || c.discarded.length === 0) return Promise.resolve()
   return run(async () => {
     const res = await keepDuplicates(g.id, c.kept.map(memberRef))
-    if (res.failed.length > 0) pushToast(`${res.failed.length} could not be moved: ${res.failed[0]?.error ?? ''}`.trimEnd(), { kind: 'error' })
+    if (res.failed.length > 0) pushToast(t('duplicates.moveFailed', { count: res.failed.length, error: res.failed[0]?.error ?? '' }).trimEnd(), { kind: 'error' })
     if (res.trashed.length > 0) {
       const n = res.trashed.length
-      pushToast(`${n === 1 ? '1 copy' : `${n} copies`} moved to the trash`, { kind: 'success', action: { label: 'Undo', run: () => undoTrash(res.trashed) } })
+      pushToast(t('duplicates.movedToTrash', { count: n }), { kind: 'success', action: { label: t('duplicates.undo'), run: () => undoTrash(res.trashed) } })
       removeGroup(g.id)
     }
   })
@@ -177,7 +178,7 @@ function keepAll(): Promise<void> {
   if (!g) return Promise.resolve()
   return run(async () => {
     await dismissDuplicates(g.id)
-    pushToast('Kept as they are. They come back only if a new identical file joins.')
+    pushToast(t('duplicates.keptAsTheyAre'))
     removeGroup(g.id)
   })
 }
@@ -191,10 +192,9 @@ function flagDiscarded(kind: 'hide' | 'archive'): Promise<void> {
     if (kind === 'hide') await maskNodes(refs)
     else await archiveNodes(refs)
     const n = refs.length
-    const what = n === 1 ? '1 file' : `${n} files`
-    pushToast(kind === 'hide' ? `${what} hidden (still on disk)` : `${what} archived`, {
+    pushToast(t(kind === 'hide' ? 'duplicates.hiddenToast' : 'duplicates.archivedToast', { count: n }), {
       action: {
-        label: 'Undo',
+        label: t('duplicates.undo'),
         run: async () => {
           await (kind === 'hide' ? unmaskNodes(refs) : unarchiveNodes(refs))
           await load(true)
@@ -212,7 +212,7 @@ async function openBatch(): Promise<void> {
   await run(async () => {
     const preview = await applySuggestions({ type: type.value, space: spaceFilter.value || undefined, dryRun: true })
     if (preview.groups === 0) {
-      pushToast('There is no exact group to apply suggestions to.')
+      pushToast(t('duplicates.noExactGroup'))
       return
     }
     batch.value = preview
@@ -232,16 +232,16 @@ async function applyBatch(): Promise<void> {
   } finally {
     if (trashed.length > 0) {
       const n = trashed.length
-      pushToast(`${n === 1 ? '1 copy' : `${n} copies`} moved to the trash`, { kind: 'success', timeout: 15000, action: { label: 'Undo', run: () => undoTrash(trashed) } })
+      pushToast(t('duplicates.movedToTrash', { count: n }), { kind: 'success', timeout: 15000, action: { label: t('duplicates.undo'), run: () => undoTrash(trashed) } })
     }
-    if (failed > 0) pushToast(`${failed} files were left alone (read-only space or changed since the analysis)`, { kind: 'error' })
+    if (failed > 0) pushToast(t('duplicates.leftAlone', { count: failed }), { kind: 'error' })
     await load(true)
     void refreshDuplicates()
   }
 }
 
 function when(m: DuplicateMember): string {
-  return m.taken_at ? formatDateTime(m.taken_at) : `${formatDateTime(m.mtime)} (file date)`
+  return m.taken_at ? formatDateTime(m.taken_at) : t('duplicates.fileDate', { date: formatDateTime(m.mtime) })
 }
 
 const showBatch = computed(() => tab.value === 'exact' && (summary.value?.exact_groups ?? 0) > 0)
@@ -252,62 +252,62 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
   <section class="view">
     <div class="head">
       <div class="titles">
-        <h1>Duplicates</h1>
+        <h1>{{ t('duplicates.title') }}</h1>
         <p class="sub">
           <template v-if="summary">
             <strong>{{ headerLine(summary) }}</strong>
-            <span v-if="analysing"> · analysing {{ summary.pending_fingerprints }} files…</span>
+            <span v-if="analysing"> · {{ t('duplicates.analysing', { count: summary.pending_fingerprints }) }}</span>
           </template>
-          <span v-else>Loading…</span>
+          <span v-else>{{ t('duplicates.loading') }}</span>
         </p>
       </div>
       <div class="head-actions">
-        <a :href="hiddenUrl()" class="btn" @click="onLinkClick($event, hiddenUrl())"><Icon name="hide" :size="16" />Hidden items</a>
+        <a :href="hiddenUrl()" class="btn" @click="onLinkClick($event, hiddenUrl())"><Icon name="hide" :size="16" />{{ t('duplicates.hidden') }}</a>
         <button v-if="showBatch" type="button" class="btn" :disabled="busy" @click="openBatch">
-          Apply suggestions to the {{ summary?.exact_groups }} exact {{ summary?.exact_groups === 1 ? 'group' : 'groups' }}…
+          {{ t('duplicates.applyAll', { count: summary?.exact_groups ?? 0 }) }}
         </button>
       </div>
     </div>
 
     <div class="panes">
       <div class="list-pane">
-        <div role="tablist" aria-label="Kind of duplicates" class="tabs">
+        <div role="tablist" :aria-label="t('duplicates.kindAria')" class="tabs">
           <button type="button" role="tab" :aria-selected="tab === 'exact'" :class="{ on: tab === 'exact' }" @click="tab = 'exact'">
-            Exact · {{ summary?.exact_groups ?? 0 }}
+            {{ t('duplicates.tabExact', { count: summary?.exact_groups ?? 0 }) }}
           </button>
           <button type="button" role="tab" :aria-selected="tab === 'similar'" :class="{ on: tab === 'similar' }" @click="tab = 'similar'">
-            Similar · {{ summary?.similar_groups ?? 0 }}
+            {{ t('duplicates.tabSimilar', { count: summary?.similar_groups ?? 0 }) }}
           </button>
         </div>
         <div class="filters">
-          <label class="visually-hidden" for="dup-type">Type</label>
+          <label class="visually-hidden" for="dup-type">{{ t('duplicates.type') }}</label>
           <select id="dup-type" v-model="type" class="chip">
-            <option value="all">All files</option>
-            <option value="photos">Photos and videos</option>
-            <option value="documents">Documents</option>
+            <option value="all">{{ t('duplicates.typeAll') }}</option>
+            <option value="photos">{{ t('duplicates.typePhotos') }}</option>
+            <option value="documents">{{ t('duplicates.typeDocuments') }}</option>
           </select>
-          <label class="visually-hidden" for="dup-space">Space</label>
+          <label class="visually-hidden" for="dup-space">{{ t('duplicates.space') }}</label>
           <select id="dup-space" v-model="spaceFilter" class="chip">
-            <option value="">All spaces</option>
+            <option value="">{{ t('duplicates.allSpaces') }}</option>
             <option v-for="s in spaces" :key="s.id" :value="s.id">{{ s.name }}</option>
           </select>
-          <span class="chip static">Biggest gain first</span>
+          <span class="chip static">{{ t('duplicates.biggest') }}</span>
         </div>
 
         <div v-if="error" class="state" role="alert">
           <Icon name="alert" :size="28" />
           <p>{{ error }}</p>
-          <button type="button" class="btn" @click="load(true)">Try again</button>
+          <button type="button" class="btn" @click="load(true)">{{ t('duplicates.tryAgain') }}</button>
         </div>
         <div v-else-if="loading && groups.length === 0" class="state" aria-busy="true">
           <Icon name="refresh" :size="24" class="spin" />
         </div>
         <div v-else-if="groups.length === 0" class="state">
           <Icon name="copy" :size="36" />
-          <p class="big">{{ analysing ? 'Still looking…' : 'No duplicates to review' }}</p>
-          <p v-if="tab === 'similar'">Pictures that look alike show up once their previews are ready.</p>
+          <p class="big">{{ analysing ? t('duplicates.stillLooking') : t('duplicates.nothingToReview') }}</p>
+          <p v-if="tab === 'similar'">{{ t('duplicates.similarHint') }}</p>
         </div>
-        <ul v-else class="groups" aria-label="Groups of duplicates">
+        <ul v-else class="groups" :aria-label="t('duplicates.groupsAria')">
           <li v-for="g in groups" :key="g.id">
             <button type="button" class="grp" :class="{ sel: selected?.id === g.id }" :aria-current="selected?.id === g.id ? 'true' : undefined" @click="selectedId = g.id">
               <span class="gthumb" aria-hidden="true">
@@ -322,25 +322,27 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
             </button>
           </li>
           <li v-if="cursor" class="more">
-            <button type="button" class="btn" :disabled="loading" @click="load(false)">{{ loading ? 'Loading…' : 'Load more' }}</button>
+            <button type="button" class="btn" :disabled="loading" @click="load(false)">{{ loading ? t('duplicates.loading') : t('duplicates.loadMore') }}</button>
           </li>
         </ul>
       </div>
 
-      <section v-if="selected && choice" class="detail" :aria-label="`Group: ${groupName(selected)}`">
+      <section v-if="selected && choice" class="detail" :aria-label="t('duplicates.groupAria', { name: groupName(selected) })">
         <div class="dhead">
           <div class="dtitle">
             <span class="dsub">
-              Group {{ selectedIndex + 1 }} of {{ total }}
-              <template v-if="selected.similarity !== null"> · similar at {{ selected.similarity }}%</template>
-              <template v-else> · identical content</template>
+              {{
+                selected.similarity !== null
+                  ? t('duplicates.groupSimilar', { n: selectedIndex + 1, total, pct: selected.similarity })
+                  : t('duplicates.groupIdentical', { n: selectedIndex + 1, total })
+              }}
             </span>
-            <h2>{{ groupName(selected) }} — {{ selected.members.length }} {{ selected.kind === 'exact' ? 'copies' : 'versions' }}</h2>
+            <h2>{{ t(selected.kind === 'exact' ? 'duplicates.titleCopies' : 'duplicates.titleVersions', { name: groupName(selected), count: selected.members.length }) }}</h2>
           </div>
-          <button type="button" class="icon-btn bordered" aria-label="Previous group" :disabled="selectedIndex <= 0" @click="go(-1)">
+          <button type="button" class="icon-btn bordered" :aria-label="t('duplicates.prev')" :disabled="selectedIndex <= 0" @click="go(-1)">
             <Icon name="chevronLeft" :size="18" />
           </button>
-          <button type="button" class="icon-btn bordered" aria-label="Next group" :disabled="selectedIndex >= groups.length - 1" @click="go(1)">
+          <button type="button" class="icon-btn bordered" :aria-label="t('duplicates.next')" :disabled="selectedIndex >= groups.length - 1" @click="go(1)">
             <Icon name="chevronRight" :size="18" />
           </button>
         </div>
@@ -350,7 +352,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
             <div class="preview">
               <NodeThumb v-if="m.media" :space-id="m.space_id" :node-id="m.id" :media="m.media" />
               <FileIcon v-else :name="m.name" size="lg" />
-              <span v-if="m.suggested" class="badge">Suggested original</span>
+              <span v-if="m.suggested" class="badge">{{ t('duplicates.suggested') }}</span>
             </div>
             <div class="cbody">
               <button
@@ -358,29 +360,29 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
                 class="pickbtn"
                 :class="{ on: keep.has(memberKey(m)) }"
                 :aria-pressed="keep.has(memberKey(m))"
-                :aria-label="`${keep.has(memberKey(m)) ? 'Keep' : 'Trash'} ${m.name}`"
+                :aria-label="t(keep.has(memberKey(m)) ? 'duplicates.keepAria' : 'duplicates.trashAria', { name: m.name })"
                 @click="setChoice(memberKey(m))"
               >
-                <span class="dot" aria-hidden="true" />{{ keep.has(memberKey(m)) ? 'Keep' : 'Trash' }}
+                <span class="dot" aria-hidden="true" />{{ keep.has(memberKey(m)) ? t('duplicates.keep') : t('duplicates.trash') }}
               </button>
-              <p v-if="m.reason" class="why">{{ m.reason }}<template v-if="m.favorite"> · favourite</template><template v-if="m.albums > 0"> · in {{ m.albums }} {{ m.albums === 1 ? 'album' : 'albums' }}</template></p>
+              <p v-if="m.reason" class="why">{{ m.reason }}<template v-if="m.favorite"> · {{ t('duplicates.favourite') }}</template><template v-if="m.albums > 0"> · {{ t('duplicates.inAlbums', { count: m.albums }) }}</template></p>
               <dl>
-                <dt>Name</dt>
+                <dt>{{ t('duplicates.name') }}</dt>
                 <dd>{{ m.name }}</dd>
-                <dt>Path</dt>
+                <dt>{{ t('duplicates.path') }}</dt>
                 <dd>{{ m.space_name }} › {{ m.path }}</dd>
-                <dt>Size</dt>
+                <dt>{{ t('duplicates.size') }}</dt>
                 <dd>{{ formatSize(m.size) }}</dd>
                 <template v-if="m.media">
-                  <dt>Dimensions</dt>
+                  <dt>{{ t('duplicates.dimensions') }}</dt>
                   <dd>{{ dimensionsText(m) }}</dd>
-                  <dt>Taken</dt>
+                  <dt>{{ t('duplicates.taken') }}</dt>
                   <dd>{{ when(m) }}</dd>
-                  <dt>Camera</dt>
+                  <dt>{{ t('duplicates.camera') }}</dt>
                   <dd>{{ m.camera ?? '—' }}<template v-if="m.has_gps"> · GPS</template></dd>
                 </template>
                 <template v-else>
-                  <dt>Modified</dt>
+                  <dt>{{ t('duplicates.modified') }}</dt>
                   <dd>{{ formatDateTime(m.mtime) }}</dd>
                 </template>
               </dl>
@@ -391,17 +393,17 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
         <div class="foot">
           <div class="fsum">
             <span class="fmain">{{ choiceSummary(choice) }}</span>
-            <span class="fnote">{{ TRASH_NOTE }} {{ selected.kind === 'similar' && selected.reclaimable_bytes > 0 ? `Estimated gain of the group: ${reclaimableText(selected.reclaimable_bytes)}.` : '' }}</span>
+            <span class="fnote">{{ trashNote() }} {{ selected.kind === 'similar' && selected.reclaimable_bytes > 0 ? t('duplicates.estimated', { size: reclaimableText(selected.reclaimable_bytes) }) : '' }}</span>
           </div>
-          <button type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0" title="Hide the other copies from e-drive (they stay on disk)" @click="flagDiscarded('hide')">
-            Hide
+          <button type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0" :title="t('duplicates.hideTitle')" @click="flagDiscarded('hide')">
+            {{ t('duplicates.hide') }}
           </button>
-          <button v-if="canArchive(selected)" type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0" title="Take the other copies out of the Photos timeline" @click="flagDiscarded('archive')">
-            Archive
+          <button v-if="canArchive(selected)" type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0" :title="t('duplicates.archiveTitle')" @click="flagDiscarded('archive')">
+            {{ t('duplicates.archive') }}
           </button>
-          <button type="button" class="btn" :disabled="busy" @click="keepAll">Keep all · don't remind me</button>
+          <button type="button" class="btn" :disabled="busy" @click="keepAll">{{ t('duplicates.keepAll') }}</button>
           <button type="button" class="btn btn-primary" :disabled="busy || choice.discarded.length === 0" @click="sendToTrash">
-            {{ choice.discarded.length === 0 ? 'Nothing to trash' : `Send ${choice.discarded.length} to the trash` }}
+            {{ choice.discarded.length === 0 ? t('duplicates.nothingToTrash') : t('duplicates.sendToTrash', { count: choice.discarded.length }) }}
           </button>
         </div>
       </section>
@@ -409,13 +411,13 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
 
     <ConfirmDialog
       v-if="batch"
-      title="Apply the suggestions?"
-      :confirm="`Move ${batch.files} ${batch.files === 1 ? 'copy' : 'copies'} to the trash`"
+      :title="t('duplicates.confirmTitle')"
+      :confirm="t('duplicates.confirmMove', { count: batch.files })"
       :action="applyBatch"
       @close="batch = null"
     >
       <p>{{ batchPreviewText(batch) }}</p>
-      <p class="note">Every file is checked again just before it is moved, and one copy of each group always stays. {{ TRASH_NOTE }}</p>
+      <p class="note">{{ t('duplicates.confirmNote') }} {{ trashNote() }}</p>
     </ConfirmDialog>
   </section>
 </template>

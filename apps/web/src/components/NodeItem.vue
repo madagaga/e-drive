@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FsNode } from '../api/types'
+import { t } from '../i18n/drive'
 import { formatDate, formatDateTime, formatSize } from '../lib/format'
 import FileIcon from './FileIcon.vue'
 import Icon from './Icon.vue'
@@ -37,7 +38,7 @@ const emit = defineEmits<{
       <span class="c-name">
         <FileIcon :name="node.name" :folder="node.kind === 'folder'" size="sm" />
         <span class="name" :title="node.name">{{ node.name }}</span>
-        <span v-if="node.favorite" class="fav" title="Favourite"><Icon name="star" :size="14" filled /><span class="visually-hidden">Favourite</span></span>
+        <span v-if="node.favorite" class="fav" :title="t('common.favourite')"><Icon name="star" :size="14" filled /><span class="visually-hidden">{{ t('common.favourite') }}</span></span>
       </span>
       <span class="c-size">{{ node.kind === 'folder' ? '—' : formatSize(node.size) }}</span>
       <span class="c-date">{{ formatDateTime(node.mtime) }}</span>
@@ -49,7 +50,7 @@ const emit = defineEmits<{
         <span class="name" :title="node.name">{{ node.name }}</span>
         <span class="meta">{{ formatDate(node.mtime) }}</span>
       </span>
-      <span v-if="node.favorite" class="fav" title="Favourite"><Icon name="star" :size="14" filled /><span class="visually-hidden">Favourite</span></span>
+      <span v-if="node.favorite" class="fav" :title="t('common.favourite')"><Icon name="star" :size="14" filled /><span class="visually-hidden">{{ t('common.favourite') }}</span></span>
     </template>
 
     <template v-else>
@@ -57,7 +58,7 @@ const emit = defineEmits<{
         <FileIcon :name="node.name" size="md" />
         <NodeThumb v-if="spaceId && node.media" :space-id="spaceId" :node-id="node.id" :media="node.media" />
       </span>
-      <span v-if="node.favorite" class="fav" title="Favourite"><Icon name="star" :size="14" filled /><span class="visually-hidden">Favourite</span></span>
+      <span v-if="node.favorite" class="fav" :title="t('common.favourite')"><Icon name="star" :size="14" filled /><span class="visually-hidden">{{ t('common.favourite') }}</span></span>
       <span class="stack pad">
         <span class="name" :title="node.name">{{ node.name }}</span>
         <span class="meta">{{ formatSize(node.size) }} · {{ formatDate(node.mtime) }}</span>

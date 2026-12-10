@@ -1,29 +1,33 @@
-const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const
+import { formatDateStyle, formatNumber, locale } from '../i18n'
 
-/** "412 KB", "1.2 MB" (powers of 1024). */
+const UNITS = {
+  en: ['B', 'KB', 'MB', 'GB', 'TB'],
+  fr: ['o', 'Ko', 'Mo', 'Go', 'To'],
+} as const
+
+/** "412 KB", "1.2 MB" (powers of 1024); "412 Ko", "1,2 Mo" in French. */
 export function formatSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return ''
   let v = bytes
   let i = 0
-  while (v >= 1024 && i < UNITS.length - 1) {
+  while (v >= 1024 && i < UNITS.en.length - 1) {
     v /= 1024
     i++
   }
   const digits = i === 0 || v >= 100 ? 0 : 1
-  return `${v.toFixed(digits)} ${UNITS[i]}`
+  const num = formatNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false })
+  // French puts a no-break space between the number and the unit.
+  return `${num}${locale.value === 'fr' ? '\u00a0' : ' '}${UNITS[locale.value][i]}`
 }
-
-const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function formatDate(iso: string): string {
   const t = Date.parse(iso)
-  return Number.isNaN(t) ? '' : dateFmt.format(t)
+  return Number.isNaN(t) ? '' : formatDateStyle(t, { dateStyle: 'medium' })
 }
 
 export function formatDateTime(iso: string): string {
   const t = Date.parse(iso)
-  return Number.isNaN(t) ? '' : dateTimeFmt.format(t)
+  return Number.isNaN(t) ? '' : formatDateStyle(t, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /** "1:05" or "14 min" style countdown for lockouts. */

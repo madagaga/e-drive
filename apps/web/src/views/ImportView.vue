@@ -13,13 +13,14 @@ import SettingsCard from '../components/settings/SettingsCard.vue'
 import { importSkipPrepare } from '../composables/usePrefs'
 import { useLoader } from '../composables/useLoader'
 import { pushToast } from '../composables/useToasts'
-import { buildRequest, defaultForm, validateImportDestination, validateImportSource } from '../lib/imports'
+import { t } from '../i18n/import'
+import { buildRequest, defaultForm, statusWord, validateImportDestination, validateImportSource } from '../lib/imports'
 
 // Import: the overview (running job, history) and a five-step wizard. Nothing is written before the last step: step 4
 // only checks (a dry run), step 5 imports for real and keeps going on the server if the page is closed. Step 1 is an
 // optional how-to for a Google Takeout.
 
-const STEPS = ['Help', 'Source', 'Destination', 'Check', 'Import'] as const
+const stepLabels = computed(() => [t('importView.step.help'), t('importView.step.source'), t('importView.step.destination'), t('importView.step.check'), t('importView.step.import')])
 
 /** A job started by the wizard; `sig` identifies the choices it was started with. */
 interface Tracked {
@@ -75,23 +76,23 @@ onBeforeUnmount(() => {
 
 // A job of the wizard that left the running state is read once more, for its full report.
 const settling = new Set<string>()
-function settle(t: Tracked | null, current: ImportJob | null, set: (j: ImportJob) => void): void {
-  if (t === null || current !== null || settling.has(t.id)) return
-  const listed = data.value?.jobs.find((j) => j.id === t.id)
-  if (!listed || listed.status === 'running' || data.value?.running?.job_id === t.id) return
-  settling.add(t.id)
-  getImport(t.id)
+function settle(tr: Tracked | null, current: ImportJob | null, set: (j: ImportJob) => void): void {
+  if (tr === null || current !== null || settling.has(tr.id)) return
+  const listed = data.value?.jobs.find((j) => j.id === tr.id)
+  if (!listed || listed.status === 'running' || data.value?.running?.job_id === tr.id) return
+  settling.add(tr.id)
+  getImport(tr.id)
     .then(set)
     .catch(() => set(listed))
-    .finally(() => settling.delete(t.id))
+    .finally(() => settling.delete(tr.id))
 }
 watch([data, check, run, checkJob, runJob], () => {
   settle(check.value, checkJob.value, (j) => (checkJob.value = j))
   settle(run.value, runJob.value, (j) => (runJob.value = j))
 })
 
-function progressOf(t: Tracked | null) {
-  return t !== null && data.value?.running?.job_id === t.id ? data.value.running : null
+function progressOf(tr: Tracked | null) {
+  return tr !== null && data.value?.running?.job_id === tr.id ? data.value.running : null
 }
 
 // ---- Overview ---------------------------------------------------------------------------------
@@ -153,7 +154,7 @@ async function startRun(): Promise<void> {
   try {
     const { id } = await startImport(buildRequest(form, false))
     run.value = { id, sig: '' }
-    pushToast('Import started', { kind: 'success' })
+    pushToast(t('importView.started'), { kind: 'success' })
     await reload()
   } catch (e) {
     actionError.value = describeError(e)
@@ -215,8 +216,8 @@ const spaceList = computed(() => spaces.value ?? [])
 <template>
   <section class="view">
     <div class="head">
-      <h1>Import</h1>
-      <p class="sub">Bring in files from a link, a drive or a folder of the server, or a Google Takeout.</p>
+      <h1>{{ t('importView.title') }}</h1>
+      <p class="sub">{{ t('importView.subtitle') }}</p>
     </div>
 
     <div class="body">
@@ -224,33 +225,33 @@ const spaceList = computed(() => spaces.value ?? [])
         <div v-if="error" class="alert alert-error" role="alert">
           <Icon name="alert" />
           <span>{{ error }}</span>
-          <button type="button" class="btn" @click="reload()">Try again</button>
+          <button type="button" class="btn" @click="reload()">{{ t('importView.tryAgain') }}</button>
         </div>
-        <p v-else-if="loading && data === null" class="muted" role="status">Loading…</p>
+        <p v-else-if="loading && data === null" class="muted" role="status">{{ t('importView.loading') }}</p>
 
         <template v-if="data && !wizard">
-          <SettingsCard v-if="running" :title="running.dry_run ? 'Check in progress' : 'Import in progress'">
+          <SettingsCard v-if="running" :title="running.dry_run ? t('importView.checkRunning') : t('importView.importRunning')">
             <ImportProgress :progress="running" />
             <div class="btns">
-              <button type="button" class="btn" :disabled="busy" @click="stop"><Icon name="x" :size="16" />Cancel</button>
+              <button type="button" class="btn" :disabled="busy" @click="stop"><Icon name="x" :size="16" />{{ t('importView.cancel') }}</button>
             </div>
             <p v-if="actionError" class="err" role="alert">{{ actionError }}</p>
-            <p class="hint">A canceled import keeps what it did and can be resumed from the history.</p>
+            <p class="hint">{{ t('importView.cancelHint') }}</p>
           </SettingsCard>
 
           <div class="btns">
             <button type="button" class="btn btn-primary" :disabled="running !== null" @click="openWizard">
-              <Icon name="download" :size="16" />New import
+              <Icon name="download" :size="16" />{{ t('importView.newImport') }}
             </button>
           </div>
-          <p v-if="running" class="hint">An import is under way: a new one can start when it is finished.</p>
+          <p v-if="running" class="hint">{{ t('importView.underway') }}</p>
 
           <ImportHistory :jobs="data.jobs" :running="running !== null" @changed="reload()" />
         </template>
 
         <template v-if="data && wizard">
-          <ol class="steps" aria-label="Steps">
-            <li v-for="(label, i) in STEPS" :key="label" class="stepi" :class="{ cur: step === i + 1, done: step > i + 1 }" :aria-current="step === i + 1 ? 'step' : undefined">
+          <ol class="steps" :aria-label="t('importView.steps')">
+            <li v-for="(label, i) in stepLabels" :key="i" class="stepi" :class="{ cur: step === i + 1, done: step > i + 1 }" :aria-current="step === i + 1 ? 'step' : undefined">
               <span class="num">
                 <Icon v-if="step > i + 1" name="check" :size="14" />
                 <template v-else>{{ i + 1 }}</template>
@@ -260,19 +261,17 @@ const spaceList = computed(() => spaces.value ?? [])
           </ol>
 
           <!-- 1. Help -->
-          <SettingsCard v-if="step === 1" title="1. Importing from Google?" description="Optional: how to get your Google Photos and Drive out of Google.">
+          <SettingsCard v-if="step === 1" :title="t('importView.s1Title')" :description="t('importView.s1Description')">
             <ul class="notes">
-              <li>
-                Ask Google for your data at <span class="mono">takeout.google.com</span>, choose <em>Google Photos</em> and <em>Drive</em>, and pick .zip archives of 50 GB at most. Download them all: a Takeout comes in numbered parts.
-              </li>
-              <li>Put the archives in the import folder of this server (or paste a direct download link). They are read where they are, never extracted to disk. e-drive recognizes a Takeout by itself and keeps its dates, places and albums.</li>
-              <li>An interrupted import is resumed where it stopped. Nothing is ever deleted at Google, and e-drive never asks for your Google password.</li>
+              <li>{{ t('importView.s1Note1') }}</li>
+              <li>{{ t('importView.s1Note2') }}</li>
+              <li>{{ t('importView.s1Note3') }}</li>
             </ul>
-            <label class="radio"><input v-model="importSkipPrepare" type="checkbox" /><span>Skip this step next time</span></label>
+            <label class="radio"><input v-model="importSkipPrepare" type="checkbox" /><span>{{ t('importView.skip') }}</span></label>
           </SettingsCard>
 
           <!-- 2. Source -->
-          <SettingsCard v-else-if="step === 2" title="2. Where are the files?">
+          <SettingsCard v-else-if="step === 2" :title="t('importView.s2Title')">
             <ImportSourcePicker :form="form" :settings="data.settings" :disabled="false" />
             <p v-if="sourceProblem" class="hint" role="status">{{ sourceProblem }}</p>
           </SettingsCard>
@@ -280,61 +279,61 @@ const spaceList = computed(() => spaces.value ?? [])
           <!-- 3. Destination -->
           <SettingsCard
             v-else-if="step === 3"
-            title="3. Where should it go?"
-            description="Pick a folder; the files are copied into it with their folders. Dates, places and albums are kept in e-drive's database; nothing is written next to your files."
+            :title="t('importView.s3Title')"
+            :description="t('importView.s3Description')"
           >
             <ImportDestination :form="form" :spaces="spaceList" :disabled="false" :import-writable="data.settings.writable" />
             <p v-if="destinationProblem" class="hint" role="status">{{ destinationProblem }}</p>
           </SettingsCard>
 
           <!-- 4. Check -->
-          <SettingsCard v-else-if="step === 4" title="4. Check" description="Check reads the whole source and writes nothing: it tells you what would be imported, what is already there, and whether there is room.">
+          <SettingsCard v-else-if="step === 4" :title="t('importView.s4Title')" :description="t('importView.s4Description')">
             <ImportProgress v-if="busy || checking" :progress="progressOf(check)" />
             <p v-if="actionError" class="err" role="alert">{{ actionError }}</p>
             <template v-if="checkJob">
               <div v-if="checkJob.status !== 'done'" class="alert alert-error" role="alert">
                 <Icon name="alert" />
-                <span>The check did not finish ({{ checkJob.status }}). {{ checkJob.error ?? '' }}</span>
+                <span>{{ t('importView.checkFailed', { status: statusWord(checkJob.status) }) }} {{ checkJob.error ?? '' }}</span>
               </div>
               <ImportReportView v-if="checkJob.report" :report="checkJob.report" />
-              <p v-if="checkStale" class="hint" role="status">You changed your choices since this check: run it again before importing.</p>
+              <p v-if="checkStale" class="hint" role="status">{{ t('importView.checkStale') }}</p>
             </template>
             <div v-if="!busy && !checking" class="btns">
-              <button type="button" class="btn" @click="startCheck"><Icon name="refresh" :size="16" />Run again</button>
+              <button type="button" class="btn" @click="startCheck"><Icon name="refresh" :size="16" />{{ t('importView.runAgain') }}</button>
             </div>
           </SettingsCard>
 
           <!-- 5. Import -->
-          <SettingsCard v-else title="5. Import">
+          <SettingsCard v-else :title="t('importView.s5Title')">
             <template v-if="runActive || busy">
               <ImportProgress :progress="progressOf(run)" />
-              <p class="hint">You can close this page: the import continues on the server. Come back to Import in the sidebar to follow it.</p>
+              <p class="hint">{{ t('importView.closeHint') }}</p>
             </template>
             <p v-if="actionError" class="err" role="alert">{{ actionError }}</p>
             <template v-if="runJob">
               <div v-if="runJob.status === 'done'" class="alert alert-info" role="status">
                 <Icon name="check" />
-                <span>The import is finished.</span>
+                <span>{{ t('importView.finished') }}</span>
               </div>
               <div v-else class="alert alert-error" role="alert">
                 <Icon name="alert" />
-                <span>The import did not finish ({{ runJob.status }}). {{ runJob.error ?? '' }} What was done is kept; resume it from the history.</span>
+                <span>{{ t('importView.importFailed', { status: statusWord(runJob.status) }) }} {{ runJob.error ?? '' }} {{ t('importView.importFailedKept') }}</span>
               </div>
               <ImportReportView v-if="runJob.report" :report="runJob.report" />
             </template>
           </SettingsCard>
 
           <div class="nav">
-            <button v-if="!runFinished && !runActive" type="button" class="btn btn-quiet" :disabled="busy && step !== 4" @click="cancelWizard">Cancel</button>
-            <button v-if="runActive" type="button" class="btn" :disabled="busy" @click="stop"><Icon name="x" :size="16" />Cancel import</button>
+            <button v-if="!runFinished && !runActive" type="button" class="btn btn-quiet" :disabled="busy && step !== 4" @click="cancelWizard">{{ t('importView.cancel') }}</button>
+            <button v-if="runActive" type="button" class="btn" :disabled="busy" @click="stop"><Icon name="x" :size="16" />{{ t('importView.cancelImport') }}</button>
             <span class="spacer" />
-            <button v-if="canGoBack && !runFinished" type="button" class="btn" :disabled="busy && step !== 4" @click="back">Back</button>
-            <button v-if="step < 4" type="button" class="btn btn-primary" :disabled="nextBlocked" @click="next">Next</button>
+            <button v-if="canGoBack && !runFinished" type="button" class="btn" :disabled="busy && step !== 4" @click="back">{{ t('importView.back') }}</button>
+            <button v-if="step < 4" type="button" class="btn btn-primary" :disabled="nextBlocked" @click="next">{{ t('importView.next') }}</button>
             <button v-else-if="step === 4" type="button" class="btn btn-primary" :disabled="nextBlocked" @click="next">
-              <Icon name="download" :size="16" />Import
+              <Icon name="download" :size="16" />{{ t('importView.importBtn') }}
             </button>
-            <button v-else-if="runFinished" type="button" class="btn btn-primary" @click="closeWizard">Done</button>
-            <button v-else-if="!runActive && !busy" type="button" class="btn btn-primary" @click="startRun">Try again</button>
+            <button v-else-if="runFinished" type="button" class="btn btn-primary" @click="closeWizard">{{ t('importView.done') }}</button>
+            <button v-else-if="!runActive && !busy" type="button" class="btn btn-primary" @click="startRun">{{ t('importView.tryAgain') }}</button>
           </div>
         </template>
       </div>

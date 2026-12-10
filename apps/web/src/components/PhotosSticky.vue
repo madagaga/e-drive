@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject } from 'vue'
+import { t } from '../i18n/photos'
 import { stickyAt } from '../lib/photoLayout'
 import { photosStateKey } from './photosState'
 
@@ -15,7 +16,7 @@ const sticky = computed(() => (state ? stickyAt(state.layout.value, state.scroll
   <div class="anchor" aria-hidden="true">
     <div v-if="sticky" class="bar" :style="{ transform: `translateY(${sticky.offset}px)` }">
       <h2>{{ sticky.label }}</h2>
-      <span v-if="sticky.count !== null" class="count">{{ sticky.count === 1 ? '1 item' : `${sticky.count} items` }}</span>
+      <span v-if="sticky.count !== null" class="count">{{ t('photos.items', { count: sticky.count }) }}</span>
     </div>
   </div>
 </template>

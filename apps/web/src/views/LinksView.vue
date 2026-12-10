@@ -9,6 +9,7 @@ import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/links'
 import { formatDate, formatDateTime } from '../lib/format'
 import { downloadsLabel, isEditable, statusLabels } from '../lib/links'
 import { driveUrl } from '../router/routes'
@@ -45,7 +46,7 @@ function replace(l: ShareLink): void {
 
 async function revoke(l: ShareLink): Promise<void> {
   await revokeLink(l.id)
-  pushToast('Link revoked')
+  pushToast(t('links.revoked'))
   await load()
 }
 
@@ -59,7 +60,7 @@ async function copyFresh(): Promise<void> {
   if (!url) return
   try {
     await navigator.clipboard.writeText(url)
-    pushToast('Link copied', { kind: 'success' })
+    pushToast(t('links.copied'), { kind: 'success' })
   } catch {
     ;(document.getElementById('fresh-url') as HTMLInputElement | null)?.select()
   }
@@ -74,25 +75,25 @@ function folderOf(l: ShareLink): string {
 <template>
   <section class="view">
     <header class="head">
-      <h1>Shared links</h1>
-      <p class="sub">Public links to your files and folders. Anyone who has the address can open them until they expire.</p>
+      <h1>{{ t('links.title') }}</h1>
+      <p class="sub">{{ t('links.subtitle') }}</p>
     </header>
 
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load">Try again</button>
+      <button type="button" class="btn" @click="load">{{ t('links.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && links.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
-      <p>Loading…</p>
+      <p>{{ t('links.loading') }}</p>
     </div>
     <div v-else-if="links.length === 0" class="state">
       <Icon name="link" :size="40" />
-      <p class="big">No shared links yet</p>
-      <p>Right-click a file or folder and choose “Share link…”.</p>
+      <p class="big">{{ t('links.emptyTitle') }}</p>
+      <p>{{ t('links.emptyHint') }}</p>
     </div>
-    <ul v-else class="list" aria-label="Shared links">
+    <ul v-else class="list" :aria-label="t('links.title')">
       <li v-for="l in links" :key="l.id" class="row" :class="`st-${l.status}`">
         <FileIcon :name="l.name" :folder="l.kind === 'folder'" size="sm" />
         <div class="info">
@@ -105,28 +106,31 @@ function folderOf(l: ShareLink): string {
             @click="onLinkClick($event, driveUrl(l.space_id, folderOf(l)))"
             >{{ l.path }}</a
           >
-          <span v-else class="meta">The item is no longer in the drive</span>
+          <span v-else class="meta">{{ t('links.gone') }}</span>
         </div>
         <div class="facts">
           <span class="badge" :class="`b-${l.status}`">{{ statusLabels[l.status] }}</span>
-          <span class="meta">Created {{ formatDate(l.created_at) }} · expires {{ formatDate(l.expires_at) }}</span>
+          <span class="meta">{{ t('links.dates', { created: formatDate(l.created_at), expires: formatDate(l.expires_at) }) }}</span>
           <span class="meta">
-            {{ downloadsLabel(l) }}<template v-if="l.last_access_at"> · last opened {{ formatDateTime(l.last_access_at) }}</template
-            ><template v-else> · never opened</template>
+            {{
+              l.last_access_at
+                ? t('links.lastOpened', { downloads: downloadsLabel(l), when: formatDateTime(l.last_access_at) })
+                : t('links.neverOpened', { downloads: downloadsLabel(l) })
+            }}
           </span>
           <span class="meta flags">
-            <template v-if="l.has_password"><Icon name="lock" :size="12" /> Password</template>
-            <template v-if="!l.allow_download"> · View only</template>
+            <template v-if="l.has_password"><Icon name="lock" :size="12" /> {{ t('links.password') }}</template>
+            <template v-if="!l.allow_download"> · {{ t('links.viewOnly') }}</template>
           </span>
         </div>
         <div class="actions">
-          <button type="button" class="icon-btn" :aria-label="`Edit the link to ${l.name}`" title="Edit" :disabled="!isEditable(l)" @click="editing = l">
+          <button type="button" class="icon-btn" :aria-label="t('links.editAria', { name: l.name })" :title="t('links.edit')" :disabled="!isEditable(l)" @click="editing = l">
             <Icon name="pencil" :size="18" />
           </button>
-          <button type="button" class="icon-btn" :aria-label="`Replace the address of the link to ${l.name}`" title="New address" :disabled="!isEditable(l)" @click="replacing = l">
+          <button type="button" class="icon-btn" :aria-label="t('links.replaceAria', { name: l.name })" :title="t('links.newAddress')" :disabled="!isEditable(l)" @click="replacing = l">
             <Icon name="refresh" :size="18" />
           </button>
-          <button type="button" class="icon-btn danger" :aria-label="`Revoke the link to ${l.name}`" title="Revoke" :disabled="!isEditable(l)" @click="revoking = l">
+          <button type="button" class="icon-btn danger" :aria-label="t('links.revokeAria', { name: l.name })" :title="t('links.revoke')" :disabled="!isEditable(l)" @click="revoking = l">
             <Icon name="trash" :size="18" />
           </button>
         </div>
@@ -134,20 +138,20 @@ function folderOf(l: ShareLink): string {
     </ul>
 
     <EditLinkDialog v-if="editing" :key="editing.id" :link="editing" @saved="replace" @close="editing = null" />
-    <ConfirmDialog v-if="revoking" title="Revoke this link?" confirm="Revoke" :action="() => revoke(revoking as ShareLink)" @close="revoking = null">
-      <p class="msg">Nobody will be able to open “{{ revoking.name }}” with this link any more. This cannot be undone.</p>
+    <ConfirmDialog v-if="revoking" :title="t('links.revokeTitle')" :confirm="t('links.revoke')" :action="() => revoke(revoking as ShareLink)" @close="revoking = null">
+      <p class="msg">{{ t('links.revokeMessage', { name: revoking.name }) }}</p>
     </ConfirmDialog>
-    <ConfirmDialog v-if="replacing" title="Replace the address?" confirm="Replace" :action="() => newAddress(replacing as ShareLink)" @close="replacing = null">
-      <p class="msg">The current address stops working at once. You will get a new one to send.</p>
+    <ConfirmDialog v-if="replacing" :title="t('links.replaceTitle')" :confirm="t('links.replace')" :action="() => newAddress(replacing as ShareLink)" @close="replacing = null">
+      <p class="msg">{{ t('links.replaceMessage') }}</p>
     </ConfirmDialog>
-    <AppDialog v-if="fresh" title="New address" @close="fresh = null">
-      <p class="msg">This address is shown only now. Copy it before closing.</p>
+    <AppDialog v-if="fresh" :title="t('links.newAddress')" @close="fresh = null">
+      <p class="msg">{{ t('links.shownOnce') }}</p>
       <div class="urlrow">
-        <input id="fresh-url" class="input" type="text" readonly :value="fresh.url" aria-label="Link address" @focus="($event.target as HTMLInputElement).select()" />
-        <button type="button" class="btn btn-primary" @click="copyFresh"><Icon name="copy" :size="16" />Copy</button>
+        <input id="fresh-url" class="input" type="text" readonly :value="fresh.url" :aria-label="t('links.address')" @focus="($event.target as HTMLInputElement).select()" />
+        <button type="button" class="btn btn-primary" @click="copyFresh"><Icon name="copy" :size="16" />{{ t('links.copy') }}</button>
       </div>
       <template #footer>
-        <button type="button" class="btn" @click="fresh = null">Done</button>
+        <button type="button" class="btn" @click="fresh = null">{{ t('links.done') }}</button>
       </template>
     </AppDialog>
   </section>

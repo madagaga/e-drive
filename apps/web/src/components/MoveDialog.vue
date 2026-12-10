@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { describeError } from '../api/client'
 import { listNodes } from '../api/spaces'
 import type { FsNode } from '../api/types'
+import { t } from '../i18n/dialogs'
 import { crumbs, isSameOrDescendant, parentOf } from '../lib/paths'
 import AppDialog from './AppDialog.vue'
 import Icon from './Icon.vue'
@@ -77,13 +78,13 @@ async function confirm(): Promise<void> {
 }
 
 const heading = computed(() =>
-  props.items.length === 1 ? `Move “${props.items[0]?.name}”` : `Move ${props.items.length} items`,
+  props.items.length === 1 ? t('move.one', { name: props.items[0]?.name ?? '' }) : t('move.many', { count: props.items.length }),
 )
 </script>
 
 <template>
   <AppDialog :title="heading" :busy="busy" @close="emit('close')">
-    <nav class="trail" aria-label="Destination folder">
+    <nav class="trail" :aria-label="t('move.trail')">
       <button type="button" class="crumb" :aria-current="cwd === '/' ? 'location' : undefined" @click="cwd = '/'">
         {{ spaceName }}
       </button>
@@ -96,11 +97,11 @@ const heading = computed(() =>
     </nav>
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="listError" class="alert alert-error" role="alert">{{ listError }}</div>
-    <ul class="list" :aria-busy="loading" aria-label="Subfolders">
+    <ul class="list" :aria-busy="loading" :aria-label="t('move.subfolders')">
       <li v-if="cwd !== '/'">
         <button type="button" class="row" @click="cwd = parentOf(cwd)">
           <Icon name="arrowLeft" :size="16" />
-          <span>Up one level</span>
+          <span>{{ t('move.up') }}</span>
         </button>
       </li>
       <li v-for="f in folders" :key="f.id">
@@ -110,12 +111,12 @@ const heading = computed(() =>
           <Icon name="chevronRight" :size="14" />
         </button>
       </li>
-      <li v-if="!loading && !listError && folders.length === 0" class="empty">No subfolders here.</li>
+      <li v-if="!loading && !listError && folders.length === 0" class="empty">{{ t('move.noSubfolders') }}</li>
     </ul>
     <template #footer>
-      <button type="button" class="btn" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn" @click="emit('close')">{{ t('move.cancel') }}</button>
       <button type="button" class="btn btn-primary" :disabled="!canMove" @click="confirm">
-        {{ busy ? 'Moving…' : 'Move here' }}
+        {{ busy ? t('move.moving') : t('move.here') }}
       </button>
     </template>
   </AppDialog>

@@ -1,5 +1,7 @@
 // Pure helpers of the settings page.
 
+import { t } from '../i18n/settings'
+
 export const MIN_PASSWORD = 10
 export const MAX_PASSWORD = 1024
 
@@ -27,8 +29,8 @@ export function canReauth(password: string, code: string): boolean {
 export function newPasswordError(pw: string): string | null {
   if (pw === '') return null
   const n = [...pw].length
-  if (n < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters.`
-  if (n > MAX_PASSWORD) return `Use at most ${MAX_PASSWORD} characters.`
+  if (n < MIN_PASSWORD) return t('password.min', { min: MIN_PASSWORD })
+  if (n > MAX_PASSWORD) return t('password.max', { max: MAX_PASSWORD })
   return null
 }
 
@@ -36,6 +38,6 @@ export function newPasswordError(pw: string): string | null {
 export function passwordFormError(next: string, confirm: string): string | null {
   const e = newPasswordError(next)
   if (e) return e
-  if (confirm !== '' && confirm !== next) return 'The passwords do not match.'
+  if (confirm !== '' && confirm !== next) return t('password.mismatch')
   return null
 }

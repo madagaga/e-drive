@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useInstanceStatus } from '../composables/useInstanceStatus'
+import { t } from '../i18n/shell'
 import { formatSize } from '../lib/format'
 import { usedPercent } from '../lib/settings'
 import { parseRoute, settingsUrl } from '../router/routes'
@@ -14,7 +15,7 @@ const { gauge, hasAlerts, alerts } = useInstanceStatus()
 
 const onSettings = computed(() => parseRoute(path.value).name === 'settings')
 const percent = computed(() => (gauge.value ? usedPercent(gauge.value.used, gauge.value.total) : 0))
-const alertTitle = computed(() => (alerts.value.length === 1 ? '1 alert' : `${alerts.value.length} alerts`))
+const alertTitle = computed(() => t('nav.alerts', { count: alerts.value.length }))
 </script>
 
 <template>
@@ -25,10 +26,10 @@ const alertTitle = computed(() => (alerts.value.length === 1 ? '1 alert' : `${al
       class="gauge"
       @click="onLinkClick($event, settingsUrl('storage'))"
     >
-      <div class="meter" role="meter" :aria-valuenow="Math.round(percent)" aria-valuemin="0" aria-valuemax="100" aria-label="Storage used">
+      <div class="meter" role="meter" :aria-valuenow="Math.round(percent)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('nav.storageUsed')">
         <span :class="{ full: percent >= 90 }" :style="{ width: `${percent}%` }" />
       </div>
-      <small>{{ formatSize(gauge.used) || '0 B' }} used of {{ formatSize(gauge.total) }}</small>
+      <small>{{ t('nav.usedOf', { used: formatSize(gauge.used) || formatSize(0), total: formatSize(gauge.total) }) }}</small>
     </a>
     <a
       :href="settingsUrl()"
@@ -37,10 +38,10 @@ const alertTitle = computed(() => (alerts.value.length === 1 ? '1 alert' : `${al
       @click="onLinkClick($event, settingsUrl())"
     >
       <Icon name="settings" />
-      <span>Settings</span>
+      <span>{{ t('nav.settings') }}</span>
       <span v-if="hasAlerts" class="dot" role="img" :aria-label="alertTitle" :title="alertTitle" />
     </a>
-    <small v-if="version" class="version">Version {{ version }}</small>
+    <small v-if="version" class="version">{{ t('nav.version', { version }) }}</small>
   </div>
 </template>
 

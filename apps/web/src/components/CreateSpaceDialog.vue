@@ -4,6 +4,7 @@ import { ApiError, describeError } from '../api/client'
 import { listMounts, type Mount } from '../api/spaces'
 import type { Space } from '../api/types'
 import { createSpace } from '../composables/useSpaces'
+import { t } from '../i18n/dialogs'
 import AppDialog from './AppDialog.vue'
 
 const emit = defineEmits<{ close: []; created: [space: Space] }>()
@@ -37,9 +38,9 @@ function pick(m: Mount): void {
 
 function message(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 400) return 'The server refused this folder.'
-    if (e.status === 404) return 'That folder no longer exists.'
-    if (e.status === 409) return 'That folder is already used by (or overlaps) another space.'
+    if (e.status === 400) return t('createSpace.refused')
+    if (e.status === 404) return t('createSpace.gone')
+    if (e.status === 409) return t('createSpace.used')
   }
   return describeError(e)
 }
@@ -61,22 +62,16 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <AppDialog title="Add a space" :busy="busy" @close="emit('close')">
+  <AppDialog :title="t('createSpace.title')" :busy="busy" @close="emit('close')">
     <form id="create-space" class="form" novalidate @submit.prevent="submit">
-      <p class="note">
-        A space adopts an existing folder as it is: nothing is moved or written in it. Folders listed here are the
-        mount points of the server data directory.
-      </p>
+      <p class="note">{{ t('createSpace.note') }}</p>
       <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
       <fieldset class="field mounts">
-        <legend>Folder</legend>
-        <p v-if="mounts === null" class="muted">Loading…</p>
-        <p v-else-if="mounts.length === 0" class="muted">
-          No folder found in the data directory. Mount a disk or a share there (or add a link to a folder), then
-          reopen this dialog.
-        </p>
-        <ul v-else class="list" role="radiogroup" aria-label="Mount points">
+        <legend>{{ t('createSpace.folder') }}</legend>
+        <p v-if="mounts === null" class="muted">{{ t('createSpace.loading') }}</p>
+        <p v-else-if="mounts.length === 0" class="muted">{{ t('createSpace.noFolder') }}</p>
+        <ul v-else class="list" role="radiogroup" :aria-label="t('createSpace.mounts')">
           <li v-for="m in mounts" :key="m.name">
             <label class="mount" :class="{ used: m.space_id !== null, on: selected === m.name }">
               <input
@@ -89,14 +84,14 @@ async function submit(): Promise<void> {
               />
               <span class="mname">{{ m.name }}</span>
               <span class="mpath" :title="m.path">{{ m.path }}</span>
-              <span v-if="m.space_id !== null" class="chip">In use</span>
+              <span v-if="m.space_id !== null" class="chip">{{ t('createSpace.inUse') }}</span>
             </label>
           </li>
         </ul>
       </fieldset>
 
       <div class="field">
-        <label for="sp-name">Name</label>
+        <label for="sp-name">{{ t('createSpace.name') }}</label>
         <input
           id="sp-name"
           v-model="name"
@@ -109,9 +104,9 @@ async function submit(): Promise<void> {
       </div>
     </form>
     <template #footer>
-      <button type="button" class="btn" @click="emit('close')">Cancel</button>
+      <button type="button" class="btn" @click="emit('close')">{{ t('createSpace.cancel') }}</button>
       <button type="submit" form="create-space" class="btn btn-primary" :disabled="!valid || busy">
-        {{ busy ? 'Adding…' : 'Add space' }}
+        {{ busy ? t('createSpace.adding') : t('createSpace.add') }}
       </button>
     </template>
   </AppDialog>

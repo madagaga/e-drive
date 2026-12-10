@@ -4,10 +4,11 @@ import { listAccountSessions, revokeAccountSession, revokeOtherSessions } from '
 import { describeError } from '../../api/client'
 import type { AccountSession } from '../../api/types'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
 import { relativeTime } from '../../lib/inbox'
 import { isMobileUserAgent } from '../../lib/settings'
-import { summarizeUserAgent } from '../../lib/userAgent'
+import { isUnknownAgent, summarizeUserAgent } from '../../lib/userAgent'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
@@ -45,8 +46,8 @@ watch(() => props.refreshKey, () => void load())
 onBeforeUnmount(() => ctrl?.abort())
 
 function title(s: AccountSession): string {
-  const t = summarizeUserAgent(s.user_agent)
-  return t === 'Unknown device' && s.label ? s.label : t
+  const summary = summarizeUserAgent(s.user_agent)
+  return isUnknownAgent(s.user_agent) && s.label ? s.label : summary
 }
 
 async function revoke(s: AccountSession): Promise<void> {
@@ -55,7 +56,7 @@ async function revoke(s: AccountSession): Promise<void> {
   try {
     await revokeAccountSession(s.id)
     sessions.value = sessions.value.filter((x) => x.id !== s.id)
-    pushToast('Session signed out', { kind: 'success' })
+    pushToast(t('sessions.toastOne'), { kind: 'success' })
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
     void load()
@@ -67,7 +68,7 @@ async function revoke(s: AccountSession): Promise<void> {
 async function revokeAll(): Promise<void> {
   const res = await revokeOtherSessions()
   const n = res.revoked_sessions
-  pushToast(n === 0 ? 'No other sessions to sign out' : `${n} ${n === 1 ? 'session' : 'sessions'} signed out`, {
+  pushToast(n === 0 ? t('sessions.toastNone') : t('sessions.toastMany', { count: n }), {
     kind: 'success',
   })
   await load()
@@ -76,50 +77,47 @@ async function revokeAll(): Promise<void> {
 
 <template>
   <SettingsCard
-    title="Sessions"
-    description="Browsers and apps currently signed in. A session ends after 30 days without use, or 90 days after sign-in."
+    :title="t('sessions.title')"
+    :description="t('sessions.description')"
   >
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
       <span>{{ error }}</span>
     </div>
-    <p v-if="loading" class="muted" role="status">Loading…</p>
-    <ul v-else class="list" aria-label="Active sessions">
+    <p v-if="loading" class="muted" role="status">{{ t('common.loading') }}</p>
+    <ul v-else class="list" :aria-label="t('sessions.listAria')">
       <li v-for="s in sessions" :key="s.id" class="row">
         <span class="device" aria-hidden="true"><Icon :name="isMobileUserAgent(s.user_agent) ? 'smartphone' : 'monitor'" :size="20" /></span>
         <div class="info">
           <div class="name">
             <span>{{ title(s) }}</span>
-            <span v-if="s.current" class="badge">This device</span>
+            <span v-if="s.current" class="badge">{{ t('sessions.thisDevice') }}</span>
           </div>
           <div class="meta">
             <span v-if="s.ip">{{ s.ip }}</span>
-            <span :title="formatDateTime(s.last_seen_at)">Active {{ relativeTime(s.last_seen_at) }}</span>
-            <span>Signed in {{ formatDateTime(s.created_at) }}</span>
+            <span :title="formatDateTime(s.last_seen_at)">{{ t('sessions.active', { when: relativeTime(s.last_seen_at) }) }}</span>
+            <span>{{ t('sessions.signedIn', { date: formatDateTime(s.created_at) }) }}</span>
           </div>
         </div>
         <button v-if="!s.current" type="button" class="btn" :disabled="busyId !== null" @click="revoke(s)">
-          {{ busyId === s.id ? 'Signing out…' : 'Sign out' }}
+          {{ busyId === s.id ? t('sessions.signingOut') : t('sessions.signOut') }}
         </button>
       </li>
     </ul>
     <div class="actions">
       <button type="button" class="btn" :disabled="others.length === 0" @click="confirmingAll = true">
-        Sign out all other sessions
+        {{ t('sessions.signOutAll') }}
       </button>
     </div>
 
     <ConfirmDialog
       v-if="confirmingAll"
-      title="Sign out all other sessions?"
-      confirm="Sign out others"
+      :title="t('sessions.dialogTitle')"
+      :confirm="t('sessions.dialogConfirm')"
       :action="revokeAll"
       @close="confirmingAll = false"
     >
-      <p>
-        {{ others.length }} {{ others.length === 1 ? 'session' : 'sessions' }} will be signed out. This device stays
-        signed in.
-      </p>
+      <p>{{ t('sessions.dialogText', { count: others.length }) }}</p>
     </ConfirmDialog>
   </SettingsCard>
 </template>

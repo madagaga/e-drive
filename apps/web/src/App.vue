@@ -14,6 +14,7 @@ import { loadSpaces } from './composables/useSpaces'
 import { pushToast } from './composables/useToasts'
 import { parseRoute, settingsUrl } from './router/routes'
 import { navigate, useRoute } from './router/useRoute'
+import { t } from './i18n/shell'
 import { queryParam } from './lib/search'
 import ArchiveView from './views/ArchiveView.vue'
 import DriveView from './views/DriveView.vue'
@@ -70,18 +71,49 @@ watch(status, (s, old) => {
     stopNotifications()
     clearProfile()
   }
-  if (s === 'anonymous' && old === 'authenticated') pushToast('You have been signed out.')
+  if (s === 'anonymous' && old === 'authenticated') pushToast(t('app.signedOut'))
 })
+
+// The tab title follows the page and the language.
+const pageTitle = computed(() => {
+  const r = route.value
+  switch (r.name) {
+    case 'drive':
+      return t('title.drive')
+    case 'trash':
+      return t('title.trash')
+    case 'home':
+      return t('title.home')
+    case 'activity':
+      return t('title.settings')
+    case 'notfound':
+      return t('title.notFound')
+    case 'settings':
+    case 'photos':
+    case 'search':
+    case 'favorites':
+    case 'inbox':
+    case 'duplicates':
+    case 'import':
+    case 'archive':
+    case 'hidden':
+    case 'links':
+    case 'login':
+    case 'setup':
+      return t(`title.${r.name}`)
+  }
+})
+watch(pageTitle, (title) => (document.title = `${title} · e-drive`), { immediate: true })
 </script>
 
 <template>
-  <div v-if="status === 'loading'" class="splash" role="status" aria-label="Loading">
+  <div v-if="status === 'loading'" class="splash" role="status" :aria-label="t('app.loading')">
     <Icon name="refresh" :size="28" class="spin" />
   </div>
   <div v-else-if="status === 'unreachable'" class="splash" role="alert">
     <Icon name="alert" :size="32" />
-    <p>The server is unreachable.</p>
-    <button type="button" class="btn" @click="refreshAuth">Try again</button>
+    <p>{{ t('app.unreachable') }}</p>
+    <button type="button" class="btn" @click="refreshAuth">{{ t('app.retry') }}</button>
   </div>
   <SetupView v-else-if="status === 'setup'" />
   <LoginView v-else-if="status === 'anonymous'" />
@@ -101,8 +133,8 @@ watch(status, (s, old) => {
     <SettingsView v-else-if="route.name === 'settings'" :tab="route.tab" />
     <LinksView v-else-if="route.name === 'links'" />
     <section v-else class="missing">
-      <h1>Page not found</h1>
-      <a href="/">Back to your drive</a>
+      <h1>{{ t('app.notFound') }}</h1>
+      <a href="/">{{ t('app.backToDrive') }}</a>
     </section>
   </AppShell>
   <Lightbox />

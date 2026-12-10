@@ -4,6 +4,7 @@ import type { Space } from '../api/types'
 import CreateSpaceDialog from '../components/CreateSpaceDialog.vue'
 import Icon from '../components/Icon.vue'
 import { preferredSpaceId, useSpaces } from '../composables/useSpaces'
+import { t } from '../i18n/drive'
 import { driveUrl } from '../router/routes'
 import { navigate } from '../router/useRoute'
 
@@ -26,20 +27,20 @@ watchEffect(() => {
   <section class="home">
     <template v-if="!loaded">
       <Icon name="refresh" :size="28" class="spin" />
-      <p aria-busy="true">Loading…</p>
+      <p aria-busy="true">{{ t('common.loading') }}</p>
     </template>
     <template v-else-if="loadError && spaces.length === 0">
       <Icon name="alert" :size="36" />
-      <p class="big">Could not load your spaces</p>
+      <p class="big">{{ t('home.loadFailed') }}</p>
       <p>{{ loadError }}</p>
-      <button type="button" class="btn" @click="loadSpaces">Try again</button>
+      <button type="button" class="btn" @click="loadSpaces">{{ t('common.tryAgain') }}</button>
     </template>
     <template v-else-if="spaces.length === 0">
       <Icon name="drive" :size="44" />
-      <p class="big">No spaces yet</p>
-      <p>A space adopts an existing folder of the server data directory, as it is.</p>
+      <p class="big">{{ t('home.none') }}</p>
+      <p>{{ t('home.noneHint') }}</p>
       <button type="button" class="btn btn-primary" @click="creating = true">
-        <Icon name="plus" :size="16" />Add a space
+        <Icon name="plus" :size="16" />{{ t('home.add') }}
       </button>
     </template>
     <CreateSpaceDialog v-if="creating" @close="creating = false" @created="onCreated" />

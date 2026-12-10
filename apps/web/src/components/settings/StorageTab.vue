@@ -4,6 +4,7 @@ import { clearThumbnailCache, getStorage } from '../../api/settings'
 import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
 import { pushToast } from '../../composables/useToasts'
+import { t } from '../../i18n/settings'
 import { formatDateTime, formatSize } from '../../lib/format'
 import { usedPercent } from '../../lib/settings'
 import ConfirmDialog from '../ConfirmDialog.vue'
@@ -18,17 +19,22 @@ const own = computed(() => {
   const s = data.value?.state
   if (!s) return []
   return [
-    { label: 'Databases', hint: 'The index of every space', bytes: s.databases },
-    { label: 'Thumbnails', hint: 'Cached, rebuilt when needed', bytes: s.thumbnails },
-    { label: 'Trash', hint: 'Deleted items waiting to be purged', bytes: s.trash },
-    { label: 'Versions', hint: 'Previous versions of files', bytes: s.versions },
-    { label: 'Temporary files', hint: 'Uploads in progress and scratch space', bytes: s.other },
+    { label: t('storage.databases'), hint: t('storage.databasesHint'), bytes: s.databases },
+    { label: t('storage.thumbnails'), hint: t('storage.thumbnailsHint'), bytes: s.thumbnails },
+    { label: t('storage.trash'), hint: t('storage.trashHint'), bytes: s.trash },
+    { label: t('storage.versions'), hint: t('storage.versionsHint'), bytes: s.versions },
+    { label: t('storage.temp'), hint: t('storage.tempHint'), bytes: s.other },
   ]
 })
 
+/** A size, or "0 B" when it cannot be formatted. */
+function size(bytes: number): string {
+  return formatSize(bytes) || t('storage.zero')
+}
+
 async function clearCache(): Promise<void> {
   const res = await clearThumbnailCache()
-  pushToast(`Thumbnail cache cleared: ${res.files} ${res.files === 1 ? 'file' : 'files'}, ${formatSize(res.bytes) || '0 B'} freed.`, {
+  pushToast(t('storage.cleared', { count: res.files, size: size(res.bytes) }), {
     kind: 'success',
   })
   void reload()
@@ -41,56 +47,53 @@ function pct(used: number, total: number): number {
 </script>
 
 <template>
-  <TabHeader title="Storage" description="Disk space of your spaces and what e-drive keeps for itself." />
+  <TabHeader :title="t('tab.storage.label')" :description="t('tab.storage.description')" />
 
   <div v-if="error" class="alert alert-error" role="alert">
     <Icon name="alert" />
     <span>{{ error }}</span>
-    <button type="button" class="btn" @click="reload()">Try again</button>
+    <button type="button" class="btn" @click="reload()">{{ t('common.tryAgain') }}</button>
   </div>
-  <p v-else-if="loading && data === null" class="muted" role="status">Loading…</p>
+  <p v-else-if="loading && data === null" class="muted" role="status">{{ t('common.loading') }}</p>
 
   <template v-if="data">
-    <SettingsCard title="Disks" :description="data.spaces.length === 0 ? 'No spaces yet.' : `${formatSize(data.used_bytes) || '0 B'} used of ${formatSize(data.total_bytes) || '0 B'} across your disks.`">
+    <SettingsCard :title="t('storage.disks')" :description="data.spaces.length === 0 ? t('storage.noSpaces') : t('storage.usedOf', { used: size(data.used_bytes), total: size(data.total_bytes) })">
       <ul v-if="data.spaces.length > 0" class="disks">
         <li v-for="s in data.spaces" :key="s.space_id">
           <div class="head">
             <strong>{{ s.name }}</strong>
             <span v-if="s.error" class="note bad">{{ s.error }}</span>
-            <span v-else class="note">{{ formatSize(s.free) || '0 B' }} free of {{ formatSize(s.total) || '0 B' }}</span>
+            <span v-else class="note">{{ t('storage.freeOf', { free: size(s.free), total: size(s.total) }) }}</span>
           </div>
-          <div v-if="!s.error" class="meter" role="meter" :aria-valuenow="pct(s.total - s.free, s.total)" aria-valuemin="0" aria-valuemax="100" :aria-label="`${s.name} disk usage`">
+          <div v-if="!s.error" class="meter" role="meter" :aria-valuenow="pct(s.total - s.free, s.total)" aria-valuemin="0" aria-valuemax="100" :aria-label="t('storage.meterAria', { name: s.name })">
             <span :class="{ full: pct(s.total - s.free, s.total) >= 90 }" :style="{ width: `${pct(s.total - s.free, s.total)}%` }" />
           </div>
-          <p v-if="s.shared" class="note">Shares its disk with another space.</p>
+          <p v-if="s.shared" class="note">{{ t('storage.shared') }}</p>
         </li>
       </ul>
     </SettingsCard>
 
     <SettingsCard
-      title="What e-drive stores"
-      :description="`${formatSize(data.state.total) || '0 B'} in its own data folder${data.state.truncated ? ' (at least: the folder is large, only part of it was counted)' : ''}. Your files are never copied here.`"
+      :title="t('storage.ownTitle')"
+      :description="t(data.state.truncated ? 'storage.ownDescriptionTruncated' : 'storage.ownDescription', { size: size(data.state.total) })"
     >
       <ul class="own">
         <li v-for="o in own" :key="o.label">
           <span class="lab">{{ o.label }}<small>{{ o.hint }}</small></span>
-          <span class="size">{{ formatSize(o.bytes) || '0 B' }}</span>
+          <span class="size">{{ size(o.bytes) }}</span>
         </li>
       </ul>
-      <p v-if="data.state.measured_at" class="note">Measured {{ formatDateTime(data.state.measured_at) }}. The figures are kept for a minute.</p>
+      <p v-if="data.state.measured_at" class="note">{{ t('storage.measured', { date: formatDateTime(data.state.measured_at) }) }}</p>
       <div class="actions">
         <button type="button" class="btn" :disabled="data.state.thumbnails === 0" @click="confirming = true">
-          <Icon name="trash" :size="16" />Clear thumbnail cache
+          <Icon name="trash" :size="16" />{{ t('storage.clearCache') }}
         </button>
       </div>
     </SettingsCard>
   </template>
 
-  <ConfirmDialog v-if="confirming" title="Clear the thumbnail cache?" confirm="Clear cache" :action="clearCache" @close="confirming = false">
-    <p>
-      Every cached thumbnail is deleted. Nothing is lost: thumbnails are generated again when you open a folder or the
-      photos, which can be slow for a while on a large library.
-    </p>
+  <ConfirmDialog v-if="confirming" :title="t('storage.dialogTitle')" :confirm="t('storage.dialogConfirm')" :action="clearCache" @close="confirming = false">
+    <p>{{ t('storage.dialogText') }}</p>
   </ConfirmDialog>
 </template>
 

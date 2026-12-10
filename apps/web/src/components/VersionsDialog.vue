@@ -4,6 +4,7 @@ import { describeError } from '../api/client'
 import { deleteVersion, listVersions, restoreVersion, versionUrl } from '../api/spaces'
 import type { FileVersion, FsNode } from '../api/types'
 import { formatDateTime, formatSize } from '../lib/format'
+import { t } from '../i18n/dialogs'
 import AppDialog from './AppDialog.vue'
 import Icon from './Icon.vue'
 
@@ -68,34 +69,31 @@ function remove(v: FileVersion): Promise<void> {
 </script>
 
 <template>
-  <AppDialog :title="`Versions of “${node.name}”`" :busy="busy !== null" @close="emit('close')">
+  <AppDialog :title="t('versions.title', { name: node.name })" :busy="busy !== null" @close="emit('close')">
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
-    <p v-if="versions === null" class="muted">Loading…</p>
-    <p v-else-if="versions.length === 0" class="muted">
-      No previous versions. When you upload a file with the same name and choose Replace, the old content is kept here
-      (up to 10 versions, for 90 days).
-    </p>
-    <ul v-else class="list" aria-label="Previous versions">
+    <p v-if="versions === null" class="muted">{{ t('versions.loading') }}</p>
+    <p v-else-if="versions.length === 0" class="muted">{{ t('versions.none') }}</p>
+    <ul v-else class="list" :aria-label="t('versions.list')">
       <li v-for="v in versions" :key="v.version_no" class="row">
         <div class="info">
           <span class="when">{{ formatDateTime(v.created_at) }}</span>
-          <span class="meta">Version {{ v.version_no }} · {{ formatSize(v.size) }}</span>
+          <span class="meta">{{ t('versions.meta', { n: v.version_no, size: formatSize(v.size) }) }}</span>
         </div>
         <div class="actions">
           <template v-if="confirming === v.version_no">
-            <span class="ask">Delete for good?</span>
-            <button type="button" class="btn btn-danger" :disabled="busy !== null" @click="remove(v)">Delete</button>
-            <button type="button" class="btn" :disabled="busy !== null" @click="confirming = null">Keep</button>
+            <span class="ask">{{ t('versions.askDelete') }}</span>
+            <button type="button" class="btn btn-danger" :disabled="busy !== null" @click="remove(v)">{{ t('versions.delete') }}</button>
+            <button type="button" class="btn" :disabled="busy !== null" @click="confirming = null">{{ t('versions.keep') }}</button>
           </template>
           <template v-else>
-            <button type="button" class="icon-btn" :aria-label="`Download version ${v.version_no}`" title="Download" @click="download(v)">
+            <button type="button" class="icon-btn" :aria-label="t('versions.downloadAria', { n: v.version_no })" :title="t('versions.download')" @click="download(v)">
               <Icon name="download" />
             </button>
             <button
               type="button"
               class="icon-btn"
-              :aria-label="`Restore version ${v.version_no}`"
-              title="Restore this version"
+              :aria-label="t('versions.restoreAria', { n: v.version_no })"
+              :title="t('versions.restore')"
               :disabled="!canWrite || busy !== null"
               @click="restore(v)"
             >
@@ -104,8 +102,8 @@ function remove(v: FileVersion): Promise<void> {
             <button
               type="button"
               class="icon-btn"
-              :aria-label="`Delete version ${v.version_no}`"
-              title="Delete this version"
+              :aria-label="t('versions.deleteAria', { n: v.version_no })"
+              :title="t('versions.deleteTitle')"
               :disabled="busy !== null"
               @click="confirming = v.version_no"
             >
@@ -115,11 +113,9 @@ function remove(v: FileVersion): Promise<void> {
         </div>
       </li>
     </ul>
-    <p v-if="versions !== null && versions.length > 0" class="muted">
-      Restoring keeps the current content as a new version.
-    </p>
+    <p v-if="versions !== null && versions.length > 0" class="muted">{{ t('versions.restoreNote') }}</p>
     <template #footer>
-      <button type="button" class="btn" @click="emit('close')">Close</button>
+      <button type="button" class="btn" @click="emit('close')">{{ t('versions.close') }}</button>
     </template>
   </AppDialog>
 </template>

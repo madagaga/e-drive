@@ -8,6 +8,8 @@ import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
 import { loadSpaces } from '../../composables/useSpaces'
 import { pushToast } from '../../composables/useToasts'
+import { formatNumber } from '../../i18n'
+import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
 import { relativeTime } from '../../lib/inbox'
 import { parseGoDuration, SCAN_INTERVALS } from '../../lib/settings'
@@ -34,7 +36,7 @@ async function scanNow(s: SpaceDiagnostic): Promise<void> {
   try {
     const st = await scanSpace(s.space_id)
     const changed = st.added + st.updated + st.removed + st.moved
-    pushToast(changed === 0 ? `${s.name}: no changes found.` : `${s.name}: ${changed} ${changed === 1 ? 'change' : 'changes'} found.`, {
+    pushToast(changed === 0 ? t('spaces.noChanges', { name: s.name }) : t('spaces.changes', { name: s.name, count: changed }), {
       kind: 'success',
     })
   } catch (e) {
@@ -56,7 +58,7 @@ function intervalValue(s: SpaceDiagnostic): string {
 async function changeInterval(s: SpaceDiagnostic, value: string): Promise<void> {
   try {
     await updateSpaceScanInterval(s.space_id, value)
-    pushToast('Scan schedule saved', { kind: 'success' })
+    pushToast(t('spaces.scheduleSaved'), { kind: 'success' })
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   }
@@ -64,66 +66,66 @@ async function changeInterval(s: SpaceDiagnostic, value: string): Promise<void> 
 }
 
 function onCreated(space: Space): void {
-  pushToast(`Space "${space.name}" added. Scan it to index its files.`, { kind: 'success' })
+  pushToast(t('spaces.added', { name: space.name }), { kind: 'success' })
   void refreshAll()
 }
 
 function duration(ms: number): string {
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
+  return ms < 1000 ? `${ms} ms` : `${formatNumber(ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`
 }
 
 const items = computed(() => data.value ?? [])
 </script>
 
 <template>
-  <TabHeader title="Spaces" description="The folders e-drive manages, and whether they are healthy." />
+  <TabHeader :title="t('tab.spaces.label')" :description="t('tab.spaces.description')" />
   <div class="bar">
-    <button type="button" class="btn btn-primary" @click="adding = true"><Icon name="plus" :size="16" />Add a space</button>
+    <button type="button" class="btn btn-primary" @click="adding = true"><Icon name="plus" :size="16" />{{ t('spaces.add') }}</button>
   </div>
 
   <div v-if="error" class="alert alert-error" role="alert">
     <Icon name="alert" />
     <span>{{ error }}</span>
-    <button type="button" class="btn" @click="reload()">Try again</button>
+    <button type="button" class="btn" @click="reload()">{{ t('common.tryAgain') }}</button>
   </div>
-  <p v-else-if="loading && data === null" class="muted" role="status">Loading…</p>
-  <p v-else-if="items.length === 0" class="muted">No spaces yet. Add one to adopt a folder of your data directory.</p>
+  <p v-else-if="loading && data === null" class="muted" role="status">{{ t('common.loading') }}</p>
+  <p v-else-if="items.length === 0" class="muted">{{ t('spaces.empty') }}</p>
 
   <article v-for="s in items" :key="s.space_id" class="space" :aria-label="s.name">
     <header>
       <Icon name="folder" :size="20" />
       <h3><a :href="driveUrl(s.space_id)" @click="onLinkClick($event, driveUrl(s.space_id))">{{ s.name }}</a></h3>
-      <span v-if="s.status === 'active' && s.mounted" class="pill ok">Online</span>
-      <span v-else-if="s.status === 'suspended'" class="pill bad">Suspended</span>
-      <span v-else class="pill bad">Offline</span>
-      <span v-if="s.read_only" class="pill">{{ s.read_only_reason === 'mount' ? 'Read-only disk' : 'Read-only' }}</span>
+      <span v-if="s.status === 'active' && s.mounted" class="pill ok">{{ t('status.online') }}</span>
+      <span v-else-if="s.status === 'suspended'" class="pill bad">{{ t('status.suspended') }}</span>
+      <span v-else class="pill bad">{{ t('status.offline') }}</span>
+      <span v-if="s.read_only" class="pill">{{ s.read_only_reason === 'mount' ? t('spaces.readOnlyDisk') : t('status.readOnly') }}</span>
     </header>
     <p class="root">{{ s.root }}</p>
 
     <dl class="facts">
-      <dt>Folder</dt>
-      <dd>{{ s.mounted ? 'Mounted' : 'Not found on disk' }}</dd>
-      <dt>Indexed entries</dt>
-      <dd>{{ s.items === null ? 'Unknown' : s.items.toLocaleString() }}</dd>
-      <dt>Last scan</dt>
-      <dd v-if="s.scan.running">Running now…</dd>
+      <dt>{{ t('spaces.folder') }}</dt>
+      <dd>{{ s.mounted ? t('spaces.mounted') : t('spaces.notFound') }}</dd>
+      <dt>{{ t('spaces.indexed') }}</dt>
+      <dd>{{ s.items === null ? t('spaces.unknown') : formatNumber(s.items) }}</dd>
+      <dt>{{ t('spaces.lastScan') }}</dt>
+      <dd v-if="s.scan.running">{{ t('spaces.runningNow') }}</dd>
       <dd v-else-if="s.last_scan_at" :title="formatDateTime(s.last_scan_at)">
-        {{ relativeTime(s.last_scan_at) }}<template v-if="s.scan.last_duration_ms !== null"> · took {{ duration(s.scan.last_duration_ms) }}</template>
+        {{ s.scan.last_duration_ms !== null ? t('spaces.tookDuration', { when: relativeTime(s.last_scan_at), duration: duration(s.scan.last_duration_ms) }) : relativeTime(s.last_scan_at) }}
       </dd>
-      <dd v-else>Never</dd>
+      <dd v-else>{{ t('spaces.never') }}</dd>
       <template v-if="s.scan.pending > 0">
-        <dt>Skipped</dt>
-        <dd>{{ s.scan.pending }} {{ s.scan.pending === 1 ? 'file' : 'files' }} still being written</dd>
+        <dt>{{ t('spaces.skipped') }}</dt>
+        <dd>{{ t('spaces.pending', { count: s.scan.pending }) }}</dd>
       </template>
       <template v-if="s.scan.last_error">
-        <dt>Last error</dt>
+        <dt>{{ t('spaces.lastError') }}</dt>
         <dd class="bad-text">{{ s.scan.last_error }}</dd>
       </template>
     </dl>
 
     <footer>
       <div class="field">
-        <label :for="`iv-${s.space_id}`">Scan automatically</label>
+        <label :for="`iv-${s.space_id}`">{{ t('spaces.scanAuto') }}</label>
         <select
           :id="`iv-${s.space_id}`"
           class="input select"
@@ -131,12 +133,12 @@ const items = computed(() => data.value ?? [])
           @change="changeInterval(s, ($event.target as HTMLSelectElement).value)"
         >
           <option v-for="i in SCAN_INTERVALS" :key="i.value" :value="i.value">{{ i.label }}</option>
-          <option v-if="!SCAN_INTERVALS.some((i) => i.value === intervalValue(s))" :value="s.scan_interval">Every {{ s.scan_interval }}</option>
+          <option v-if="!SCAN_INTERVALS.some((i) => i.value === intervalValue(s))" :value="s.scan_interval">{{ t('spaces.every', { interval: s.scan_interval }) }}</option>
         </select>
       </div>
       <button type="button" class="btn" :disabled="scanning.has(s.space_id) || s.scan.running || s.status !== 'active'" @click="scanNow(s)">
         <Icon name="refresh" :size="16" :class="{ spin: scanning.has(s.space_id) || s.scan.running }" />
-        {{ scanning.has(s.space_id) || s.scan.running ? 'Scanning…' : 'Scan now' }}
+        {{ scanning.has(s.space_id) || s.scan.running ? t('spaces.scanning') : t('spaces.scanNow') }}
       </button>
     </footer>
   </article>

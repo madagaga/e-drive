@@ -4,6 +4,7 @@ import { addToAlbum, createAlbum, listAlbums } from '../api/albums'
 import { describeError } from '../api/client'
 import type { Album, NodeRef } from '../api/types'
 import { pushToast } from '../composables/useToasts'
+import { t } from '../i18n/dialogs'
 import AppDialog from './AppDialog.vue'
 import Icon from './Icon.vue'
 import NodeThumb from './NodeThumb.vue'
@@ -29,17 +30,21 @@ onMounted(async () => {
   }
 })
 
-function what(): string {
-  return props.items.length === 1 ? 'Added' : `${props.items.length} items added`
-}
-
 async function pick(a: Album): Promise<void> {
   if (busy.value) return
   busy.value = true
   error.value = null
   try {
     const added = await addToAlbum(a.id, props.items)
-    pushToast(added === 0 ? `Already in “${a.name}”` : `${what()} to “${a.name}”`, { kind: 'success' })
+    const many = props.items.length > 1
+    pushToast(
+      added === 0
+        ? t('albumPicker.already', { name: a.name })
+        : many
+          ? t('albumPicker.addedMany', { count: props.items.length, name: a.name })
+          : t('albumPicker.added', { name: a.name }),
+      { kind: 'success' },
+    )
     emit('added', a)
     emit('close')
   } catch (e) {
@@ -53,7 +58,7 @@ async function create(): Promise<void> {
   const n = name.value.trim()
   if (busy.value) return
   if (n === '') {
-    error.value = 'Enter a name for the new album.'
+    error.value = t('albumPicker.needName')
     input.value?.focus()
     return
   }
@@ -61,7 +66,12 @@ async function create(): Promise<void> {
   error.value = null
   try {
     const a = await createAlbum(n, props.items)
-    pushToast(`${what()} to the new album “${a.name}”`, { kind: 'success' })
+    pushToast(
+      props.items.length > 1
+        ? t('albumPicker.addedNewMany', { count: props.items.length, name: a.name })
+        : t('albumPicker.addedNew', { name: a.name }),
+      { kind: 'success' },
+    )
     emit('added', a)
     emit('close')
   } catch (e) {
@@ -73,16 +83,16 @@ async function create(): Promise<void> {
 </script>
 
 <template>
-  <AppDialog title="Add to album" :busy="busy" @close="emit('close')">
+  <AppDialog :title="t('albumPicker.title')" :busy="busy" @close="emit('close')">
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <form class="new" novalidate @submit.prevent="create">
-      <label for="album-name" class="visually-hidden">Name of the new album</label>
-      <input id="album-name" ref="input" v-model="name" class="input" type="text" autocomplete="off" placeholder="New album" maxlength="200" />
-      <button type="submit" class="btn btn-primary" :disabled="busy"><Icon name="plus" :size="16" />Create</button>
+      <label for="album-name" class="visually-hidden">{{ t('albumPicker.nameLabel') }}</label>
+      <input id="album-name" ref="input" v-model="name" class="input" type="text" autocomplete="off" :placeholder="t('albumPicker.placeholder')" maxlength="200" />
+      <button type="submit" class="btn btn-primary" :disabled="busy"><Icon name="plus" :size="16" />{{ t('albumPicker.create') }}</button>
     </form>
-    <p v-if="albums === null" class="muted" aria-busy="true">Loading albums…</p>
+    <p v-if="albums === null" class="muted" aria-busy="true">{{ t('albumPicker.loading') }}</p>
     <p v-else-if="loadError" class="muted">{{ loadError }}</p>
-    <p v-else-if="albums.length === 0" class="muted">No album yet: name one above.</p>
+    <p v-else-if="albums.length === 0" class="muted">{{ t('albumPicker.none') }}</p>
     <ul v-else class="list">
       <li v-for="a in albums" :key="a.id">
         <button type="button" class="row" :disabled="busy" @click="pick(a)">
@@ -92,7 +102,7 @@ async function create(): Promise<void> {
           </span>
           <span class="meta">
             <span class="title">{{ a.name }}</span>
-            <span class="muted">{{ a.count === 1 ? '1 item' : `${a.count} items` }}</span>
+            <span class="muted">{{ t('albumPicker.count', { count: a.count }) }}</span>
           </span>
         </button>
       </li>

@@ -8,6 +8,7 @@ import CodeInput from '../components/CodeInput.vue'
 import Icon from '../components/Icon.vue'
 import RecoveryCodes from '../components/RecoveryCodes.vue'
 import SetupWizard from '../components/SetupWizard.vue'
+import { t } from '../i18n/auth'
 import { markAuthenticated } from '../composables/useAuth'
 import { useCountdown } from '../composables/useCountdown'
 import { formatCountdown } from '../lib/format'
@@ -34,9 +35,9 @@ const countdown = useCountdown()
 
 const passwordError = computed(() => {
   if (password.value.length > 0 && password.value.length < MIN_PASSWORD) {
-    return `Use at least ${MIN_PASSWORD} characters.`
+    return t('setup.tooShort', { min: MIN_PASSWORD })
   }
-  if (confirm.value.length > 0 && confirm.value !== password.value) return 'The passwords do not match.'
+  if (confirm.value.length > 0 && confirm.value !== password.value) return t('setup.mismatch')
   return null
 })
 const canStart = computed(
@@ -68,8 +69,8 @@ async function start(): Promise<void> {
     code.value = ''
   } catch (e) {
     fail(e, {
-      403: 'The setup token is wrong or has expired. Copy it again from the server log.',
-      409: 'This instance is already set up. Sign in instead.',
+      403: t('setup.err403'),
+      409: t('setup.err409'),
     })
   } finally {
     busy.value = false
@@ -89,9 +90,9 @@ async function finish(): Promise<void> {
   } catch (e) {
     code.value = ''
     fail(e, {
-      400: 'That code is not valid. Wait for the next code in your app and try again.',
-      404: 'The setup session expired. Start again.',
-      403: 'The setup token has expired. Restart the server to get a new one.',
+      400: t('setup.finishErr400'),
+      404: t('setup.finishErr404'),
+      403: t('setup.finishErr403'),
     })
     if (e instanceof ApiError && e.status === 404) step.value = 'account'
   } finally {
@@ -115,26 +116,24 @@ function enter(to: string): void {
   <AuthLayout>
     <form v-if="step === 'account'" class="form" novalidate @submit.prevent="start">
       <div class="head">
-        <h1>Set up e-drive</h1>
-        <span class="sub">Step 1 of 6 · setup token and password</span>
+        <h1>{{ t('setup.title') }}</h1>
+        <span class="sub">{{ t('setup.step1') }}</span>
       </div>
-      <p class="note">
-        The one-time setup token is printed in the server log when it starts (valid for 24 hours).
-      </p>
+      <p class="note">{{ t('setup.tokenNote') }}</p>
       <div v-if="countdown.active.value" class="alert alert-warn" role="alert">
         <Icon name="clock" />
-        <span>Too many attempts. Try again in {{ formatCountdown(countdown.remaining.value) }}.</span>
+        <span>{{ t('auth.retryIn', { time: formatCountdown(countdown.remaining.value) }) }}</span>
       </div>
       <div v-else-if="error" class="alert alert-error" role="alert">
         <Icon name="alert" />
         <span>{{ error }}</span>
       </div>
       <div class="field">
-        <label for="tok">Setup token</label>
+        <label for="tok">{{ t('setup.token') }}</label>
         <input id="tok" v-model="token" class="input mono" type="text" autocomplete="off" spellcheck="false" autofocus />
       </div>
       <div class="field">
-        <label for="pw">Password</label>
+        <label for="pw">{{ t('auth.password') }}</label>
         <div class="pw">
           <input
             id="pw"
@@ -147,17 +146,17 @@ function enter(to: string): void {
           <button
             type="button"
             class="icon-btn reveal"
-            :aria-label="showPassword ? 'Hide password' : 'Show password'"
+            :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')"
             :aria-pressed="showPassword"
             @click="showPassword = !showPassword"
           >
             <Icon :name="showPassword ? 'eyeOff' : 'eye'" />
           </button>
         </div>
-        <span class="hint">At least {{ MIN_PASSWORD }} characters, no other rule.</span>
+        <span class="hint">{{ t('setup.passwordHint', { min: MIN_PASSWORD }) }}</span>
       </div>
       <div class="field">
-        <label for="pw2">Confirm password</label>
+        <label for="pw2">{{ t('setup.confirm') }}</label>
         <input
           id="pw2"
           v-model="confirm"
@@ -169,22 +168,20 @@ function enter(to: string): void {
         <span v-if="passwordError" id="pw-hint" class="hint err" role="status">{{ passwordError }}</span>
       </div>
       <button type="submit" class="btn btn-primary cta" :disabled="!canStart">
-        {{ busy ? 'Checking…' : 'Continue' }}
+        {{ busy ? t('setup.checking') : t('auth.continue') }}
       </button>
     </form>
 
     <form v-else-if="step === 'enroll' && pending" class="form" novalidate @submit.prevent="finish">
       <div class="head">
-        <h1>Two-factor authentication</h1>
-        <span class="sub">
-          Step 2 of 6 · scan the QR code with an authenticator app, then enter the 6-digit code it shows.
-        </span>
+        <h1>{{ t('setup.twoFactorTitle') }}</h1>
+        <span class="sub">{{ t('setup.step2') }}</span>
       </div>
       <div class="qr-wrap">
-        <QrCode :value="pending.otpauth_uri" label="QR code to add e-drive to your authenticator app" />
+        <QrCode :value="pending.otpauth_uri" :label="t('setup.qrLabel')" />
       </div>
       <div class="field">
-        <span class="label">Can't scan? Enter this key manually</span>
+        <span class="label">{{ t('setup.manualKey') }}</span>
         <code class="secret">{{ pending.totp_secret }}</code>
       </div>
       <div v-if="error" class="alert alert-error" role="alert">
@@ -193,25 +190,22 @@ function enter(to: string): void {
       </div>
       <CodeInput v-model="code" :invalid="error !== null" :disabled="busy" />
       <button type="submit" class="btn btn-primary cta" :disabled="code.length !== 6 || busy">
-        {{ busy ? 'Verifying…' : 'Verify' }}
+        {{ busy ? t('auth.verifying') : t('auth.verify') }}
       </button>
-      <button type="button" class="link muted start" @click="step = 'account'">← Back</button>
+      <button type="button" class="link muted start" @click="step = 'account'">{{ t('auth.back') }}</button>
     </form>
 
     <div v-else-if="step === 'recovery'" class="form">
       <div class="head">
-        <h1>Save your recovery codes</h1>
-        <span class="sub">
-          Step 3 of 6 · these 10 codes let you sign in if you lose your authenticator. Each works once.
-          They are shown only now.
-        </span>
+        <h1>{{ t('setup.recoveryTitle') }}</h1>
+        <span class="sub">{{ t('setup.step3') }}</span>
       </div>
       <RecoveryCodes :codes="recoveryCodes" />
       <label class="check">
         <input v-model="saved" type="checkbox" />
-        I have saved these codes somewhere safe
+        {{ t('setup.saved') }}
       </label>
-      <button type="button" class="btn btn-primary cta" :disabled="!saved" @click="next">Continue</button>
+      <button type="button" class="btn btn-primary cta" :disabled="!saved" @click="next">{{ t('auth.continue') }}</button>
     </div>
 
     <SetupWizard v-else @done="enter" />

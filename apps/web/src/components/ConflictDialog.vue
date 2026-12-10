@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { ConflictChoice } from '../lib/conflicts'
+import { t } from '../i18n/dialogs'
 import AppDialog from './AppDialog.vue'
 
 // Asks what to do with an upload whose name is already taken by a file of the folder.
@@ -16,20 +17,17 @@ function answer(choice: ConflictChoice): void {
 </script>
 
 <template>
-  <AppDialog title="File already exists" @close="answer('cancel')">
-    <p class="msg">“{{ name }}” already exists in this folder.</p>
-    <p class="note">
-      Replace keeps the current content as a previous version (see Versions in the file menu). Keep both uploads the new
-      file under another name. Cancel skips this file.
-    </p>
+  <AppDialog :title="t('conflict.title')" @close="answer('cancel')">
+    <p class="msg">{{ t('conflict.exists', { name }) }}</p>
+    <p class="note">{{ t('conflict.note') }}</p>
     <label v-if="remaining > 1" class="all">
       <input v-model="all" type="checkbox" />
-      <span>Apply to all ({{ remaining }} files)</span>
+      <span>{{ t('conflict.all', { count: remaining }) }}</span>
     </label>
     <template #footer>
-      <button type="button" class="btn" @click="answer('cancel')">Cancel</button>
-      <button type="button" class="btn" @click="answer('keep')">Keep both</button>
-      <button type="button" class="btn btn-primary" autofocus @click="answer('replace')">Replace</button>
+      <button type="button" class="btn" @click="answer('cancel')">{{ t('conflict.cancel') }}</button>
+      <button type="button" class="btn" @click="answer('keep')">{{ t('conflict.keepBoth') }}</button>
+      <button type="button" class="btn btn-primary" autofocus @click="answer('replace')">{{ t('conflict.replace') }}</button>
     </template>
   </AppDialog>
 </template>

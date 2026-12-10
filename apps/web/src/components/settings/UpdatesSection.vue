@@ -4,6 +4,7 @@ import { describeError, getVersion } from '../../api/client'
 import { checkUpdates, getUpdates, revertBinary, updateBinary } from '../../api/updates'
 import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
+import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
 import { describeBlockReason, waitForVersion } from '../../lib/updates'
 import ConfirmDialog from '../ConfirmDialog.vue'
@@ -51,27 +52,27 @@ async function restartInto(version: string, message: string): Promise<void> {
     return
   }
   restarting.value = null
-  restartError.value = 'The server did not come back in time. Check its logs; the previous binary can be restored from here.'
+  restartError.value = t('updates.timeout')
   void reload()
 }
 
 async function applyUpdate(): Promise<void> {
   const r = await updateBinary()
-  void restartInto(r.version, `Installing ${r.version} and restarting…`)
+  void restartInto(r.version, t('updates.installing', { version: r.version }))
 }
 
 async function applyRevert(): Promise<void> {
   const image = status.value?.image.current ?? ''
   await revertBinary()
-  void restartInto(image, 'Going back to the binary of the image and restarting…')
+  void restartInto(image, t('updates.reverting'))
 }
 </script>
 
 <template>
-  <SettingsCard title="Updates" description="Three things can be updated: the server binary, the Docker image and the mobile app.">
+  <SettingsCard :title="t('updates.title')" :description="t('updates.description')">
     <div v-if="restarting" class="alert" role="status">
       <Icon name="refresh" />
-      <span>{{ restarting }} This page reloads when the server is back.</span>
+      <span>{{ t('updates.reloads', { message: restarting }) }}</span>
     </div>
     <div v-if="restartError" class="alert alert-error" role="alert">
       <Icon name="alert" />
@@ -80,29 +81,29 @@ async function applyRevert(): Promise<void> {
     <div v-if="error" class="alert alert-error" role="alert">
       <Icon name="alert" />
       <span>{{ error }}</span>
-      <button type="button" class="btn" @click="reload()">Try again</button>
+      <button type="button" class="btn" @click="reload()">{{ t('common.tryAgain') }}</button>
     </div>
-    <p v-else-if="loading && !status" class="muted" role="status">Loading…</p>
+    <p v-else-if="loading && !status" class="muted" role="status">{{ t('common.loading') }}</p>
 
     <template v-if="status">
       <ul class="rows">
         <li>
           <div class="head">
-            <strong>Binary</strong>
+            <strong>{{ t('updates.binary') }}</strong>
             <span class="versions">
               {{ status.binary.current }}
-              <template v-if="status.binary.latest"> · latest {{ status.binary.latest }}</template>
+              <template v-if="status.binary.latest"> · {{ t('updates.latest', { version: status.binary.latest }) }}</template>
             </span>
           </div>
-          <p v-if="status.binary.override" class="muted">Running an updated binary (the image has {{ status.image.current }}).</p>
+          <p v-if="status.binary.override" class="muted">{{ t('updates.override', { version: status.image.current }) }}</p>
           <p v-if="status.binary.reverted" class="warn">
-            The updated binary failed to start several times, so the version of the image runs instead.
+            {{ t('updates.reverted') }}
           </p>
           <p v-if="status.binary.available && status.binary.can_update" class="ok">
-            <Icon name="check" :size="16" />Version {{ status.binary.latest }} is available.
+            <Icon name="check" :size="16" />{{ t('updates.available', { version: status.binary.latest }) }}
           </p>
           <p v-else-if="blocked" class="warn">{{ blocked }}</p>
-          <p v-else-if="status.binary.latest && !status.binary.available" class="muted">Up to date.</p>
+          <p v-else-if="status.binary.latest && !status.binary.available" class="muted">{{ t('updates.upToDate') }}</p>
           <div class="actions">
             <button
               v-if="status.binary.available && status.binary.can_update"
@@ -111,51 +112,51 @@ async function applyRevert(): Promise<void> {
               :disabled="restarting !== null"
               @click="confirmingUpdate = true"
             >
-              Update the binary
+              {{ t('updates.updateBinary') }}
             </button>
             <button v-if="canRevert" type="button" class="btn" :disabled="restarting !== null" @click="confirmingRevert = true">
-              Back to the image's binary
+              {{ t('updates.backToImage') }}
             </button>
           </div>
         </li>
 
         <li>
           <div class="head">
-            <strong>Image</strong>
+            <strong>{{ t('updates.image') }}</strong>
             <span class="versions">
-              {{ status.image.current || 'not running from the image' }}
-              <template v-if="status.image.latest_min"> · needed {{ status.image.latest_min }} or later</template>
+              {{ status.image.current || t('updates.notFromImage') }}
+              <template v-if="status.image.latest_min"> · {{ t('updates.needed', { version: status.image.latest_min }) }}</template>
             </span>
           </div>
           <p v-if="status.image.required" class="warn">
-            Image update required: run <code>docker compose pull</code>, then <code>docker compose up -d</code>.
+            {{ t('updates.imageRequired') }}
           </p>
-          <p v-else-if="status.image.latest_min" class="muted">The image is recent enough for the latest release.</p>
+          <p v-else-if="status.image.latest_min" class="muted">{{ t('updates.imageRecent') }}</p>
         </li>
 
         <li>
           <div class="head">
-            <strong>Mobile app</strong>
+            <strong>{{ t('updates.mobile') }}</strong>
             <span class="versions">
-              <template v-if="status.app.latest">latest release {{ status.app.latest }} · needs app {{ status.app.min_app }} or later</template>
-              <template v-else-if="status.checked_at && !status.error">no release published yet</template>
-              <template v-else>no release information yet</template>
+              <template v-if="status.app.latest">{{ t('updates.mobileLatest', { latest: status.app.latest, min: status.app.min_app }) }}</template>
+              <template v-else-if="status.checked_at && !status.error">{{ t('updates.noRelease') }}</template>
+              <template v-else>{{ t('updates.noInfo') }}</template>
             </span>
           </div>
-          <p class="muted">The app is updated from its store.</p>
+          <p class="muted">{{ t('updates.store') }}</p>
         </li>
       </ul>
 
       <p v-if="checkError" class="warn" role="alert">{{ checkError }}</p>
-      <p v-if="status.error" class="warn">Last check failed: {{ status.error }}</p>
+      <p v-if="status.error" class="warn">{{ t('updates.checkFailed', { error: status.error }) }}</p>
       <div class="footer">
         <button type="button" class="btn" :disabled="checking || restarting !== null" @click="check">
-          <Icon name="refresh" :size="16" />{{ checking ? 'Checking…' : 'Check now' }}
+          <Icon name="refresh" :size="16" />{{ checking ? t('updates.checking') : t('updates.checkNow') }}
         </button>
         <span class="muted">
-          <template v-if="status.checked_at">Last checked {{ formatDateTime(status.checked_at) }}.</template>
-          <template v-else>Never checked.</template>
-          {{ status.check_enabled ? 'Checked once a day.' : 'The daily check is turned off.' }}
+          <template v-if="status.checked_at">{{ t('updates.lastChecked', { date: formatDateTime(status.checked_at) }) }}</template>
+          <template v-else>{{ t('updates.neverChecked') }}</template>
+          {{ status.check_enabled ? t('updates.daily') : t('updates.dailyOff') }}
         </span>
       </div>
     </template>
@@ -163,25 +164,21 @@ async function applyRevert(): Promise<void> {
 
   <ConfirmDialog
     v-if="confirmingUpdate && status"
-    title="Update the binary?"
-    :confirm="`Update to ${status.binary.latest}`"
+    :title="t('updates.dialogTitle')"
+    :confirm="t('updates.dialogConfirm', { version: status.binary.latest })"
     :action="applyUpdate"
     @close="confirmingUpdate = false"
   >
-    <p>
-      Version {{ status.binary.latest }} is downloaded, verified, and installed, then the server restarts. The page is
-      unavailable for a few seconds. Your files and settings are not touched. You can go back to the binary of the image
-      at any time.
-    </p>
+    <p>{{ t('updates.dialogText', { version: status.binary.latest }) }}</p>
   </ConfirmDialog>
   <ConfirmDialog
     v-if="confirmingRevert"
-    title="Go back to the image's binary?"
-    confirm="Remove and restart"
+    :title="t('updates.revertTitle')"
+    :confirm="t('updates.revertConfirm')"
     :action="applyRevert"
     @close="confirmingRevert = false"
   >
-    <p>The updated binary is removed and the server restarts on the version that came with the image.</p>
+    <p>{{ t('updates.revertText') }}</p>
   </ConfirmDialog>
 </template>
 
