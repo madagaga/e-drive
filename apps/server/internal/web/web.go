@@ -2,11 +2,14 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 )
 
 //go:embed all:dist
@@ -23,11 +26,36 @@ func Handler() http.Handler {
 
 func spa(fsys fs.FS) http.Handler {
 	files := http.FileServerFS(fsys)
+	var etags sync.Map // path -> strong ETag; embedded files never change at runtime
+	// serve sets the cache headers, then lets FileServer answer (it honours If-None-Match with a 304).
+	serve := func(w http.ResponseWriter, r *http.Request, name string) {
+		h := w.Header()
+		switch {
+		case strings.HasPrefix(name, "assets/"):
+			// Vite fingerprints these file names: the content behind a URL never changes.
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		case name == "index.html":
+			h.Set("Cache-Control", "no-cache") // always revalidate so a new build is picked up at once
+		default:
+			h.Set("Cache-Control", "public, max-age=3600")
+		}
+		if !strings.HasPrefix(name, "assets/") {
+			if v, ok := etags.Load(name); ok {
+				h.Set("ETag", v.(string))
+			} else if b, err := fs.ReadFile(fsys, name); err == nil {
+				sum := sha256.Sum256(b)
+				tag := `"` + hex.EncodeToString(sum[:16]) + `"`
+				etags.Store(name, tag)
+				h.Set("ETag", tag)
+			}
+		}
+		files.ServeHTTP(w, r)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if p != "" {
 			if st, err := fs.Stat(fsys, p); err == nil && !st.IsDir() {
-				files.ServeHTTP(w, r)
+				serve(w, r, p)
 				return
 			}
 		}
@@ -46,6 +74,6 @@ func spa(fsys fs.FS) http.Handler {
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/"
-		files.ServeHTTP(w, r2) // serves index.html
+		serve(w, r2, "index.html") // serves index.html
 	})
 }
