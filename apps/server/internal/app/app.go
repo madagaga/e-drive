@@ -22,6 +22,7 @@ import (
 	"e-drive/internal/dedup"
 	"e-drive/internal/doctext"
 	"e-drive/internal/domain"
+	"e-drive/internal/federation"
 	edhttp "e-drive/internal/http"
 	"e-drive/internal/importer"
 	"e-drive/internal/licenses"
@@ -68,6 +69,8 @@ type Core struct {
 	Import *importer.Service
 	// Update checks for releases and replaces the binary of an image install.
 	Update *update.Service
+	// Federation shares files with other e-drive instances (issuer and recipient sides).
+	Federation *federation.Service
 	// Notify is the in-app notification center fed by the services.
 	Notify *notify.Service
 	stop   context.CancelFunc // stops Serve gracefully (set by Serve)
@@ -257,6 +260,16 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Audit: core.Audit, Notify: notifySvc.Notify, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, AllowHTTP: cfg.ImportAllowHTTP,
 		MaxDownload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
 	})
+	core.Federation = federation.New(federation.Config{
+		Store: st, Links: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Media: mediaSvc,
+		Dest:     fedDest{importSpaces{spaces: spaceSvc, store: st, nodes: nodes, drivers: o.space.Drivers}},
+		Profiles: st, Notify: notifySvc.Notify, Audit: core.Audit, Log: log, Now: o.space.Now,
+		AllowHTTP: cfg.FederationAllowHTTP, StateDir: cfg.StateDir,
+		Instance: func(ctx context.Context) (string, error) {
+			inst, err := st.Instance(ctx)
+			return inst.ID, err
+		},
+	})
 	core.Admin = admin.New(admin.Config{
 		Spaces: spaceSvc, Nodes: nodes, StateDir: cfg.StateDir, Media: mediaSvc, Text: textSvc, Dedup: dedupSvc,
 		Startup: startupSettings(cfg), Started: time.Now(), Log: log, Tools: tools,
@@ -344,6 +357,31 @@ func (c *Core) Maintain(ctx context.Context) {
 	}
 }
 
+// RunFederation retries the undelivered releases and runs the checks of the issued grants (expiry, inactivity)
+// until ctx ends.
+func (c *Core) RunFederation(ctx context.Context) {
+	c.Federation.SweepUploads(ctx)
+	run := func() {
+		if err := c.Federation.RunOutbox(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("federation outbox failed", "err", err)
+		}
+		if err := c.Federation.CheckGrants(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("federation grant check failed", "err", err)
+		}
+	}
+	run()
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			run()
+		}
+	}
+}
+
 // gcHour is the local hour at which the thumbnail cache is cleaned up, an hour after the nightly database copy.
 const gcHour = 3
 
@@ -371,8 +409,9 @@ const linkPurgeAfter = 90 * 24 * time.Hour
 
 // Close closes all databases.
 func (c *Core) Close() error {
-	c.Backup.Close() // a running backup is canceled before the databases close
-	c.Import.Close() // a running import stops (it can be resumed) before the databases close
+	c.Backup.Close()     // a running backup is canceled before the databases close
+	c.Federation.Close() // running copies stop
+	c.Import.Close()     // a running import stops (it can be resumed) before the databases close
 	return errors.Join(c.nodes.Close(), c.Store.Close())
 }
 
@@ -393,6 +432,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup,
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
+		Federation: c.Federation, FederationMaxUpload: c.Settings.MaxUploadSize,
 		Licenses: licenses.Text(),
 	}), nil
 }
@@ -514,6 +554,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 			}
 		}
 	}()
+	go core.RunFederation(ctx)
 	mounts, err := DetectMounts(cfg.DataDir)
 	if err != nil {
 		log.Warn("mount detection failed", "data_dir", cfg.DataDir, "err", err)

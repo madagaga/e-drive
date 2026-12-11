@@ -52,6 +52,11 @@ type Deps struct {
 	Update   UpdateService       // optional: enables /api/admin/updates
 	// Notifications is the in-app notification center; optional: enables /api/notifications.
 	Notifications NotificationService
+	// Federation enables sharing between e-drive instances: /.well-known/edrive, /fed/v1, /api/remote-disks and
+	// /api/peer-grants. Optional.
+	Federation FederationService
+	// FederationMaxUpload is the live limit of the size of an upload by a peer.
+	FederationMaxUpload func() int64
 	// Licenses is the Markdown text of the third-party notices; optional: enables GET /api/licenses.
 	Licenses string
 }
@@ -101,6 +106,9 @@ func NewHandler(d Deps) nethttp.Handler {
 	}
 	if d.Audit != nil {
 		d.registerAudit(mux)
+	}
+	if d.Federation != nil {
+		d.registerFederation(mux)
 	}
 	if d.Profiles != nil {
 		d.registerProfile(mux)

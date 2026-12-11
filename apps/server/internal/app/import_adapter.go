@@ -10,6 +10,7 @@ import (
 
 	"e-drive/internal/dedup"
 	"e-drive/internal/domain"
+	"e-drive/internal/federation"
 	"e-drive/internal/importer"
 	"e-drive/internal/space"
 	"e-drive/internal/storage"
@@ -125,4 +126,31 @@ func (a importSpaces) SetSidecar(ctx context.Context, spaceID string, sc domain.
 		return err
 	}
 	return ns.SetSidecar(ctx, sc)
+}
+
+// fedDest gives the federation service the spaces it copies shares into (it shares the import write path).
+type fedDest struct{ importSpaces }
+
+var _ federation.Dest = fedDest{}
+
+func (f fedDest) Check(ctx context.Context, spaceID string, write bool) error {
+	_, err := f.importSpaces.Check(ctx, spaceID, write)
+	return err
+}
+
+func (f fedDest) Ingest(ctx context.Context, spaceID, folder, name, src string, mod time.Time) error {
+	_, err := f.importSpaces.Ingest(ctx, spaceID, folder, name, src, mod)
+	return err
+}
+
+func (f fedDest) FilesOfSize(ctx context.Context, spaceID string, size int64) ([]string, error) {
+	ex, err := f.importSpaces.FilesOfSize(ctx, spaceID, size)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(ex))
+	for _, e := range ex {
+		out = append(out, e.Path)
+	}
+	return out, nil
 }

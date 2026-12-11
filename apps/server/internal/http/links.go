@@ -55,13 +55,18 @@ type linkJSON struct {
 	Status   string `json:"status"`
 	Password bool   `json:"has_password"`
 	// MaxDownloads is 0 for unlimited.
-	MaxDownloads  int     `json:"max_downloads"`
-	Downloads     int     `json:"downloads"`
-	AllowDownload bool    `json:"allow_download"`
-	ExpiresAt     string  `json:"expires_at"`
-	CreatedAt     string  `json:"created_at"`
-	LastAccessAt  *string `json:"last_access_at"`
-	RevokedAt     *string `json:"revoked_at"`
+	MaxDownloads  int  `json:"max_downloads"`
+	Downloads     int  `json:"downloads"`
+	AllowDownload bool `json:"allow_download"`
+	// AllowFederation lets another e-drive claim the link; Role is what it may then do. ClaimedAt is set once an
+	// instance consumed the link.
+	AllowFederation bool    `json:"allow_federation"`
+	Role            string  `json:"role"`
+	ClaimedAt       *string `json:"claimed_at"`
+	ExpiresAt       string  `json:"expires_at"`
+	CreatedAt       string  `json:"created_at"`
+	LastAccessAt    *string `json:"last_access_at"`
+	RevokedAt       *string `json:"revoked_at"`
 	// Token and URL are only set in the answer that creates the link or replaces its token: they cannot be
 	// read afterwards (only a hash is stored).
 	Token *string `json:"token,omitempty"`
@@ -73,6 +78,7 @@ func toLinkJSON(v links.View) linkJSON {
 		ID: v.ID, SpaceID: v.SpaceID, NodeID: v.NodeUUID, Kind: v.Kind, Name: v.Name, Status: v.Status,
 		Password: v.PasswordHash != "", MaxDownloads: v.MaxDownloads, Downloads: v.Downloads, AllowDownload: v.AllowDownload,
 		ExpiresAt: v.ExpiresAt.UTC().Format(time.RFC3339), CreatedAt: v.CreatedAt.UTC().Format(time.RFC3339),
+		AllowFederation: v.AllowFederation, Role: v.RoleOrDefault(), ClaimedAt: rfc3339p(v.ClaimedAt),
 	}
 	if v.Path != "" {
 		j.Path = "/" + v.Path
@@ -150,12 +156,14 @@ func parseTime(s string) (time.Time, error) {
 
 func (d Deps) createLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 	var body struct {
-		SpaceID       string `json:"space_id"`
-		NodeID        string `json:"node_id"`
-		Password      string `json:"password"`
-		ExpiresAt     string `json:"expires_at"`
-		MaxDownloads  int    `json:"max_downloads"`
-		AllowDownload *bool  `json:"allow_download"`
+		SpaceID         string `json:"space_id"`
+		NodeID          string `json:"node_id"`
+		Password        string `json:"password"`
+		ExpiresAt       string `json:"expires_at"`
+		MaxDownloads    int    `json:"max_downloads"`
+		AllowDownload   *bool  `json:"allow_download"`
+		AllowFederation bool   `json:"allow_federation"`
+		Role            string `json:"role"`
 	}
 	if !d.decode(w, r, &body, false) {
 		return
@@ -168,6 +176,7 @@ func (d Deps) createLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 	v, token, err := d.Links.Create(r.Context(), links.CreateRequest{
 		SpaceID: body.SpaceID, NodeUUID: body.NodeID, Password: body.Password, ExpiresAt: exp,
 		MaxDownloads: body.MaxDownloads, AllowDownload: body.AllowDownload == nil || *body.AllowDownload,
+		AllowFederation: body.AllowFederation, Role: body.Role,
 	})
 	if err != nil {
 		d.fail(w, r, err)
@@ -175,7 +184,7 @@ func (d Deps) createLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	d.record(r, linkAudit("link.create", v, map[string]any{
 		"expires_at": v.ExpiresAt.UTC().Format(time.RFC3339), "max_downloads": v.MaxDownloads,
-		"protected": v.PasswordHash != "", "allow_download": v.AllowDownload,
+		"protected": v.PasswordHash != "", "allow_download": v.AllowDownload, "allow_federation": v.AllowFederation, "role": v.RoleOrDefault(),
 	}))
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, nethttp.StatusCreated, d.withToken(r, v, token))
@@ -183,15 +192,18 @@ func (d Deps) createLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 
 func (d Deps) patchLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 	var body struct {
-		ExpiresAt     *string `json:"expires_at"`
-		MaxDownloads  *int    `json:"max_downloads"`
-		Password      *string `json:"password"`
-		AllowDownload *bool   `json:"allow_download"`
+		ExpiresAt       *string `json:"expires_at"`
+		MaxDownloads    *int    `json:"max_downloads"`
+		Password        *string `json:"password"`
+		AllowDownload   *bool   `json:"allow_download"`
+		AllowFederation *bool   `json:"allow_federation"`
+		Role            *string `json:"role"`
 	}
 	if !d.decode(w, r, &body, false) {
 		return
 	}
-	req := links.UpdateRequest{MaxDownloads: body.MaxDownloads, Password: body.Password, AllowDownload: body.AllowDownload}
+	req := links.UpdateRequest{MaxDownloads: body.MaxDownloads, Password: body.Password, AllowDownload: body.AllowDownload,
+		AllowFederation: body.AllowFederation, Role: body.Role}
 	changed := []string{}
 	if body.ExpiresAt != nil {
 		t, err := parseTime(*body.ExpiresAt)
@@ -211,6 +223,12 @@ func (d Deps) patchLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if body.AllowDownload != nil {
 		changed = append(changed, "allow_download")
 	}
+	if body.AllowFederation != nil {
+		changed = append(changed, "allow_federation")
+	}
+	if body.Role != nil {
+		changed = append(changed, "role")
+	}
 	if len(changed) == 0 {
 		writeError(w, nethttp.StatusBadRequest, "nothing_to_update", "nothing to update")
 		return
@@ -229,6 +247,9 @@ func (d Deps) revokeLink(w nethttp.ResponseWriter, r *nethttp.Request) {
 	v, err := d.Links.Get(r.Context(), id)
 	if err == nil {
 		err = d.Links.Revoke(r.Context(), id)
+		if err == nil && d.Federation != nil {
+			err = d.Federation.RevokeLinkGrants(r.Context(), id) // a consumed link ends the share it gave
+		}
 	}
 	if err != nil {
 		d.fail(w, r, err)
