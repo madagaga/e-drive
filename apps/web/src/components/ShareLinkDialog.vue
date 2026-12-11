@@ -94,6 +94,10 @@ async function copy(): Promise<void> {
   <AppDialog :title="created ? t('linkShare.created') : t('linkShare.title', { name: node.name })" :busy="busy" @close="emit('close')">
     <template v-if="created">
       <p class="note">
+        <template v-if="created.allow_federation">
+          {{ t('linkShare.accessFederation', { target: isFolder ? t('linkShare.theFolder') : t('linkShare.theFile') }) }}
+        </template>
+        <template v-else>
         {{
           t('linkShare.access', {
             action: created.allow_download ? t('linkShare.actionViewDownload') : t('linkShare.actionView'),
@@ -101,6 +105,7 @@ async function copy(): Promise<void> {
             after: created.has_password ? t('linkShare.afterPassword') : '',
           })
         }}
+        </template>
         {{ t('linkShare.shownOnce') }}
       </p>
       <div class="urlrow">

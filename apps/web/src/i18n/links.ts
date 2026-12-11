@@ -133,6 +133,8 @@ export const t = defineMessages(
     'linkShare.shortPassword': 'The password must have at least 8 characters.',
     'linkShare.badLimit': 'The download limit must be a whole number, 1 or more.',
     'linkShare.access': 'Anyone with this link can {action} {target}{after}.',
+    'linkShare.accessFederation':
+      'Until another e-drive adds it, anyone with this link can open {target} in a browser. The first e-drive to add it uses it up: it then works only there.',
     'linkShare.actionViewDownload': 'view and download',
     'linkShare.actionView': 'view',
     'linkShare.theFolder': 'the folder',
@@ -289,6 +291,8 @@ export const t = defineMessages(
     'linkShare.shortPassword': 'Le mot de passe doit contenir au moins 8 caractères.',
     'linkShare.badLimit': 'La limite de téléchargements doit être un nombre entier, 1 ou plus.',
     'linkShare.access': 'Toute personne qui a ce lien peut {action} {target}{after}.',
+    'linkShare.accessFederation':
+      'Tant qu’aucun e-drive ne l’a ajouté, toute personne qui a ce lien peut ouvrir {target} dans un navigateur. Le premier e-drive qui l’ajoute le consomme : il ne fonctionne ensuite que chez lui.',
     'linkShare.actionViewDownload': 'consulter et télécharger',
     'linkShare.actionView': 'consulter',
     'linkShare.theFolder': 'le dossier',

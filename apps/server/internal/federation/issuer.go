@@ -162,7 +162,7 @@ func (s *Service) Claim(ctx context.Context, req ClaimRequest, ip string) (Claim
 		Params: map[string]any{"peer": name, "name": node.Name},
 		Title:  "Share added to another e-drive",
 		Body:   fmt.Sprintf("%s added %s to their e-drive.", name, node.Name),
-		Link:   "/settings/links",
+		Link:   "/links",
 	})
 	return ClaimResult{GrantID: id, Name: node.Name, Kind: node.Kind, Role: g.Role, IssuerName: s.displayName(ctx)}, nil
 }
@@ -502,7 +502,7 @@ func (s *Service) Release(ctx context.Context, grantID, peerID string) error {
 		Params: map[string]any{"peer": name, "name": g.Name},
 		Title:  "Share removed by its recipient",
 		Body:   fmt.Sprintf("%s removed %s from their e-drive.", name, g.Name),
-		Link:   "/settings/links",
+		Link:   "/links",
 	})
 	return nil
 }
@@ -614,7 +614,7 @@ func (s *Service) CheckGrants(ctx context.Context) error {
 			Params:   map[string]any{"peer": name, "name": g.Name, "days": int(domain.InactiveAfter / (24 * time.Hour))},
 			Title:    "Share unused for 30 days",
 			Body:     fmt.Sprintf("%s has not used %s for 30 days. You can revoke it.", name, g.Name),
-			Link:     "/settings/links",
+			Link:     "/links",
 			DedupKey: "federation.inactive:" + g.ID,
 		})
 	}
