@@ -17,6 +17,9 @@ const (
 	LinkRevoked   = "revoked"
 	LinkExhausted = "exhausted"
 	LinkBroken    = "broken" // the target is gone (trashed, deleted)
+	// LinkConsumed: the link was claimed by another e-drive instance (federation); a peer grant carries the share
+	// from then on and the link is no longer usable in a browser.
+	LinkConsumed = "consumed"
 )
 
 // Link is a public link to a file or a folder of a space. It follows the node uuid, so it survives a
@@ -39,6 +42,13 @@ type Link struct {
 	CreatedAt     time.Time
 	LastAccessAt  *time.Time
 	RevokedAt     *time.Time
+	// AllowFederation lets another e-drive claim the link; Role is what that instance may then do (RoleViewer or
+	// RoleEditor).
+	AllowFederation bool
+	Role            string
+	// ClaimedAt and ClaimedBy are set once an instance consumed the link.
+	ClaimedAt *time.Time
+	ClaimedBy string
 }
 
 // Status is the state of the link at now, ignoring whether its target still exists.
@@ -46,6 +56,8 @@ func (l Link) Status(now time.Time) string {
 	switch {
 	case l.RevokedAt != nil:
 		return LinkRevoked
+	case l.ClaimedAt != nil:
+		return LinkConsumed
 	case !now.Before(l.ExpiresAt):
 		return LinkExpired
 	case l.MaxDownloads > 0 && l.Downloads >= l.MaxDownloads:
@@ -60,6 +72,9 @@ type LinkPatch struct {
 	MaxDownloads  *int    // 0 = unlimited
 	PasswordHash  *string // "" removes the password
 	AllowDownload *bool
+	// AllowFederation and Role change the federation options (Role "" leaves it alone).
+	AllowFederation *bool
+	Role            *string
 }
 
 // LinkStore persists public links in the system database.
@@ -83,4 +98,12 @@ type LinkStore interface {
 	TouchLink(ctx context.Context, id string, at time.Time) error
 	// PurgeLinks deletes the links that were revoked or expired before the cutoff.
 	PurgeLinks(ctx context.Context, cutoff time.Time) (int, error)
+}
+
+// RoleOrDefault is the role of the link, RoleViewer when none was set.
+func (l Link) RoleOrDefault() string {
+	if l.Role == RoleEditor {
+		return RoleEditor
+	}
+	return RoleViewer
 }
