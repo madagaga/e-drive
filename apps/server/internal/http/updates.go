@@ -85,9 +85,7 @@ func (d Deps) updateBinary(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	d.record(r, audit.Event{Action: "update.binary", Details: map[string]any{"from": from, "to": version}})
 	writeJSON(w, nethttp.StatusAccepted, map[string]any{"version": version, "restarting": true})
-	if f, ok := w.(nethttp.Flusher); ok {
-		f.Flush()
-	}
+	_ = nethttp.NewResponseController(w).Flush()
 	d.Update.Restart()
 }
 
@@ -98,8 +96,6 @@ func (d Deps) revertBinary(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	d.record(r, audit.Event{Action: "update.revert"})
 	writeJSON(w, nethttp.StatusAccepted, map[string]any{"restarting": true})
-	if f, ok := w.(nethttp.Flusher); ok {
-		f.Flush()
-	}
+	_ = nethttp.NewResponseController(w).Flush()
 	d.Update.Restart()
 }

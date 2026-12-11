@@ -342,6 +342,9 @@ func (s *Service) listNodes(ctx context.Context, id, p string) ([]domain.Node, d
 	if err != nil {
 		return nil, nil, domain.Node{}, err
 	}
+	if reserved(logical) {
+		return nil, nil, domain.Node{}, fmt.Errorf("the %s folder is reserved: %w", scan.VaultDir, domain.ErrInvalid)
+	}
 	sp, err := s.cfg.Spaces.GetSpace(ctx, id)
 	if err != nil {
 		return nil, nil, domain.Node{}, err
@@ -391,6 +394,9 @@ func (s *Service) OpenFile(ctx context.Context, id, p string) (domain.FileConten
 	if logical == "" {
 		return domain.FileContent{}, fmt.Errorf("path is required: %w", domain.ErrInvalid)
 	}
+	if reserved(logical) {
+		return domain.FileContent{}, fmt.Errorf("the %s folder is reserved: %w", scan.VaultDir, domain.ErrInvalid)
+	}
 	_, drv, _, err := s.open(ctx, id)
 	if err != nil {
 		return domain.FileContent{}, err
@@ -420,8 +426,25 @@ func ValidateFilename(name string) error {
 		return bad("contains control characters")
 	case name == scan.VaultDir || strings.HasPrefix(name, storage.TempPrefix):
 		return bad("reserved name")
+	case strings.HasSuffix(name, ".") || strings.HasSuffix(name, " "):
+		return bad("ends with a dot or a space")
+	case isWindowsReservedName(name):
+		return bad("reserved on Windows")
 	}
 	return nil
+}
+
+// isWindowsReservedName reports whether name is a DOS device name (CON, NUL, COM1...), with or without an
+// extension ("con.txt"). Such files cannot be used on Windows or in a share exported to it.
+func isWindowsReservedName(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	switch strings.ToUpper(strings.TrimRight(base, " ")) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	}
+	return false
 }
 
 // openWritable opens a space and verifies that it accepts changes: not

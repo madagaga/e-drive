@@ -548,6 +548,8 @@ func (s *Service) SetRotation(ctx context.Context, spaceID, nodeUUID string, deg
 		if !s.cache.HasFor(m.ContentKey, v) {
 			s.q.push(ref{SpaceID: sp.ID, NodeUUID: nodeUUID, Tag: v.tag()}, m.Kind, PrioOnDemand)
 			deadline := time.Now().Add(rotationWait)
+			tick := time.NewTicker(25 * time.Millisecond)
+			defer tick.Stop()
 			for time.Now().Before(deadline) && !s.cache.HasFor(m.ContentKey, v) {
 				if _, bad := s.failure(s.cache.PathFor(m.ContentKey, v)); bad {
 					break
@@ -555,7 +557,7 @@ func (s *Service) SetRotation(ctx context.Context, spaceID, nodeUUID string, deg
 				select {
 				case <-ctx.Done():
 					return m, nil
-				case <-time.After(25 * time.Millisecond):
+				case <-tick.C:
 				}
 			}
 		}

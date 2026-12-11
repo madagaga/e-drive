@@ -60,6 +60,9 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Flush lets a handler push a response out (the update handlers flush before restarting).
+func (w *statusWriter) Flush() { _ = nethttp.NewResponseController(w.ResponseWriter).Flush() }
+
 func (w *statusWriter) Unwrap() nethttp.ResponseWriter { return w.ResponseWriter }
 
 // logPath is the path as written in the access log: the token of a public link is a credential, so it is
