@@ -13,17 +13,18 @@ import (
 var _ domain.LinkStore = (*Store)(nil)
 
 const linkSelect = `SELECT id, token_hash, space_id, node_uuid, kind, name, password_hash, expires_at, max_downloads,
-	downloads, allow_download, created_at, last_access_at, revoked_at FROM links`
+	downloads, allow_download, created_at, last_access_at, revoked_at, allow_federation, role, claimed_at, claimed_by FROM links`
 
 func scanLink(row scanner) (domain.Link, error) {
 	var (
 		l                   domain.Link
 		expires, created    string
 		lastAccess, revoked sql.NullString
-		allowDownload       int
+		claimed             sql.NullString
+		allowDownload, fed  int
 	)
 	if err := row.Scan(&l.ID, &l.TokenHash, &l.SpaceID, &l.NodeUUID, &l.Kind, &l.Name, &l.PasswordHash, &expires,
-		&l.MaxDownloads, &l.Downloads, &allowDownload, &created, &lastAccess, &revoked); err != nil {
+		&l.MaxDownloads, &l.Downloads, &allowDownload, &created, &lastAccess, &revoked, &fed, &l.Role, &claimed, &l.ClaimedBy); err != nil {
 		return domain.Link{}, err
 	}
 	var err error
@@ -34,10 +35,11 @@ func scanLink(row scanner) (domain.Link, error) {
 		return domain.Link{}, fmt.Errorf("parse created_at: %w", err)
 	}
 	l.AllowDownload = allowDownload != 0
+	l.AllowFederation = fed != 0
 	for _, f := range []struct {
 		src sql.NullString
 		dst **time.Time
-	}{{lastAccess, &l.LastAccessAt}, {revoked, &l.RevokedAt}} {
+	}{{lastAccess, &l.LastAccessAt}, {revoked, &l.RevokedAt}, {claimed, &l.ClaimedAt}} {
 		if f.src.Valid {
 			t, err := time.Parse(time.RFC3339Nano, f.src.String)
 			if err != nil {
@@ -52,9 +54,9 @@ func scanLink(row scanner) (domain.Link, error) {
 // CreateLink implements domain.LinkStore.
 func (s *Store) CreateLink(ctx context.Context, l domain.Link) error {
 	_, err := s.writer.ExecContext(ctx, `INSERT INTO links (id, token_hash, space_id, node_uuid, kind, name, password_hash,
-		expires_at, max_downloads, allow_download, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		expires_at, max_downloads, allow_download, created_at, allow_federation, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		l.ID, l.TokenHash, l.SpaceID, l.NodeUUID, l.Kind, l.Name, l.PasswordHash, formatFixed(l.ExpiresAt),
-		l.MaxDownloads, boolInt(l.AllowDownload), formatFixed(l.CreatedAt))
+		l.MaxDownloads, boolInt(l.AllowDownload), formatFixed(l.CreatedAt), boolInt(l.AllowFederation), l.RoleOrDefault())
 	if err != nil {
 		return fmt.Errorf("insert link: %w", err)
 	}
@@ -131,6 +133,16 @@ func (s *Store) UpdateLink(ctx context.Context, id string, p domain.LinkPatch) (
 		}
 		if p.AllowDownload != nil {
 			if err := set("allow_download", boolInt(*p.AllowDownload)); err != nil {
+				return err
+			}
+		}
+		if p.AllowFederation != nil {
+			if err := set("allow_federation", boolInt(*p.AllowFederation)); err != nil {
+				return err
+			}
+		}
+		if p.Role != nil {
+			if err := set("role", *p.Role); err != nil {
 				return err
 			}
 		}

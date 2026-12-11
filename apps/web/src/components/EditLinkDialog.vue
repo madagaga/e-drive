@@ -2,7 +2,8 @@
 import { ref } from 'vue'
 import { describeError } from '../api/client'
 import { updateLink, type UpdateLinkInput } from '../api/links'
-import type { ShareLink } from '../api/types'
+import type { LinkRole, ShareLink } from '../api/types'
+import { t as tf } from '../i18n/federation'
 import { endOfDay, localDay } from '../lib/links'
 import { t } from '../i18n/links'
 import AppDialog from './AppDialog.vue'
@@ -15,6 +16,8 @@ const emit = defineEmits<{ close: []; saved: [link: ShareLink] }>()
 const day = ref(localDay(props.link.expires_at))
 const limit = ref(props.link.max_downloads > 0 ? props.link.max_downloads : null as number | null)
 const allowDownload = ref(props.link.allow_download)
+const allowFederation = ref(props.link.allow_federation)
+const role = ref<LinkRole>(props.link.role)
 type PasswordMode = 'keep' | 'set' | 'remove'
 const passwordMode = ref<PasswordMode>('keep')
 const password = ref('')
@@ -40,6 +43,12 @@ async function submit(): Promise<void> {
   }
   if (wanted !== props.link.max_downloads) patch.max_downloads = wanted
   if (allowDownload.value !== props.link.allow_download) patch.allow_download = allowDownload.value
+  if (allowFederation.value !== props.link.allow_federation) patch.allow_federation = allowFederation.value
+  if (allowFederation.value && role.value !== props.link.role) patch.role = role.value
+  if (allowFederation.value && (passwordMode.value === 'set' || (props.link.has_password && passwordMode.value === 'keep'))) {
+    error.value = tf('fed.federationPassword')
+    return
+  }
   if (passwordMode.value === 'set') {
     if (password.value.length < 8) {
       error.value = t('linkEdit.shortPassword')
@@ -79,6 +88,17 @@ async function submit(): Promise<void> {
       </div>
       <div class="field">
         <label class="check"><input v-model="allowDownload" type="checkbox" /> {{ t('linkEdit.allow') }}</label>
+      </div>
+      <div class="field">
+        <label class="check"><input v-model="allowFederation" type="checkbox" /> {{ tf('fed.allow') }}</label>
+        <p class="hint">{{ tf('fed.allowHint') }}</p>
+        <template v-if="allowFederation">
+          <label for="edit-role">{{ tf('fed.role') }}</label>
+          <select id="edit-role" v-model="role" class="input">
+            <option value="viewer">{{ tf('fed.role.viewer') }}</option>
+            <option v-if="link.kind === 'folder'" value="editor">{{ tf('fed.role.editor') }}</option>
+          </select>
+        </template>
       </div>
       <fieldset class="field pw">
         <legend class="label">{{ t('linkEdit.password') }}</legend>

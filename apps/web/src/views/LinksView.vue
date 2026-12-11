@@ -7,8 +7,10 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditLinkDialog from '../components/EditLinkDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
+import PeerGrantsList from '../components/PeerGrantsList.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { pushToast } from '../composables/useToasts'
+import { t as tf } from '../i18n/federation'
 import { t } from '../i18n/links'
 import { formatDate, formatDateTime } from '../lib/format'
 import { downloadsLabel, isEditable, statusLabels } from '../lib/links'
@@ -88,7 +90,7 @@ function folderOf(l: ShareLink): string {
       <Icon name="refresh" :size="28" class="spin" />
       <p>{{ t('links.loading') }}</p>
     </div>
-    <div v-else-if="links.length === 0" class="state">
+    <div v-else-if="links.length === 0" class="state empty">
       <Icon name="link" :size="40" />
       <p class="big">{{ t('links.emptyTitle') }}</p>
       <p>{{ t('links.emptyHint') }}</p>
@@ -120,6 +122,7 @@ function folderOf(l: ShareLink): string {
           </span>
           <span class="meta flags">
             <template v-if="l.has_password"><Icon name="lock" :size="12" /> {{ t('links.password') }}</template>
+            <template v-if="l.allow_federation"> · {{ l.role === 'editor' ? tf('fed.roleShort.editor') : tf('fed.roleShort.viewer') }}</template>
             <template v-if="!l.allow_download"> · {{ t('links.viewOnly') }}</template>
           </span>
         </div>
@@ -130,14 +133,16 @@ function folderOf(l: ShareLink): string {
           <button type="button" class="icon-btn" :aria-label="t('links.replaceAria', { name: l.name })" :title="t('links.newAddress')" :disabled="!isEditable(l)" @click="replacing = l">
             <Icon name="refresh" :size="18" />
           </button>
-          <button type="button" class="icon-btn danger" :aria-label="t('links.revokeAria', { name: l.name })" :title="t('links.revoke')" :disabled="!isEditable(l)" @click="revoking = l">
+          <button type="button" class="icon-btn danger" :aria-label="t('links.revokeAria', { name: l.name })" :title="t('links.revoke')" :disabled="l.status === 'revoked'" @click="revoking = l">
             <Icon name="trash" :size="18" />
           </button>
         </div>
       </li>
     </ul>
 
-    <EditLinkDialog v-if="editing" :key="editing.id" :link="editing" @saved="replace" @close="editing = null" />
+    <PeerGrantsList />
+
+    <EditLinkDialog v-if="editing":key="editing.id" :link="editing" @saved="replace" @close="editing = null" />
     <ConfirmDialog v-if="revoking" :title="t('links.revokeTitle')" :confirm="t('links.revoke')" :action="() => revoke(revoking as ShareLink)" @close="revoking = null">
       <p class="msg">{{ t('links.revokeMessage', { name: revoking.name }) }}</p>
     </ConfirmDialog>
@@ -254,7 +259,7 @@ h1 {
 }
 .state {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
   align-items: center;
   justify-content: center;

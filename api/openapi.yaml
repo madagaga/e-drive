@@ -3892,6 +3892,874 @@ paths:
           description: Not available.
         "503":
           description: Not ready yet.
+  /api/peer-grants:
+    get:
+      operationId: listPeerGrants
+      summary: List the shares given to other e-drive instances
+      description: |
+        Every grant created when another instance claimed a link of the owner (federation), newest first, with its
+        state: `active`, `inactive` (not used for 30 days), `released` (removed by the recipient), `revoked` or
+        `expired`.
+      responses:
+        "200":
+          description: The grants.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PeerGrant"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/peer-grants/{id}/revoke:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: revokePeerGrant
+      summary: Revoke a share given to another instance
+      description: Idempotent. The recipient gets 403 on every call from then on and shows the share as no longer available.
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/peer-grants/{id}:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    delete:
+      operationId: deletePeerGrant
+      summary: Remove an ended grant from the history
+      description: Only a grant that ended (revoked, released or expired) can be removed; a live one answers 404.
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/remote-disks:
+    get:
+      operationId: listRemoteDisks
+      summary: List the shares received from other e-drive instances
+      description: Remote disks are shown like spaces in the drive.
+      responses:
+        "200":
+          description: The remote disks.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RemoteDisk"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    post:
+      operationId: addRemoteDisk
+      summary: Add a share of another e-drive from its link
+      description: |
+        The address pasted in the Import view (`https://host/p/<token>`). This instance reads
+        `/.well-known/edrive` of the other one, pins its key, and claims the link with a signed request; the link is
+        consumed. A link that cannot be claimed (unknown, already used, revoked, expired, or not open to e-drives)
+        answers 404 `link_unavailable`. A retry by the same instance returns the disk it already has.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+      responses:
+        "201":
+          description: The remote disk.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteDisk"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          description: The link is not available.
+        "409":
+          description: The other instance presents another key than the pinned one (`key_mismatch`).
+        "502":
+          description: The other instance is not reachable (`remote_unavailable`).
+  /api/remote-disks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    delete:
+      operationId: removeRemoteDisk
+      summary: Remove a remote disk from this e-drive
+      description: |
+        An active share is released at the other instance first (it is told, and notifies its owner); a share that
+        is gone is only removed locally; when the other instance does not answer, the removal is immediate and the
+        release is retried in the background with an increasing delay for 30 days. The local cache is dropped; the
+        files copied with `copyRemote` are never touched.
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [released, queued]
+                properties:
+                  released:
+                    type: boolean
+                    description: The other instance was told.
+                  queued:
+                    type: boolean
+                    description: It could not be reached; the release is retried.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/remote-disks/{id}/list:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    get:
+      operationId: listRemoteFolder
+      summary: List a folder of a remote disk
+      description: |
+        Proxied to the other instance with a signed call. 410 `remote_gone` when the share is revoked, released or
+        expired ("No longer available"); 502 `remote_unavailable` when the other instance does not answer.
+      parameters:
+        - name: path
+          in: query
+          description: Folder (or file) relative to the share; empty is the share itself.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The node and its children.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoteListing"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    get:
+      operationId: downloadRemoteFile
+      summary: Download or view a file of a remote disk
+      description: Streams the file through this instance. Supports `Range`. `inline=1` follows the same allow-list as `downloadFile`.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: inline
+          in: query
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A range of the file.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/thumb:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    get:
+      operationId: remoteThumbnail
+      summary: Thumbnail of a picture or video of a remote disk
+      description: Cached by this instance (keyed by `v`, the version of the entry), so it is still served when the other instance is offline.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: size
+          in: query
+          schema:
+            type: string
+            enum: [grid, large]
+            default: grid
+        - name: v
+          in: query
+          description: The `version` of the entry, to refresh the cache when the file changed.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The derivative.
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/changes:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    get:
+      operationId: remoteChanges
+      summary: Changes of a remote disk since a cursor (long poll)
+      description: |
+        Without `since` only the current cursor is returned. With `wait` (seconds, at most 25) the call returns as
+        soon as something changed inside the share. `reset` is true when the cursor is too old: list again.
+      parameters:
+        - name: since
+          in: query
+          schema:
+            type: string
+        - name: wait
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 25
+      responses:
+        "200":
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedChanges"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/mkdir:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    post:
+      operationId: remoteMkdir
+      summary: Create a folder in a remote disk (editor role)
+      description: "Forwarded to the other instance. There is no offline queue: an unreachable instance answers 502."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parent, name]
+              properties:
+                parent:
+                  type: string
+                  description: Folder relative to the share; empty is the share itself.
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/rename:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    post:
+      operationId: remoteRename
+      summary: Rename an item of a remote disk (editor role)
+      description: "`version` is the version of the entry as listed; 409 `version_conflict` when it changed meanwhile."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, name, version]
+              properties:
+                path:
+                  type: string
+                name:
+                  type: string
+                version:
+                  type: string
+      responses:
+        "200":
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedEntry"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/nodes:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    delete:
+      operationId: remoteDelete
+      summary: Delete an item of a remote disk (editor role)
+      description: The item goes to the trash of the other instance. 409 `version_conflict` when it changed since it was listed.
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: version
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Moved to the trash of the other instance.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          description: The share is no longer available.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/upload:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    put:
+      operationId: remoteUpload
+      summary: Upload a file to a remote disk (editor role)
+      description: |
+        The body is the file (`Content-Length` required); this instance sends it to the other one with the tus
+        protocol. A name already taken gets a ` (n)` suffix, nothing is overwritten. No offline queue.
+      parameters:
+        - name: path
+          in: query
+          description: Destination folder, relative to the share.
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Stored; `path` is the final path inside the share.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path]
+                properties:
+                  path:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The share is no longer available.
+        "411":
+          description: Content-Length is required.
+        "502":
+          description: The other instance is not reachable.
+  /api/remote-disks/{id}/copy:
+    parameters:
+      - $ref: "#/components/parameters/RemoteDiskId"
+    post:
+      operationId: copyRemote
+      summary: Copy files or folders of a remote disk into a space
+      description: |
+        Starts a background job (progress in `getRemoteCopy`). Files whose content the space already holds are
+        skipped. The copies belong to this instance and survive the revocation of the share.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paths, space_id, dest_path]
+              properties:
+                paths:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  description: Items relative to the share; "" is the whole share.
+                space_id:
+                  type: string
+                  format: uuid
+                dest_path:
+                  type: string
+                  description: Destination folder of the space.
+      responses:
+        "202":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopyJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The share is no longer available.
+  /api/remote-copies:
+    get:
+      operationId: listRemoteCopies
+      summary: List the copy jobs
+      description: Kept in memory (the last 20); lost when the server restarts.
+      responses:
+        "200":
+          description: The jobs, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CopyJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/remote-copies/{id}:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: getRemoteCopy
+      summary: Progress of a copy job
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CopyJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: cancelRemoteCopy
+      summary: Cancel a copy job
+      responses:
+        "204":
+          description: Cancel requested.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /.well-known/edrive:
+    get:
+      operationId: fedWellKnown
+      summary: Identity document of the instance (federation)
+      description: Unsigned. The recipient reads it to learn the protocol version, the instance id and the Ed25519 public key (pinned at first contact).
+      security: []
+      responses:
+        "200":
+          description: The document.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedWellKnown"
+  /fed/v1/claim:
+    post:
+      operationId: fedClaim
+      summary: Claim a public link for an instance (federation)
+      description: |
+        Signed with an HTTP Message Signature (RFC 9421, Ed25519): covered components are `@method`, `@path`,
+        `@query`, `x-edrive-audience` (the instance id of the receiver) and `content-digest`; parameters `created`
+        (accepted within 5 minutes), `keyid` (the instance id of the sender), `alg="ed25519"` and a one-time `nonce`
+        (a replay is refused). For the claim the key is the one announced in the body, pinned from then on. The link
+        must be active, allow federation and have no password; it is consumed (bound to the claiming instance) and
+        can no longer be used in a browser nor by another instance. A retry by the same instance returns the same
+        grant. The owner is notified.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FedClaimRequest"
+      responses:
+        "201":
+          description: The grant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedClaimResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: The signature is missing, wrong, stale or replayed (`bad_signature`).
+        "404":
+          description: The link is not available (`link_unavailable`), whatever the reason.
+        "409":
+          description: The instance id is pinned with another key (`key_mismatch`).
+  /fed/v1/grants/{id}:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    delete:
+      operationId: fedRelease
+      summary: Release a share (federation)
+      description: |
+        The recipient removed the share from its e-drive. The grant ends with `ended_reason=released`, is disabled
+        and cannot be reactivated; the owner is notified. Idempotent. Signed like every `/fed/v1` call.
+      security: []
+      responses:
+        "204":
+          description: Released.
+        "401":
+          description: Bad signature.
+        "403":
+          description: Unknown grant or not the grant of the caller.
+  /fed/v1/grants/{id}/list:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: fedList
+      summary: List a folder of a share (federation)
+      description: |
+        Signed. Every call of a grant that is revoked, released or expired answers 403 `grant_ended`; every signed
+        call updates `last_seen_at`. `path` is relative to the shared node and can never leave it.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The node and its children.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedListing"
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended.
+        "404":
+          description: Unknown path.
+  /fed/v1/grants/{id}/content:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: fedContent
+      summary: Content of a file of a share (federation)
+      description: Signed. Supports `Range`.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A range of the file.
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended.
+        "404":
+          description: Unknown path.
+  /fed/v1/grants/{id}/thumb:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: fedThumb
+      summary: Thumbnail of a file of a share (federation)
+      description: Signed. 503 `not_ready` with `Retry-After` while the derivative is being made.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: size
+          in: query
+          schema:
+            type: string
+            enum: [grid, large]
+            default: grid
+      responses:
+        "200":
+          description: The derivative.
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended.
+        "404":
+          description: Unknown path or no thumbnail.
+        "503":
+          description: Not ready yet.
+  /fed/v1/grants/{id}/changes:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: fedChanges
+      summary: Changes inside a share since a cursor (federation)
+      description: |
+        Signed long poll fed by the change log of the space, limited to the shared subtree. An empty `since`
+        returns the current cursor. With `wait` (seconds, at most 25) the call holds until something changes.
+      security: []
+      parameters:
+        - name: since
+          in: query
+          schema:
+            type: string
+        - name: wait
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 25
+      responses:
+        "200":
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedChanges"
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended.
+  /fed/v1/grants/{id}/mkdir:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: fedMkdir
+      summary: Create a folder in a share (federation, editor role)
+      description: Signed. 403 `read_only_share` for a viewer.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parent, name]
+              properties:
+                parent:
+                  type: string
+                name:
+                  type: string
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedEntry"
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended, or the share is read-only.
+        "404":
+          description: Unknown parent.
+        "409":
+          description: Name taken.
+  /fed/v1/grants/{id}/rename:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: fedRename
+      summary: Rename an item of a share (federation, editor role)
+      description: Signed. `If-Match` (the `version` of the entry) is required; 409 `version_conflict` when it changed.
+      security: []
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, name]
+              properties:
+                path:
+                  type: string
+                name:
+                  type: string
+      responses:
+        "200":
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FedEntry"
+        "400":
+          description: Missing If-Match, or the shared item itself.
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended, or the share is read-only.
+        "404":
+          description: Unknown path.
+        "409":
+          description: Version conflict or name taken.
+  /fed/v1/grants/{id}/nodes:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    delete:
+      operationId: fedDelete
+      summary: Delete an item of a share (federation, editor role)
+      description: Signed. The item goes to the trash of the issuer. `If-Match` is required; 409 `version_conflict` when it changed.
+      security: []
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Moved to the trash.
+        "400":
+          description: Missing If-Match, or the shared item itself.
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended, or the share is read-only.
+        "404":
+          description: Unknown path.
+        "409":
+          description: Version conflict.
+  /fed/v1/grants/{id}/uploads/:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: fedUploadCreate
+      summary: Create a resumable upload in a share (federation, editor role, tus 1.0.0)
+      description: |
+        Signed; the other tus requests (`HEAD`, `PATCH` on `/fed/v1/grants/{id}/uploads/{uploadId}`) are signed too
+        (the body of a `PATCH` is not covered). Metadata: `space_id` is the grant id, `parent_path` the folder
+        relative to the share, `filename`. A taken name gets a ` (n)` suffix; nothing is overwritten.
+      security: []
+      responses:
+        "201":
+          description: Created; `Location` is the upload address.
+        "401":
+          description: Bad signature.
+        "403":
+          description: The grant ended, or the share is read-only.
 components:
   securitySchemes:
     cookieAuth:
@@ -4021,6 +4889,21 @@ components:
       in: path
       required: true
       description: The `id` of a public link (not its token).
+      schema:
+        type: string
+        format: uuid
+    FedId:
+      name: id
+      in: path
+      required: true
+      description: Id of a grant (federation), or of a copy job.
+      schema:
+        type: string
+    RemoteDiskId:
+      name: id
+      in: path
+      required: true
+      description: Id of a remote disk.
       schema:
         type: string
         format: uuid
@@ -4502,7 +5385,7 @@ components:
               description: Entries skipped by the last scan because they were still being written.
     ShareLink:
       type: object
-      required: [id, space_id, node_id, kind, name, path, status, has_password, max_downloads, downloads, allow_download, expires_at, created_at, last_access_at, revoked_at]
+      required: [id, space_id, node_id, kind, name, path, status, has_password, max_downloads, downloads, allow_download, allow_federation, role, expires_at, created_at, last_access_at, claimed_at, revoked_at]
       properties:
         id:
           type: string
@@ -4524,8 +5407,8 @@ components:
           description: Current path of the target; empty when it is no longer in the drive.
         status:
           type: string
-          enum: [active, expired, revoked, exhausted, broken]
-          description: "`broken` means the target was trashed or deleted."
+          enum: [active, expired, revoked, exhausted, broken, consumed]
+          description: "`broken` means the target was trashed or deleted; `consumed` that another e-drive claimed the link (see the peer grants)."
         has_password:
           type: boolean
         max_downloads:
@@ -4536,6 +5419,17 @@ components:
           type: integer
         allow_download:
           type: boolean
+        allow_federation:
+          type: boolean
+          description: Another e-drive may claim the link (paste it in its Import view); the link is then consumed.
+        role:
+          type: string
+          enum: [viewer, editor]
+          description: What an e-drive that claims the link may do (viewer by default).
+        claimed_at:
+          type: [string, "null"]
+          format: date-time
+          description: When another e-drive consumed the link.
         expires_at:
           type: string
           format: date-time
@@ -4579,6 +5473,14 @@ components:
         allow_download:
           type: boolean
           default: true
+        allow_federation:
+          type: boolean
+          default: false
+          description: Let another e-drive claim the link. Cannot be combined with a password.
+        role:
+          type: string
+          enum: [viewer, editor]
+          default: viewer
     UpdateLinkRequest:
       type: object
       minProperties: 1
@@ -4596,6 +5498,12 @@ components:
           description: Empty removes the password.
         allow_download:
           type: boolean
+        allow_federation:
+          type: boolean
+          description: Only until the link is claimed (409 afterwards).
+        role:
+          type: string
+          enum: [viewer, editor]
     Notification:
       type: object
       required: [id, kind, code, params, severity, title, body, link, created_at, read_at]
@@ -6445,3 +7353,291 @@ components:
               modified_at:
                 type: string
                 format: date-time
+    PeerGrant:
+      type: object
+      required: [id, link_id, peer_name, peer_url, space_id, node_id, name, kind, path, role, state, created_at, last_seen_at, ended_at, expires_at]
+      description: A share given to another e-drive instance (federation), created when it claimed a link.
+      properties:
+        id:
+          type: string
+          format: uuid
+        link_id:
+          type: string
+          format: uuid
+          description: The link that was consumed.
+        peer_name:
+          type: string
+          description: Display name of the other instance (its address when it has none).
+        peer_url:
+          type: string
+        space_id:
+          type: string
+          format: uuid
+        node_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [file, folder]
+        path:
+          type: string
+          description: Current path of the shared item; empty when it is no longer in the drive.
+        role:
+          type: string
+          enum: [viewer, editor]
+        state:
+          type: string
+          enum: [active, inactive, released, revoked, expired]
+          description: |
+            `inactive`: live, but not used for 30 days (one notification was sent; nothing is revoked
+            automatically). `released`: removed by the recipient (disabled, cannot be reactivated). `revoked`,
+            `expired`: ended by the owner or by the clock.
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: [string, "null"]
+          format: date-time
+          description: Last signed request of the recipient (the long poll of the changes included).
+        ended_at:
+          type: [string, "null"]
+          format: date-time
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+    RemoteDisk:
+      type: object
+      required: [id, name, kind, role, state, issuer_name, issuer_url, created_at, last_ok_at, last_error]
+      description: A share received from another instance, shown like a space in the drive.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [file, folder]
+        role:
+          type: string
+          enum: [viewer, editor]
+        state:
+          type: string
+          enum: [active, gone]
+          description: |
+            `gone`: the other instance answered 403 (revoked, released or expired): "No longer available". The
+            disk stays listed until the owner removes it. An unreachable instance is not a state: calls fail with
+            502 `remote_unavailable` and `last_error` says why.
+        issuer_name:
+          type: string
+        issuer_url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_ok_at:
+          type: [string, "null"]
+          format: date-time
+        last_error:
+          type: string
+    FedEntry:
+      type: object
+      required: [name, kind, size, mtime, uuid, version, has_thumb]
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [file, folder]
+        size:
+          type: integer
+          format: int64
+        mtime:
+          type: string
+          format: date-time
+        uuid:
+          type: string
+          format: uuid
+        version:
+          type: string
+          description: Opaque version of the node, the value of `If-Match` for a rename or a delete.
+        has_thumb:
+          type: boolean
+        hash:
+          type: string
+          description: BLAKE3 of the content when known.
+    FedListing:
+      type: object
+      required: [node, role, entries]
+      properties:
+        node:
+          $ref: "#/components/schemas/FedEntry"
+        role:
+          type: string
+          enum: [viewer, editor]
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/FedEntry"
+    RemoteEntry:
+      type: object
+      required: [name, path, kind, size, mtime, version, has_thumb]
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+          description: Path inside the share.
+        kind:
+          type: string
+          enum: [file, folder]
+        size:
+          type: integer
+          format: int64
+        mtime:
+          type: string
+          format: date-time
+        version:
+          type: string
+        has_thumb:
+          type: boolean
+    RemoteListing:
+      type: object
+      required: [node, role, entries]
+      properties:
+        node:
+          $ref: "#/components/schemas/RemoteEntry"
+        role:
+          type: string
+          enum: [viewer, editor]
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/RemoteEntry"
+    FedChanges:
+      type: object
+      required: [cursor, reset, changes]
+      properties:
+        cursor:
+          type: string
+          description: Opaque; pass it as `since` next time.
+        reset:
+          type: boolean
+          description: "The cursor was older than the change log: list again."
+        changes:
+          type: array
+          items:
+            type: object
+            required: [seq, op, kind, name, path, uuid]
+            properties:
+              seq:
+                type: integer
+                format: int64
+              op:
+                type: string
+                enum: [put, delete]
+              kind:
+                type: string
+                enum: [file, folder]
+              name:
+                type: string
+              path:
+                type: string
+                description: Path inside the share.
+              old_path:
+                type: string
+                description: Previous path of a renamed or moved item.
+              uuid:
+                type: string
+                format: uuid
+    FedWellKnown:
+      type: object
+      required: [protocol, instance_id, public_key, base_url]
+      properties:
+        protocol:
+          type: string
+          example: edrive-fed/1
+        instance_id:
+          type: string
+        public_key:
+          type: string
+          description: Base64 of the 32-byte Ed25519 public key.
+        base_url:
+          type: string
+        name:
+          type: string
+          description: Display name of the owner, when set.
+    FedClaimRequest:
+      type: object
+      required: [token, instance_id, instance_url, public_key]
+      properties:
+        token:
+          type: string
+          description: The token of the public link.
+        instance_id:
+          type: string
+        instance_url:
+          type: string
+        public_key:
+          type: string
+          description: Base64 of the Ed25519 public key of the claiming instance.
+        display_name:
+          type: string
+    FedClaimResult:
+      type: object
+      required: [grant_id, name, kind, role]
+      properties:
+        grant_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [file, folder]
+        role:
+          type: string
+          enum: [viewer, editor]
+        issuer_name:
+          type: string
+    CopyJob:
+      type: object
+      required: [id, disk_id, space_id, dest_path, state, files, skipped, failed, folders, bytes, started_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        disk_id:
+          type: string
+          format: uuid
+        space_id:
+          type: string
+          format: uuid
+        dest_path:
+          type: string
+        state:
+          type: string
+          enum: [running, done, failed, canceled]
+        files:
+          type: integer
+          description: Files copied.
+        skipped:
+          type: integer
+          description: Files the space already held (same content).
+        failed:
+          type: integer
+        folders:
+          type: integer
+        bytes:
+          type: integer
+          format: int64
+        error:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time

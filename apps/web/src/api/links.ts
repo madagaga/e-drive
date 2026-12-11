@@ -1,5 +1,5 @@
 import { request } from './client'
-import type { AuditPage, ShareLink, ShareLinkList } from './types'
+import type { AuditPage, LinkRole, ShareLink, ShareLinkList } from './types'
 
 const base = (id: string) => `/api/links/${encodeURIComponent(id)}`
 
@@ -12,6 +12,9 @@ export interface CreateLinkInput {
   /** 0 or absent = unlimited. */
   max_downloads?: number
   allow_download?: boolean
+  /** Let another e-drive claim the link (no password). */
+  allow_federation?: boolean
+  role?: LinkRole
 }
 
 export interface UpdateLinkInput {
@@ -20,6 +23,8 @@ export interface UpdateLinkInput {
   /** Empty string removes the password. */
   password?: string
   allow_download?: boolean
+  allow_federation?: boolean
+  role?: LinkRole
 }
 
 export function listLinks(signal?: AbortSignal): Promise<ShareLinkList> {

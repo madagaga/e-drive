@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityUrl, allSpacesUrl, archiveUrl, driveUrl, hiddenUrl, importUrl, parseRoute, settingsUrl, trashUrl } from './routes'
+import { activityUrl, allSpacesUrl, archiveUrl, driveUrl, hiddenUrl, importUrl, parseRoute, remoteUrl, settingsUrl, trashUrl } from './routes'
 
 describe('parseRoute', () => {
   it('knows the top-level routes', () => {
@@ -54,6 +54,20 @@ describe('parseRoute', () => {
 
   it('rejects malformed escapes', () => {
     expect(parseRoute('/s/abc/%E0%A4%A')).toEqual({ name: 'notfound' })
+  })
+})
+
+describe('remote disks', () => {
+  it('parses the folders of a remote disk', () => {
+    expect(parseRoute('/r/d1')).toEqual({ name: 'remote', diskId: 'd1', path: '' })
+    expect(parseRoute('/r/d1/a/My%20Files')).toEqual({ name: 'remote', diskId: 'd1', path: 'a/My Files' })
+    expect(parseRoute('/r')).toEqual({ name: 'notfound' })
+    expect(parseRoute('/r/d1/%E0%A4%A')).toEqual({ name: 'notfound' })
+  })
+  it('round-trips awkward names', () => {
+    for (const p of ['', 'a', 'a b/c#d', 'é/ü?x=1', '100%/a']) {
+      expect(parseRoute(remoteUrl('d1', p))).toEqual({ name: 'remote', diskId: 'd1', path: p })
+    }
   })
 })
 

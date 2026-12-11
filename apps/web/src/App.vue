@@ -10,6 +10,7 @@ import { installInboxRefresh, refreshInboxCount } from './composables/useInbox'
 import { installInstanceStatus, stopInstanceStatus } from './composables/useInstanceStatus'
 import { installNotifications, stopNotifications } from './composables/useNotifications'
 import { clearProfile, loadProfile } from './composables/useProfile'
+import { loadRemoteDisks } from './composables/useRemoteDisks'
 import { loadSpaces } from './composables/useSpaces'
 import { pushToast } from './composables/useToasts'
 import { parseRoute, settingsUrl } from './router/routes'
@@ -26,6 +27,7 @@ import InboxView from './views/InboxView.vue'
 import LinksView from './views/LinksView.vue'
 import LoginView from './views/LoginView.vue'
 import PhotosView from './views/PhotosView.vue'
+import RemoteDiskView from './views/RemoteDiskView.vue'
 import SearchView from './views/SearchView.vue'
 import SettingsView from './views/SettingsView.vue'
 import SetupView from './views/SetupView.vue'
@@ -62,6 +64,7 @@ watch([status, path], ([s]) => {
 watch(status, (s, old) => {
   if (s === 'authenticated') {
     void loadSpaces()
+    void loadRemoteDisks()
     void loadProfile()
     installDuplicatesPolling()
     installInstanceStatus()
@@ -80,6 +83,7 @@ const pageTitle = computed(() => {
   const r = route.value
   switch (r.name) {
     case 'drive':
+    case 'remote':
       return t('title.drive')
     case 'trash':
       return t('title.trash')
@@ -124,6 +128,7 @@ watch(pageTitle, (title) => (document.title = `${title} · e-drive`), { immediat
   <AppShell>
     <DriveView v-if="route.name === 'drive'" :space-id="route.spaceId" :path="route.path" :select="queryParam(search, 'select') ?? undefined" />
     <TrashView v-else-if="route.name === 'trash'" :space-id="route.spaceId" />
+    <RemoteDiskView v-else-if="route.name === 'remote'" :key="route.diskId" :disk-id="route.diskId" :path="route.path" />
     <AllSpacesView v-else-if="route.name === 'allspaces'" />
     <HomeView v-else-if="route.name === 'home'" />
     <PhotosView v-else-if="route.name === 'photos'" />

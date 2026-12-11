@@ -55,6 +55,7 @@ services:
       # Import (Import in the sidebar). Set EDRIVE_IMPORT_DIR=/import in .env when you mount a folder or a drive below.
       EDRIVE_IMPORT_DIR: ${EDRIVE_IMPORT_DIR:-}
       EDRIVE_IMPORT_ALLOW_HTTP: ${EDRIVE_IMPORT_ALLOW_HTTP:-}
+      EDRIVE_FEDERATION_ALLOW_HTTP: ${EDRIVE_FEDERATION_ALLOW_HTTP:-}
     volumes:
       - edrive_state:/var/lib/edrive
       # Storage spaces: one mount per disk, under /data/<name>.

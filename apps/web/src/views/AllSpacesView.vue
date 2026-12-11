@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { watchEffect } from 'vue'
+import { onMounted, watchEffect } from 'vue'
 import Icon from '../components/Icon.vue'
+import { loadRemoteDisks, useRemoteDisks } from '../composables/useRemoteDisks'
 import { useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/drive'
+import { t as tf } from '../i18n/federation'
 import { t as ts } from '../i18n/shell'
-import { driveUrl, settingsUrl } from '../router/routes'
+import { driveUrl, remoteUrl, settingsUrl } from '../router/routes'
 import { navigate, useRoute } from '../router/useRoute'
 
 // The combined root of the Drive: every space is a top-level folder. With exactly one
@@ -12,10 +14,14 @@ import { navigate, useRoute } from '../router/useRoute'
 // a space then hides "All spaces", otherwise it would lead back here and bounce).
 const { onLinkClick } = useRoute()
 const { spaces, loaded, loadError, loadSpaces } = useSpaces()
+const { disks, loaded: disksLoaded } = useRemoteDisks()
+onMounted(() => void loadRemoteDisks())
 
+// Shares received from other e-drives are listed under the spaces; with some of them there is more than one place to
+// choose from, so the single space is not entered automatically.
 watchEffect(() => {
   const only = spaces.value.length === 1 ? spaces.value[0] : undefined
-  if (loaded.value && only) navigate(driveUrl(only.id), { replace: true })
+  if (loaded.value && disksLoaded.value && disks.value.length === 0 && only) navigate(driveUrl(only.id), { replace: true })
 })
 </script>
 
@@ -61,6 +67,26 @@ watchEffect(() => {
         </a>
       </li>
     </ul>
+
+    <section v-if="disks.length > 0" class="disks" aria-labelledby="disks-title">
+      <div class="head">
+        <h2 id="disks-title">{{ tf('fed.disks.title') }}</h2>
+        <p class="hint">{{ tf('fed.disks.hint') }}</p>
+      </div>
+      <ul class="cards" :aria-label="tf('fed.disks.list')">
+        <li v-for="d in disks" :key="d.id">
+          <a :href="remoteUrl(d.id)" class="card" :class="d.state === 'gone' ? 'st-offline' : ''" @click="onLinkClick($event, remoteUrl(d.id))">
+            <Icon :name="d.kind === 'folder' ? 'folder' : 'link'" :size="28" />
+            <span class="info">
+              <span class="name">{{ d.name }}</span>
+              <span class="root">{{ tf('fed.disk.from', { issuer: d.issuer_name || d.issuer_url }) }}</span>
+            </span>
+            <span v-if="d.state === 'gone'" class="tag tag-dark">{{ tf('fed.disk.gone') }}</span>
+            <span v-else class="tag">{{ d.role === 'editor' ? tf('fed.disk.editor') : tf('fed.disk.viewer') }}</span>
+          </a>
+        </li>
+      </ul>
+    </section>
   </section>
 </template>
 
@@ -80,6 +106,17 @@ watchEffect(() => {
 h1 {
   margin: 0;
   font-size: 22px;
+  font-weight: 600;
+}
+.disks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+h2 {
+  margin: 0;
+  font-size: 18px;
   font-weight: 600;
 }
 .hint {

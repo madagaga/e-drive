@@ -17,6 +17,7 @@
 //   /activity             redirects to /settings/activity
 //   /s/:spaceId/*path     folder of a space (path "/" at the root)
 //   /s/:spaceId/trash     trash of a space
+//   /r/:diskId/*path      folder of a remote disk (a share received from another e-drive)
 //
 // A root folder literally named "trash" is addressed as /s/:spaceId/%74rash so that it
 // cannot be mistaken for the trash view.
@@ -42,6 +43,7 @@ export type Route =
   | { name: 'activity' }
   | { name: 'drive'; spaceId: string; path: string }
   | { name: 'trash'; spaceId: string }
+  | { name: 'remote'; diskId: string; path: string }
   | { name: 'notfound' }
 
 function decodeSegment(s: string): string | null {
@@ -77,6 +79,17 @@ export function parseRoute(pathname: string): Route {
     const tab = decodeSegment(raw[1] ?? '')
     return raw.length === 2 && tab !== null && isSettingsTab(tab) ? { name: 'settings', tab } : { name: 'notfound' }
   }
+  if (head === 'r') {
+    const diskId = decodeSegment(raw[1] ?? '')
+    if (diskId === null || diskId === '') return { name: 'notfound' }
+    const segs: string[] = []
+    for (const r of raw.slice(2)) {
+      const d = decodeSegment(r)
+      if (d === null) return { name: 'notfound' }
+      segs.push(d)
+    }
+    return { name: 'remote', diskId, path: segs.join('/') }
+  }
   if (head !== 's') return { name: 'notfound' }
 
   const spaceId = decodeSegment(raw[1] ?? '')
@@ -106,6 +119,12 @@ export function driveUrl(spaceId: string, path = '/'): string {
   const segs = normalizePath(path).split('/').filter((s) => s !== '')
   const tail = segs.map((s, i) => encodeSegment(s, i === 0)).join('/')
   return `/s/${encodeURIComponent(spaceId)}/${tail}`.replace(/\/$/, '') || '/'
+}
+
+/** A folder of a remote disk; `path` is relative to the share ("" for the share itself). */
+export function remoteUrl(diskId: string, path = ''): string {
+  const tail = path.split('/').filter((s) => s !== '').map(encodeURIComponent).join('/')
+  return `/r/${encodeURIComponent(diskId)}${tail ? `/${tail}` : ''}`
 }
 
 export function trashUrl(spaceId: string): string {

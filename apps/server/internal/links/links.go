@@ -122,6 +122,10 @@ type CreateRequest struct {
 	// MaxDownloads is the quota of downloads (0 = unlimited).
 	MaxDownloads  int
 	AllowDownload bool
+	// AllowFederation lets another e-drive claim the link (it cannot be combined with a password); Role is what
+	// that instance may then do: domain.RoleViewer (default) or domain.RoleEditor.
+	AllowFederation bool
+	Role            string
 }
 
 // UpdateRequest changes a link; nil fields are left alone.
@@ -130,6 +134,9 @@ type UpdateRequest struct {
 	MaxDownloads  *int
 	Password      *string // "" removes the password
 	AllowDownload *bool
+	// AllowFederation and Role change the federation options of a link that was not claimed yet.
+	AllowFederation *bool
+	Role            *string
 }
 
 // View is a link as the owner sees it.
@@ -205,6 +212,15 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (View, string, 
 	if req.MaxDownloads < 0 || req.MaxDownloads > 1_000_000 {
 		return View{}, "", fmt.Errorf("max downloads must be between 0 (unlimited) and 1000000: %w", domain.ErrInvalid)
 	}
+	if req.Role == "" {
+		req.Role = domain.RoleViewer
+	}
+	if !domain.ValidRole(req.Role) {
+		return View{}, "", fmt.Errorf("role must be %q or %q: %w", domain.RoleViewer, domain.RoleEditor, domain.ErrInvalid)
+	}
+	if req.AllowFederation && req.Password != "" {
+		return View{}, "", fmt.Errorf("a link protected by a password cannot be added to an e-drive: %w", domain.ErrInvalid)
+	}
 	_, _, node, p, err := s.target(ctx, req.SpaceID, req.NodeUUID)
 	if err != nil {
 		return View{}, "", err
@@ -215,6 +231,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (View, string, 
 	l := domain.Link{
 		SpaceID: req.SpaceID, NodeUUID: node.UUID, Kind: node.Kind, Name: node.Name, ExpiresAt: req.ExpiresAt.UTC(),
 		MaxDownloads: req.MaxDownloads, AllowDownload: req.AllowDownload, CreatedAt: s.cfg.Now().UTC(),
+		AllowFederation: req.AllowFederation, Role: req.Role,
 	}
 	if req.Password != "" {
 		if err := validPassword(req.Password); err != nil {
@@ -274,6 +291,38 @@ func (s *Service) Get(ctx context.Context, id string) (View, error) {
 // Update changes the options of a link. A new password replaces the old one; an empty one removes it.
 func (s *Service) Update(ctx context.Context, id string, req UpdateRequest) (View, error) {
 	var p domain.LinkPatch
+	if req.AllowFederation != nil || req.Role != nil {
+		cur, err := s.cfg.Store.LinkByID(ctx, id)
+		if err != nil {
+			return View{}, err
+		}
+		if cur.ClaimedAt != nil {
+			return View{}, fmt.Errorf("the link was already added to an e-drive: %w", domain.ErrConflict)
+		}
+		if req.Role != nil && !domain.ValidRole(*req.Role) {
+			return View{}, fmt.Errorf("role must be %q or %q: %w", domain.RoleViewer, domain.RoleEditor, domain.ErrInvalid)
+		}
+		fed := cur.AllowFederation
+		if req.AllowFederation != nil {
+			fed = *req.AllowFederation
+		}
+		hasPw := cur.PasswordHash != ""
+		if req.Password != nil {
+			hasPw = *req.Password != ""
+		}
+		if fed && hasPw {
+			return View{}, fmt.Errorf("a link protected by a password cannot be added to an e-drive: %w", domain.ErrInvalid)
+		}
+		p.AllowFederation, p.Role = req.AllowFederation, req.Role
+	} else if req.Password != nil && *req.Password != "" {
+		cur, err := s.cfg.Store.LinkByID(ctx, id)
+		if err != nil {
+			return View{}, err
+		}
+		if cur.AllowFederation {
+			return View{}, fmt.Errorf("a link that can be added to an e-drive cannot have a password: %w", domain.ErrInvalid)
+		}
+	}
 	if req.ExpiresAt != nil {
 		if err := s.checkExpiry(*req.ExpiresAt); err != nil {
 			return View{}, err
@@ -322,6 +371,9 @@ func (s *Service) Rotate(ctx context.Context, id string) (View, string, error) {
 	}
 	if l.RevokedAt != nil {
 		return View{}, "", fmt.Errorf("the link is revoked: %w", domain.ErrConflict)
+	}
+	if l.ClaimedAt != nil {
+		return View{}, "", fmt.Errorf("the link was added to an e-drive: %w", domain.ErrConflict)
 	}
 	token, err := newToken()
 	if err != nil {

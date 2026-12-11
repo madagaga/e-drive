@@ -60,6 +60,9 @@ type Config struct {
 	ImportDir string
 	// ImportAllowHTTP (EDRIVE_IMPORT_ALLOW_HTTP) accepts http addresses for the downloads of an import (https only by default).
 	ImportAllowHTTP bool
+	// FederationAllowHTTP (EDRIVE_FEDERATION_ALLOW_HTTP) accepts plain http addresses of other e-drive instances when
+	// sharing between instances (https only by default; for a private network or tests).
+	FederationAllowHTTP bool
 	// ImportMaxDownload (EDRIVE_IMPORT_MAX_DOWNLOAD, bytes) bounds one archive downloaded from an address (default 256 GiB).
 	ImportMaxDownload int64
 
@@ -156,6 +159,13 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("EDRIVE_IMPORT_ALLOW_HTTP %q must be true or false: %w", v, err)
 		}
 		c.ImportAllowHTTP = b
+	}
+	if v := get("EDRIVE_FEDERATION_ALLOW_HTTP", ""); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("EDRIVE_FEDERATION_ALLOW_HTTP %q must be true or false: %w", v, err)
+		}
+		c.FederationAllowHTTP = b
 	}
 	if v := get("EDRIVE_IMPORT_MAX_DOWNLOAD", ""); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)

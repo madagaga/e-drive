@@ -62,6 +62,10 @@ type Config struct {
 	MaxSizeFn func() int64
 	Ingester  Ingester
 	Log       *slog.Logger
+	// BasePath is where the handler is mounted (BasePath when empty); tus builds the Location of an upload from it.
+	BasePath string
+	// NoSweep skips the cleanup of TmpDir at construction (several handlers share a directory: the caller sweeps it once).
+	NoSweep bool
 }
 
 // New returns the tus handler. Mount it with
@@ -76,7 +80,12 @@ func New(cfg Config) (nethttp.Handler, error) {
 	if err := os.MkdirAll(cfg.TmpDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create upload dir: %w", err)
 	}
-	Sweep(context.Background(), cfg.TmpDir, StaleAfter, time.Now(), cfg.Log)
+	if !cfg.NoSweep {
+		Sweep(context.Background(), cfg.TmpDir, StaleAfter, time.Now(), cfg.Log)
+	}
+	if cfg.BasePath == "" {
+		cfg.BasePath = BasePath
+	}
 	store := filestore.New(cfg.TmpDir)
 	composer := handler.NewStoreComposer()
 	store.UseIn(composer)
@@ -89,7 +98,7 @@ func New(cfg Config) (nethttp.Handler, error) {
 		hardMax = 1 << 60
 	}
 	h, err := handler.NewHandler(handler.Config{
-		BasePath:        BasePath,
+		BasePath:        cfg.BasePath,
 		StoreComposer:   composer,
 		MaxSize:         hardMax,
 		DisableDownload: true, // downloads go through the space files endpoint
