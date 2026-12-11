@@ -213,6 +213,42 @@ describe('Lightbox', () => {
     similar.mockRestore()
     w.unmount()
   })
+
+  it('stops probing the large version of pictures the user moved away from', async () => {
+    vi.useFakeTimers()
+    const counts = new Map<string, number>()
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      counts.set(url, (counts.get(url) ?? 0) + 1)
+      return Promise.resolve(new Response(null, { status: 202 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const images = Array.from({ length: 8 }, (_, i) =>
+      video(i, { kind: 'image', mime: 'image/jpeg', name: `p${i}.jpg`, path: `/p${i}.jpg`, has_thumb: true, thumb_key: `k${i}`, thumb_status: 'done' }),
+    )
+    const tk = setLightboxContext({ items: images, onChange: () => undefined })
+    const w = mount(Lightbox)
+    try {
+      openLightbox({ space_id: 's1', id: 'n0' })
+      await vi.advanceTimersByTimeAsync(0)
+      const forFirst = () => [...counts].filter(([u]) => u.includes('k0')).reduce((a, [, n]) => a + n, 0)
+      expect(forFirst()).toBe(1)
+      // Jump far away: n0 leaves the preload window, its retry loop must stop.
+      openLightbox({ space_id: 's1', id: 'n7' })
+      await vi.advanceTimersByTimeAsync(0)
+      const before = forFirst()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(forFirst()).toBe(before)
+      // The picture on screen keeps being probed.
+      const forLast = [...counts].filter(([u]) => u.includes('k7')).reduce((a, [, n]) => a + n, 0)
+      expect(forLast).toBeGreaterThan(1)
+    } finally {
+      w.unmount()
+      clearLightboxContext(tk)
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
+  })
 })
 
 function photo(id: string): SimilarPhoto {

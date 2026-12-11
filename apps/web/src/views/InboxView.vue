@@ -10,6 +10,7 @@ import SkippedNotice from '../components/SkippedNotice.vue'
 import { refreshInboxCount, setInboxCount } from '../composables/useInbox'
 import { pushToast } from '../composables/useToasts'
 import { acceptable, inboxKey, inboxSubtitle, itemOrigin, originDescription, relativeTime } from '../lib/inbox'
+import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { t } from '../i18n/inbox'
 import { formatSize } from '../lib/format'
 
@@ -97,13 +98,10 @@ async function acceptAll(): Promise<void> {
   acceptingAll.value = true
   let ok = 0
   let firstError: string | null = null
-  for (const it of todo) {
-    try {
-      await accept(it)
-      ok++
-    } catch (e) {
-      firstError ??= describeError(e)
-    }
+  const results = await mapLimit(todo, BATCH_CONCURRENCY, (it) => accept(it))
+  for (const r of results) {
+    if (r.status === 'fulfilled') ok++
+    else firstError ??= describeError(r.reason)
   }
   acceptingAll.value = false
   const failed = todo.length - ok

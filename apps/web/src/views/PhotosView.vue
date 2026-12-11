@@ -21,6 +21,7 @@ import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxCh
 import { photoZoom } from '../composables/usePrefs'
 import { pushToast } from '../composables/useToasts'
 import { albumsTabUrl, dropOn, folderAlbumUrl, orderPayload, parsePhotosSource, refOf, sameOrder, sourceKey, timelineUrl } from '../lib/albums'
+import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { parseView } from '../lib/lightbox'
 import { activeFilterCount, filtersKey, parsePhotoFilters, patchFilters, photosUrl, toApiFilter, type PhotoFilters } from '../lib/photoFilters'
 import { downloadNode } from '../lib/openNode'
@@ -302,16 +303,12 @@ async function toggleFavorite(): Promise<void> {
   const add = !targets.every((it) => it.favorite)
   const changed = new Set<string>()
   let firstError: unknown = null
-  for (const it of targets) {
-    if (it.favorite === add) continue
-    try {
-      if (add) await addFavorite(it.space_id, it.id)
-      else await removeFavorite(it.space_id, it.id)
-      changed.add(photoKey(it))
-    } catch (e) {
-      firstError ??= e
-    }
-  }
+  const todo = targets.filter((it) => it.favorite !== add)
+  const results = await mapLimit(todo, BATCH_CONCURRENCY, (it) => (add ? addFavorite(it.space_id, it.id) : removeFavorite(it.space_id, it.id)))
+  results.forEach((r, i) => {
+    if (r.status === 'fulfilled') changed.add(photoKey(todo[i]!))
+    else firstError ??= r.reason
+  })
   if (changed.size > 0) pager.update((all) => all.map((it) => (changed.has(photoKey(it)) ? { ...it, favorite: add } : it)))
   if (firstError !== null) pushToast(describeError(firstError), { kind: 'error' })
   else if (changed.size > 0) pushToast(add ? t('photos.favAdded', { count: changed.size }) : t('photos.favRemoved'))
@@ -327,14 +324,14 @@ async function trashSelected(): Promise<void> {
   const trashed: Array<{ spaceId: string; item: TrashItem }> = []
   const gone = new Set<string>()
   let firstError: unknown = null
-  for (const it of targets) {
-    try {
-      trashed.push({ spaceId: it.space_id, item: await trashNode(it.space_id, it.path) })
+  const results = await mapLimit(targets, BATCH_CONCURRENCY, (it) => trashNode(it.space_id, it.path))
+  results.forEach((r, i) => {
+    const it = targets[i]!
+    if (r.status === 'fulfilled') {
+      trashed.push({ spaceId: it.space_id, item: r.value })
       gone.add(photoKey(it))
-    } catch (e) {
-      firstError ??= e
-    }
-  }
+    } else firstError ??= r.reason
+  })
   sel.value = clearSelection()
   if (gone.size > 0) pager.update((all) => all.filter((it) => !gone.has(photoKey(it))))
   if (trashed.length > 0) {

@@ -183,6 +183,7 @@ watch(index, (i) => {
 
 const cache = new Map<string, string>() // picture key -> object URL of its large version
 const inflight = new Map<string, Promise<string | null>>()
+const probes = new Map<string, AbortController>() // aborts the fetch/retry loop of a picture the user moved away from
 let generation = 0
 
 const shown = shallowRef<{ key: string; url: string } | null>(null)
@@ -199,6 +200,8 @@ function resetCache(): void {
   generation++
   for (const url of cache.values()) URL.revokeObjectURL(url)
   cache.clear()
+  for (const ctl of probes.values()) ctl.abort()
+  probes.clear()
   inflight.clear()
   shown.value = null
 }
@@ -211,18 +214,20 @@ function ensureLarge(it: LightboxItem): Promise<string | null> {
   const running = inflight.get(key)
   if (running) return running
   const gen = generation
+  const ctl = new AbortController()
+  probes.set(key, ctl)
   const p = (async (): Promise<string | null> => {
     const url = largeUrl(it.space_id, it.id, it.thumb_key)
-    for (let attempt = 0; alive && gen === generation; attempt++) {
+    for (let attempt = 0; alive && gen === generation && !ctl.signal.aborted; attempt++) {
       let res: Response
       try {
-        res = await fetch(url, { credentials: 'same-origin' })
+        res = await fetch(url, { credentials: 'same-origin', signal: ctl.signal })
       } catch {
         return null
       }
       if (res.status === 200) {
         const objectUrl = URL.createObjectURL(await res.blob())
-        if (gen !== generation) {
+        if (gen !== generation || ctl.signal.aborted) {
           URL.revokeObjectURL(objectUrl)
           return null
         }
@@ -230,14 +235,38 @@ function ensureLarge(it: LightboxItem): Promise<string | null> {
         return objectUrl
       }
       if (res.status !== 202 || attempt >= MAX_ATTEMPTS) return null
-      await new Promise((r) => setTimeout(r, largeRetryDelay(attempt)))
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, largeRetryDelay(attempt))
+        ctl.signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
+      })
     }
     return null
   })().finally(() => {
-    if (gen === generation) inflight.delete(key)
+    if (gen === generation) {
+      inflight.delete(key)
+      if (probes.get(key) === ctl) probes.delete(key)
+    }
   })
   inflight.set(key, p)
   return p
+}
+
+/** Stops the on-demand probes of pictures outside the window around the current one (fast navigation leaves them behind). */
+function abortStaleProbes(): void {
+  const i = index.value
+  const wanted = new Set<string>()
+  if (i >= 0) {
+    for (const j of [i, ...preloadOrder(i, items.value.length, PRELOAD)]) {
+      const it = items.value[j]
+      if (it?.kind === 'image') wanted.add(cacheKey(it))
+    }
+  }
+  for (const [k, ctl] of probes) {
+    if (wanted.has(k)) continue
+    ctl.abort()
+    probes.delete(k)
+    inflight.delete(k)
+  }
 }
 
 async function showCurrent(): Promise<void> {
@@ -250,6 +279,7 @@ async function showCurrent(): Promise<void> {
   originalLoaded.value = false
   // The codec is known from the file header: a video this browser cannot decode is reported without loading it.
   videoFailed.value = !!it && it.kind === 'video' && !canPlayCodec(it.mime, it.codec, (type) => document.createElement('video').canPlayType(type))
+  abortStaleProbes()
   if (!it || it.kind !== 'image') return
   const key = cacheKey(it)
   const hit = cache.get(key)

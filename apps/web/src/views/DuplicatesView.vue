@@ -69,6 +69,15 @@ const busy = ref(false)
 const batch = ref<BatchResult | null>(null)
 let ctrl: AbortController | null = null
 
+// Per group, the suggested member when it has media (its thumbnail); computed once instead of several times per row.
+const thumbs = computed(() => {
+  const m = new Map<string, (typeof groups.value)[number]['members'][number]>()
+  for (const g of groups.value) {
+    const s = g.members.find((x) => x.suggested)
+    if (s?.media) m.set(g.id, s)
+  }
+  return m
+})
 const selected = computed(() => groups.value.find((g) => g.id === selectedId.value) ?? groups.value[0] ?? null)
 const selectedIndex = computed(() => (selected.value ? groups.value.findIndex((g) => g.id === selected.value?.id) : -1))
 const keep = computed<ReadonlySet<string>>(() => {
@@ -311,7 +320,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
           <li v-for="g in groups" :key="g.id">
             <button type="button" class="grp" :class="{ sel: selected?.id === g.id }" :aria-current="selected?.id === g.id ? 'true' : undefined" @click="selectedId = g.id">
               <span class="gthumb" aria-hidden="true">
-                <NodeThumb v-if="g.members.find((m) => m.suggested)?.media" :space-id="(g.members.find((m) => m.suggested) ?? g.members[0]!).space_id" :node-id="(g.members.find((m) => m.suggested) ?? g.members[0]!).id" :media="(g.members.find((m) => m.suggested) ?? g.members[0]!).media!" />
+                <NodeThumb v-if="thumbs.get(g.id)" :space-id="thumbs.get(g.id)!.space_id" :node-id="thumbs.get(g.id)!.id" :media="thumbs.get(g.id)!.media!" />
                 <FileIcon v-else :name="groupName(g)" size="sm" />
               </span>
               <span class="ginfo">
