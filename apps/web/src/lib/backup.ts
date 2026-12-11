@@ -130,11 +130,15 @@ export function durationText(startedAt: string, finishedAt: string): string {
   return `${s} s`
 }
 
+/** The phase names the server sends; any other one (a newer server) is shown as a generic label. */
+const PHASES = ['Starting', 'Copying databases', 'Checking the destination', 'Copying', 'Finishing', 'Removing old snapshots'] as const
+
 /** One line for the progress of a running operation: "Copying: Photos (1.2 GB)". */
 export function progressText(p: BackupProgress): string {
-  const item = p.item ? `: ${p.item}` : ''
-  const size = p.bytes > 0 ? ` (${formatSize(p.bytes)})` : ''
-  return `${p.phase}${item}${size}`
+  const known = (PHASES as readonly string[]).includes(p.phase)
+  const phase = known ? t(`progress.phase.${p.phase as (typeof PHASES)[number]}`) : t('progress.phase.other')
+  const text = p.item ? t('progress.item', { phase, item: p.item }) : phase
+  return p.bytes > 0 ? t('progress.size', { text, size: formatSize(p.bytes) }) : text
 }
 
 /** Joins a folder and a name inside a snapshot ("" is the root). */

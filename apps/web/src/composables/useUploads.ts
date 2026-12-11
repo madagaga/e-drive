@@ -1,6 +1,6 @@
 import { computed, reactive, readonly } from 'vue'
 import { TusAbortError, TusUpload } from '../api/tus'
-import { t } from '../i18n/dialogs'
+import { toUploadFailure, type UploadFailure } from '../lib/uploadErrors'
 
 export type UploadStatus = 'queued' | 'uploading' | 'paused' | 'done' | 'error' | 'canceled'
 
@@ -12,7 +12,7 @@ export interface UploadItem {
   parentPath: string
   status: UploadStatus
   loaded: number
-  error: string | null
+  error: UploadFailure | null
   /** Final path in the space once done (may differ from the requested name). */
   finalPath: string | null
 }
@@ -61,7 +61,7 @@ async function run(it: UploadItem): Promise<void> {
       // pause() / cancel() already set the target status.
     } else {
       it.status = 'error'
-      it.error = e instanceof Error ? e.message : t('uploads.failed')
+      it.error = toUploadFailure(e)
     }
   }
   pump()

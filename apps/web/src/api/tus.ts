@@ -16,16 +16,58 @@ export class TusAbortError extends Error {
   }
 }
 
+/** Stable failure kinds; the interface translates them (see `lib/uploadErrors.ts`). */
+export type TusErrorCode =
+  | 'sessionExpired'
+  | 'tooLarge'
+  | 'caseCollision'
+  | 'folderExists'
+  | 'spaceUnavailable'
+  | 'spaceBusy'
+  | 'noLocation'
+  | 'badOffset'
+  | 'network'
+  | 'retriesExhausted'
+  | 'stepFailed'
+
+/** English texts: the `message` of the error, for logs and tests. The user sees the translated one. */
+const ENGLISH: Record<Exclude<TusErrorCode, 'stepFailed'>, string> = {
+  sessionExpired: 'Your session has expired',
+  tooLarge: 'The file is larger than the server allows',
+  caseCollision: 'A file whose name differs only by case already exists here',
+  folderExists: 'A folder with this name already exists here',
+  spaceUnavailable: 'The space is read-only, offline or suspended',
+  spaceBusy: 'The space is busy (a scan is running): try the upload again in a moment',
+  noLocation: 'The server did not return an upload location',
+  badOffset: 'Invalid Upload-Offset from the server',
+  network: 'Network error during upload',
+  retriesExhausted: 'Upload failed after several retries',
+}
+
 export class TusError extends Error {
+  readonly code: TusErrorCode
   readonly status: number | undefined
   /** Retrying would not help (bad request, refused, too large...). */
   readonly fatal: boolean
+  /** Values for the translated message (`step` and `status` of `stepFailed`). */
+  readonly params: Record<string, string | number>
 
-  constructor(message: string, status: number | undefined, fatal: boolean, options?: { cause?: unknown }) {
-    super(message, options)
+  constructor(
+    code: TusErrorCode,
+    status: number | undefined,
+    fatal: boolean,
+    options?: { cause?: unknown; params?: Record<string, string | number> },
+  ) {
+    const params = options?.params ?? {}
+    super(
+      code === 'stepFailed' ? `Upload ${params.step} failed (HTTP ${params.status})` : ENGLISH[code],
+      options && 'cause' in options ? { cause: options.cause } : undefined,
+    )
     this.name = 'TusError'
+    this.code = code
     this.status = status
     this.fatal = fatal
+    this.params = params
   }
 }
 
@@ -156,7 +198,7 @@ export class TusUpload {
         }
         const delay = this.opts.retryDelays[attempt]
         if (delay === undefined) {
-          throw e instanceof TusError ? e : new TusError('Upload failed after several retries', undefined, false, { cause: e })
+          throw e instanceof TusError ? e : new TusError('retriesExhausted', undefined, false, { cause: e })
         }
         attempt++
         await this.sleep(delay, signal)
@@ -198,7 +240,7 @@ export class TusUpload {
       res = await this.fetchFn(url, { ...init, signal, credentials: 'same-origin' })
     } catch (cause) {
       if (signal.aborted) throw new TusAbortError()
-      throw new TusError('Network error during upload', undefined, false, { cause })
+      throw new TusError('network', undefined, false, { cause })
     }
     if (res.status === 401) notifyUnauthenticated()
     return res
@@ -218,7 +260,7 @@ export class TusUpload {
     )
     if (res.status !== 201) throw await this.failure(res, 'create')
     const loc = res.headers.get('Location')
-    if (!loc) throw new TusError('The server did not return an upload location', res.status, true)
+    if (!loc) throw new TusError('noLocation', res.status, true)
     this.location = loc
     this.offset = 0
     this.path = decodePathHeader(res.headers.get('X-Edrive-Path')) ?? this.path
@@ -229,7 +271,7 @@ export class TusUpload {
     const res = await this.send(this.location as string, { method: 'HEAD', headers: this.headers() }, signal)
     if (res.status !== 200 && res.status !== 204) throw await this.failure(res, 'resume')
     const off = Number(res.headers.get('Upload-Offset'))
-    if (!Number.isFinite(off) || off < 0) throw new TusError('Invalid Upload-Offset from the server', res.status, true)
+    if (!Number.isFinite(off) || off < 0) throw new TusError('badOffset', res.status, true)
     this.offset = off
     this.opts.onProgress?.(off, this.opts.file.size)
   }
@@ -251,7 +293,7 @@ export class TusUpload {
     if (res.status !== 204 && res.status !== 200) throw await this.failure(res, 'send')
     const off = Number(res.headers.get('Upload-Offset'))
     if (!Number.isFinite(off) || off < this.offset) {
-      throw new TusError('Invalid Upload-Offset from the server', res.status, true)
+      throw new TusError('badOffset', res.status, true)
     }
     this.offset = off
     const p = decodePathHeader(res.headers.get('X-Edrive-Path'))
@@ -267,23 +309,23 @@ export class TusUpload {
       // body unavailable
     }
     const s = res.status
-    if (s === 401) return new TusError('Your session has expired', s, true)
-    if (s === 413) return new TusError('The file is larger than the server allows', s, true)
+    if (s === 401) return new TusError('sessionExpired', s, true)
+    if (s === 413) return new TusError('tooLarge', s, true)
     if (s === 409 && step === 'create') {
       if (text.includes('CASE_COLLISION')) {
-        return new TusError('A file whose name differs only by case already exists here', s, true)
+        return new TusError('caseCollision', s, true)
       }
       if (text.includes('cannot be replaced')) {
-        return new TusError('A folder with this name already exists here', s, true)
+        return new TusError('folderExists', s, true)
       }
-      return new TusError('The space is read-only, offline or suspended', s, true)
+      return new TusError('spaceUnavailable', s, true)
     }
     // The final PATCH of a replacing upload is refused while a scan (or another change) holds the space.
     if (s === 409 && step === 'send' && text.includes('scan already running')) {
-      return new TusError('The space is busy (a scan is running): try the upload again in a moment', s, true)
+      return new TusError('spaceBusy', s, true)
     }
     // 409 on PATCH means an offset mismatch: a HEAD re-sync fixes it. 5xx, 408, 423, 429 are transient.
     const transient = s >= 500 || s === 408 || s === 409 || s === 423 || s === 429
-    return new TusError(`Upload ${step} failed (HTTP ${s})`, s, !transient)
+    return new TusError('stepFailed', s, !transient, { params: { step, status: s } })
   }
 }
