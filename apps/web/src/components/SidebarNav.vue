@@ -3,13 +3,11 @@ import { computed } from 'vue'
 import { useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/shell'
 import { useDuplicates } from '../composables/useDuplicates'
-import { useInbox } from '../composables/useInbox'
 import {
   allSpacesUrl,
   duplicatesUrl,
   favoritesUrl,
   importUrl,
-  inboxUrl,
   linksUrl,
   parseRoute,
   trashUrl,
@@ -19,7 +17,6 @@ import Icon from './Icon.vue'
 
 const { path, onLinkClick } = useRoute()
 const { spaces } = useSpaces()
-const { count: inboxCount } = useInbox()
 const { summary: dupSummary } = useDuplicates()
 
 const route = computed(() => parseRoute(path.value))
@@ -44,16 +41,12 @@ const onSpace = computed(() => route.value.name === 'drive')
       <Icon name="drive" />
       <span>{{ t('nav.drive') }}</span>
     </a>
-    <a
-      :href="inboxUrl()"
-      class="item"
-      :aria-current="route.name === 'inbox' ? 'page' : undefined"
-      @click="onLinkClick($event, inboxUrl())"
-    >
+    <!-- Inbox is on hold until the shared receiving folder is designed. -->
+    <span class="item disabled" aria-disabled="true" :title="t('nav.comingSoon')">
       <Icon name="inbox" />
       <span>{{ t('nav.inbox') }}</span>
-      <span v-if="inboxCount > 0" class="badge"><span aria-hidden="true">{{ inboxCount > 99 ? '99+' : inboxCount }}</span><span class="visually-hidden">{{ t('nav.inboxBadge', { count: inboxCount }) }}</span></span>
-    </a>
+      <span class="visually-hidden">{{ t('nav.comingSoon') }}</span>
+    </span>
     <a
       :href="favoritesUrl()"
       class="item"
@@ -114,8 +107,14 @@ const onSpace = computed(() => route.value.name === 'drive')
   transition: background var(--transition);
 }
 .group {
-  flex: 1;
   font-weight: 600;
+}
+.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.disabled:hover {
+  background: none;
 }
 .group:hover,
 .item:hover {
