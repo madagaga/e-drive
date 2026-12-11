@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import { describeError } from '../api/client'
 import { createLink } from '../api/links'
-import type { ShareLink } from '../api/types'
+import type { LinkRole, ShareLink } from '../api/types'
+import { t as tf } from '../i18n/federation'
 import { pushToast } from '../composables/useToasts'
 import { endOfDay, EXPIRY_PRESETS, expiryIn, localDay } from '../lib/links'
 import { t } from '../i18n/links'
@@ -22,6 +23,8 @@ const password = ref('')
 const limitDownloads = ref(false)
 const maxDownloads = ref(10)
 const allowDownload = ref(true)
+const allowFederation = ref(false)
+const role = ref<LinkRole>('viewer')
 
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -37,6 +40,10 @@ async function submit(): Promise<void> {
   const exp = expiry()
   if (exp === null) {
     error.value = t('linkShare.noExpiry')
+    return
+  }
+  if (usePassword.value && allowFederation.value) {
+    error.value = tf('fed.federationPassword')
     return
   }
   if (usePassword.value && password.value.length < 8) {
@@ -55,6 +62,7 @@ async function submit(): Promise<void> {
       node_id: props.node.id,
       expires_at: exp,
       allow_download: allowDownload.value,
+      ...(allowFederation.value ? { allow_federation: true, role: role.value } : {}),
       ...(usePassword.value ? { password: password.value } : {}),
       ...(limitDownloads.value ? { max_downloads: maxDownloads.value } : {}),
     })
@@ -115,7 +123,7 @@ async function copy(): Promise<void> {
       </div>
 
       <div class="field">
-        <label class="check"><input v-model="usePassword" type="checkbox" /> {{ t('linkShare.protect') }}</label>
+        <label class="check"><input v-model="usePassword" type="checkbox" :disabled="allowFederation" /> {{ t('linkShare.protect') }}</label>
         <input
           v-if="usePassword"
           v-model="password"
@@ -138,6 +146,18 @@ async function copy(): Promise<void> {
         <p class="hint">
           {{ t('linkShare.viewHint', { target: isFolder ? t('linkShare.theFiles') : t('linkShare.theFile') }) }}
         </p>
+      </div>
+
+      <div class="field">
+        <label class="check"><input v-model="allowFederation" type="checkbox" :disabled="usePassword" /> {{ tf('fed.allow') }}</label>
+        <p class="hint">{{ tf('fed.allowHint') }}</p>
+        <template v-if="allowFederation">
+          <label for="share-role">{{ tf('fed.role') }}</label>
+          <select id="share-role" v-model="role" class="input">
+            <option value="viewer">{{ tf('fed.role.viewer') }}</option>
+            <option v-if="isFolder" value="editor">{{ tf('fed.role.editor') }}</option>
+          </select>
+        </template>
       </div>
     </form>
     <template #footer>

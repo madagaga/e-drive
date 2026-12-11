@@ -55,6 +55,9 @@ export const statusLabels: Record<LinkStatus, string> = {
   get broken() {
     return t('links.status.broken')
   },
+  get consumed() {
+    return t('links.status.consumed')
+  },
 }
 
 /** "3 of 10 downloads", "3 downloads" (unlimited). */
@@ -64,9 +67,9 @@ export function downloadsLabel(l: Pick<ShareLink, 'downloads' | 'max_downloads'>
     : t('links.downloads', { count: l.downloads })
 }
 
-/** True while the link can still be edited into a working one (everything but a revoked link). */
+/** True while the link can still be edited into a working one (not a revoked link, nor one another e-drive consumed). */
 export function isEditable(l: Pick<ShareLink, 'status'>): boolean {
-  return l.status !== 'revoked'
+  return l.status !== 'revoked' && l.status !== 'consumed'
 }
 
 export interface ActionGroup {
@@ -131,6 +134,15 @@ const KNOWN_ACTIONS = [
   'link.unlock',
   'link.password_failure',
   'link.download',
+  'fed.claim',
+  'fed.upload',
+  'fed.mkdir',
+  'fed.rename',
+  'fed.delete',
+  'fed.release',
+  'fed.revoke',
+  'remote.add',
+  'remote.remove',
 ] as const
 type KnownAction = (typeof KNOWN_ACTIONS)[number]
 
@@ -145,6 +157,7 @@ export function actorLabel(actor: string): string {
   if (actor === 'system') return t('links.actorSystem')
   if (actor === 'anonymous') return t('links.actorAnonymous')
   if (actor.startsWith('link:')) return t('links.actorLink')
+  if (actor.startsWith('peer:')) return t('links.actorPeer')
   return actor
 }
 

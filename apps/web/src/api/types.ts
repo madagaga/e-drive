@@ -259,7 +259,10 @@ export interface AccountSession {
   current: boolean
 }
 
-export type LinkStatus = 'active' | 'expired' | 'revoked' | 'exhausted' | 'broken'
+export type LinkStatus = 'active' | 'expired' | 'revoked' | 'exhausted' | 'broken' | 'consumed'
+
+/** What an e-drive that claims a link may do. */
+export type LinkRole = 'viewer' | 'editor'
 
 /** A public link. `token` and `url` are only present in the answer that creates the link or replaces its token. */
 export interface ShareLink {
@@ -276,6 +279,11 @@ export interface ShareLink {
   max_downloads: number
   downloads: number
   allow_download: boolean
+  /** Another e-drive may claim the link (paste it in its Import view); the link is then consumed. */
+  allow_federation: boolean
+  role: LinkRole
+  /** When another e-drive consumed the link. */
+  claimed_at: string | null
   expires_at: string
   created_at: string
   last_access_at: string | null

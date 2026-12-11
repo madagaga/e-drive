@@ -4,6 +4,7 @@ import { describeError } from '../api/client'
 import { cancelImport, getImport, getImports, startImport, type ImportJob } from '../api/imports'
 import { listSpaces } from '../api/spaces'
 import Icon from '../components/Icon.vue'
+import ImportRemoteShare from '../components/ImportRemoteShare.vue'
 import ImportDestination from '../components/import/ImportDestination.vue'
 import ImportHistory from '../components/import/ImportHistory.vue'
 import ImportProgress from '../components/import/ImportProgress.vue'
@@ -247,6 +248,7 @@ const spaceList = computed(() => spaces.value ?? [])
           <p v-if="running" class="hint">{{ t('importView.underway') }}</p>
 
           <ImportHistory :jobs="data.jobs" :running="running !== null" @changed="reload()" />
+          <ImportRemoteShare />
         </template>
 
         <template v-if="data && wizard">
