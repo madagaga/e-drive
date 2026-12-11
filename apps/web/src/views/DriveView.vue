@@ -89,22 +89,39 @@ function applyPendingSelect(): void {
   const id = pendingSelect
   if (id === undefined) return
   pendingSelect = undefined
-  navigate(driveUrl(props.spaceId, props.path), { replace: true })
-  if (!nodes.value.some((n) => n.id === id)) return
+  if (!nodes.value.some((n) => n.id === id)) {
+    navigate(driveUrl(props.spaceId, props.path), { replace: true })
+    return
+  }
   sel.value = applyClick(emptySelection, order.value, id)
-  scrollToFocus()
-  listEl.value?.focus({ preventScroll: true })
+  navigate(driveUrl(props.spaceId, props.path), { replace: true })
+  // After the render, so the list element exists even when this runs just before `loading` flips off.
+  void nextTick(() => {
+    scrollToFocus()
+    listEl.value?.focus({ preventScroll: true })
+  })
 }
 
 watch(
-  () => [props.spaceId, props.path, props.select] as const,
-  ([id, , select], old) => {
-    pendingSelect = select
+  () => [props.spaceId, props.path] as const,
+  ([id], old) => {
+    pendingSelect = props.select
     sel.value = emptySelection
     if (id !== old?.[0]) listedStatus.value = null
     void load()
   },
   { immediate: true },
+)
+
+// ?select= changing on its own (a new reveal into the folder already shown) selects without reloading.
+// Going back to undefined is our own URL cleanup in applyPendingSelect(): it must not reset or reload anything.
+watch(
+  () => props.select,
+  (select) => {
+    if (select === undefined) return
+    pendingSelect = select
+    if (!loading.value) applyPendingSelect()
+  },
 )
 
 // Reload (debounced) when an upload into the folder being displayed completes.
