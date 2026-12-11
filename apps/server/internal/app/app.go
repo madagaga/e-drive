@@ -336,6 +336,7 @@ func startupSettings(cfg config.Config) []admin.StartupSetting {
 		{Key: "insecure_cookies", Env: "EDRIVE_INSECURE_COOKIES", Label: "Insecure cookies", Value: yesNo(cfg.InsecureCookies)},
 		{Key: "import_dir", Env: "EDRIVE_IMPORT_DIR", Label: "Import folder", Value: importDir(cfg.ImportDir)},
 		{Key: "import_allow_http", Env: "EDRIVE_IMPORT_ALLOW_HTTP", Label: "Import from http addresses", Value: yesNo(cfg.ImportAllowHTTP)},
+		{Key: "federation_allow_http", Env: "EDRIVE_FEDERATION_ALLOW_HTTP", Label: "Share with e-drives over http", Value: yesNo(cfg.FederationAllowHTTP)},
 	}
 }
 
