@@ -10,6 +10,7 @@ import (
 	nethttp "net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -624,7 +625,8 @@ func (d Deps) remoteThumb(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.remoteFail(w, r, err)
 		return
 	}
-	f, err := os.Open(p)
+	// The cache file name is a hash, never a client path; opening it inside its directory keeps it confined.
+	f, err := os.OpenInRoot(filepath.Dir(p), filepath.Base(p))
 	if err != nil {
 		d.fail(w, r, err)
 		return
