@@ -65,7 +65,7 @@ describe('notifications', () => {
 })
 
 describe('instance alerts', () => {
-  const alert = (over: Partial<Alert>): Alert => ({ id: 'a', severity: 'warning', message: 'Server message', tab: 'system', ...over })
+  const alert = (over: Partial<Alert>): Alert => ({ id: 'a', severity: 'warning', code: '', params: {}, message: 'Server message', tab: 'system', ...over })
   it('translates the missing tool alert, naming the feature after the tool', () => {
     const a = alert({ code: 'tool.missing', params: { tool: 'vipsthumbnail', feature: 'thumbnails of pictures' } })
     expect(alertMessage(a)).toBe('vipsthumbnail is not installed. This turns off: thumbnails of pictures.')

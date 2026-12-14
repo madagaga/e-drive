@@ -1,64 +1,22 @@
 // Sharing between e-drive instances: the shares given (peer grants) and the shares received (remote disks).
 
 import { ApiError, CSRF_HEADER, CSRF_VALUE, NetworkError, request } from './client'
-import type { LinkRole } from './types'
+import type { Schemas } from './schema'
 
-export type GrantState = 'active' | 'inactive' | 'released' | 'revoked' | 'expired'
+export type GrantState = Schemas['PeerGrant']['state']
 
 /** A share given to another e-drive instance. */
-export interface PeerGrant {
-  id: string
-  link_id: string
-  peer_name: string
-  peer_url: string
-  space_id: string
-  node_id: string
-  name: string
-  kind: 'file' | 'folder'
-  /** Current path of the shared item; empty when it is no longer in the drive. */
-  path: string
-  role: LinkRole
-  state: GrantState
-  created_at: string
-  last_seen_at: string | null
-  ended_at: string | null
-  expires_at: string | null
-}
+export type PeerGrant = Schemas['PeerGrant']
 
 /** `gone`: the other instance answered 403 (revoked, released or expired). */
-export type RemoteState = 'active' | 'gone'
+export type RemoteState = Schemas['RemoteDisk']['state']
 
 /** A share received from another e-drive instance, shown like a space in the drive. */
-export interface RemoteDisk {
-  id: string
-  name: string
-  kind: 'file' | 'folder'
-  role: LinkRole
-  state: RemoteState
-  issuer_name: string
-  issuer_url: string
-  created_at: string
-  last_ok_at: string | null
-  last_error: string
-}
+export type RemoteDisk = Schemas['RemoteDisk']
 
-export interface RemoteEntry {
-  name: string
-  /** Path inside the share. */
-  path: string
-  kind: 'file' | 'folder'
-  size: number
-  mtime: string
-  /** Opaque version: what a rename or a delete is checked against. */
-  version: string
-  has_thumb: boolean
-}
+export type RemoteEntry = Schemas['RemoteEntry']
 
-export interface RemoteListing {
-  node: RemoteEntry
-  role: LinkRole
-  entries: RemoteEntry[]
-}
+export type RemoteListing = Schemas['RemoteListing']
 
 export interface RemoveResult {
   /** The other instance was told. */
@@ -67,26 +25,9 @@ export interface RemoveResult {
   queued: boolean
 }
 
-export type CopyState = 'running' | 'done' | 'failed' | 'canceled'
+export type CopyState = Schemas['CopyJob']['state']
 
-export interface CopyJob {
-  id: string
-  disk_id: string
-  space_id: string
-  dest_path: string
-  state: CopyState
-  files: number
-  skipped: number
-  failed: number
-  folders: number
-  bytes: number
-  error?: string
-  /** Translatable form of `error` when the server wrote it itself. */
-  error_code?: string
-  error_params?: Record<string, unknown>
-  started_at: string
-  finished_at?: string
-}
+export type CopyJob = Schemas['CopyJob']
 
 export function listPeerGrants(signal?: AbortSignal): Promise<{ items: PeerGrant[] }> {
   return request('/api/peer-grants', signal ? { signal } : {})

@@ -28,6 +28,7 @@ import {
   wheelFactor,
   withView,
   zoomAt,
+  type Rotation,
 } from './lightbox'
 
 describe('URL state', () => {
@@ -247,14 +248,14 @@ describe('texts', () => {
   })
 })
 describe('large version', () => {
-  const img = { kind: 'image' as const, mime: 'image/jpeg', rotation: 0, width: 1600, height: 900 }
+  const img = { kind: 'image' as const, mime: 'image/jpeg', rotation: 0 as Rotation, width: 1600, height: 900 }
 
   it('serves a small native picture as it is', () => {
     expect(largeIsOriginal(img)).toBe(true)
     expect(largeIsOriginal({ ...img, width: 1920, height: 1080 })).toBe(true)
     expect(largeIsOriginal({ ...img, width: 4000, height: 3000 })).toBe(false)
     expect(largeIsOriginal({ ...img, width: null, height: null })).toBe(false)
-    expect(largeIsOriginal({ ...img, rotation: 90 })).toBe(false)
+    expect(largeIsOriginal({ ...img, rotation: 90 as const })).toBe(false)
     expect(largeIsOriginal({ ...img, mime: 'image/heic' })).toBe(false)
     expect(largeIsOriginal({ ...img, kind: 'video' as never })).toBe(false)
   })
@@ -262,7 +263,7 @@ describe('large version', () => {
   it('shows the original at deep zoom only when the browser can render it and it is not rotated', () => {
     expect(canUseOriginal(img)).toBe(true)
     expect(canUseOriginal({ ...img, mime: 'image/tiff' })).toBe(false)
-    expect(canUseOriginal({ ...img, rotation: 180 })).toBe(false)
+    expect(canUseOriginal({ ...img, rotation: 180 as const })).toBe(false)
   })
 
   it('knows how many pixels are loaded', () => {

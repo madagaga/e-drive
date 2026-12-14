@@ -1,4 +1,5 @@
 import { request } from './client'
+import type { Schemas } from './schema'
 
 // Update channels of the instance: the binary (replaced by the server itself), the image and the mobile app.
 
@@ -18,16 +19,7 @@ export interface BinaryUpdate {
   reverted: boolean
 }
 
-export interface UpdateStatus {
-  binary: BinaryUpdate
-  image: { current: string; latest_min: string; required: boolean }
-  app: { min_app: string; latest: string }
-  /** The daily background check is on. */
-  check_enabled: boolean
-  checked_at: string | null
-  /** Why the last check failed. */
-  error: string | null
-}
+export type UpdateStatus = Schemas['UpdateStatus']
 
 export function getUpdates(signal?: AbortSignal): Promise<UpdateStatus> {
   return request<UpdateStatus>('/api/admin/updates', signal ? { signal } : {})

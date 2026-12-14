@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Alert } from '../../api/settings'
 import TabAlerts from './TabAlerts.vue'
 
-const alert = (over: Partial<Alert>): Alert => ({ id: 'x', severity: 'warning', message: 'English text', tab: 'storage', ...over })
+const alert = (over: Partial<Alert>): Alert => ({ id: 'x', severity: 'warning', code: '', params: {}, message: 'English text', tab: 'storage', ...over })
 
 describe('TabAlerts', () => {
   it('shows only the alerts of its tab, translated when the code is known', () => {

@@ -87,7 +87,7 @@ describe('summaries', () => {
 
   it('describes a run', () => {
     const run = (over: Partial<BackupRun>): BackupRun => ({
-      kind: 'rsync', started_at: '2026-12-08T03:00:00Z', finished_at: '2026-12-08T03:02:05Z', result: 'ok', snapshot: '', bytes: 0, error: null, ...over,
+      kind: 'rsync', started_at: '2026-12-08T03:00:00Z', finished_at: '2026-12-08T03:02:05Z', result: 'ok', snapshot: '', bytes: 0, error: null, error_code: null, error_params: null, ...over,
     })
     expect(runOutcome(null).tone).toBe('none')
     expect(runOutcome(run({}))).toEqual({ tone: 'ok', text: 'Succeeded' })

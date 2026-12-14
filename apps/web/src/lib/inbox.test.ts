@@ -52,7 +52,7 @@ describe('origin labels', () => {
 
 describe('acceptable', () => {
   it('keeps the undecided items that have a suggestion', () => {
-    const sug = { path: '/Admin', reason: 'r' }
+    const sug = { path: '/Admin', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
     const a = item({ suggestion: sug })
     const b = item({ node: { ...item().node, id: 'n2' }, suggestion: sug })
     const c = item({ node: { ...item().node, id: 'n3' } })
@@ -60,7 +60,7 @@ describe('acceptable', () => {
     expect(acceptable([a, b, c], new Set(['s1/n2']))).toEqual([a])
   })
   it('skips the items of read-only spaces', () => {
-    const sug = { path: '/Admin', reason: 'r' }
+    const sug = { path: '/Admin', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
     expect(acceptable([item({ suggestion: sug, read_only: true })], new Set())).toEqual([])
   })
 })

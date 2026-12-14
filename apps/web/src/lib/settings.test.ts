@@ -109,7 +109,7 @@ describe('securitySummary', () => {
     expect(securitySummary({ ...base, recoveryCodes: 2 }, now).warnings[0]).toMatch(/Only 2 recovery codes are left/)
     expect(securitySummary({ ...base, sessions: 9 }, now).warnings[0]).toMatch(/9 sessions/)
     expect(securitySummary({ ...base, passwordChangedAt: '2025-01-01T00:00:00Z' }, now).warnings[0]).toMatch(/over a year/)
-    const alerts: Alert[] = [{ id: 'tool.ffmpeg', severity: 'warning', message: 'ffmpeg is not installed.', tab: 'system' }]
+    const alerts: Alert[] = [{ id: 'tool.ffmpeg', severity: 'warning', code: '', params: {}, message: 'ffmpeg is not installed.', tab: 'system' }]
     const s = securitySummary({ ...base, alerts }, now)
     expect(s.ok).toBe(false)
     expect(s.warnings).toEqual(['ffmpeg is not installed.'])

@@ -4,6 +4,9 @@ import type { FsNode, MediaInfo } from '../api/types'
 import { formatNumber } from '../i18n'
 import { t } from '../i18n/photos'
 
+/** The rotation of a picture in degrees clockwise (the spec lists these four values). */
+export type Rotation = MediaInfo['rotation']
+
 /** What the lightbox needs to know about a picture or video; PhotoItem fits, FsNode converts with itemFromNode(). */
 export interface LightboxItem {
   space_id: string
@@ -21,7 +24,7 @@ export interface LightboxItem {
   thumb_key: string | null
   thumb_status: MediaInfo['thumb_status']
   favorite: boolean
-  rotation: number
+  rotation: Rotation
   /** Live Photo: node id of the video that goes with this still. */
   live_video?: string | null
   /** Video codec (four-character code), when the server knows it. */
@@ -159,8 +162,8 @@ export function largeRetryDelay(attempt: number): number {
 // ---- Rotation ----------------------------------------------------------------------------
 
 /** The rotation after turning a quarter turn to the left or right (degrees clockwise, 0-270). */
-export function turned(current: number, dir: 'left' | 'right'): number {
-  return (((current + (dir === 'right' ? 90 : -90)) % 360) + 360) % 360
+export function turned(current: number, dir: 'left' | 'right'): Rotation {
+  return ((((current + (dir === 'right' ? 90 : -90)) % 360) + 360) % 360) as Rotation
 }
 
 // ---- Zoom --------------------------------------------------------------------------------

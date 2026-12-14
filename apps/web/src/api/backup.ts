@@ -1,38 +1,17 @@
 import { request } from './client'
+import type { Schemas } from './schema'
 
 // Backup endpoints: copies of the databases, the optional rsync backup, restoring from a snapshot.
 
-export type BackupDest = '' | 'local' | 'ssh'
+export type BackupDest = Schemas['BackupConfig']['dest']
 
-export interface BackupConfig {
-  enabled: boolean
-  dest: BackupDest
-  path: string
-  host: string
-  user: string
-  port: number
-  /** Ids of the spaces that are not backed up. */
-  excluded_spaces: string[]
-  hour: number
-  keep_daily: number
-  keep_weekly: number
-  keep_monthly: number
-  db_copies: number
-}
+/**
+ * The configuration as the server returns it (every field is set). The spec leaves the fields optional because the PUT
+ * accepts a subset: the ones that are absent keep their value.
+ */
+export type BackupConfig = Required<Schemas['BackupConfig']>
 
-export interface BackupRun {
-  kind: 'db' | 'rsync'
-  started_at: string
-  finished_at: string
-  result: 'ok' | 'error' | 'canceled'
-  snapshot: string
-  bytes: number
-  /** Why it failed, or the warnings of a successful run. */
-  error: string | null
-  /** Translatable form of `error` when the server wrote it itself (canceled, warnings, skipped); null for a failure. */
-  error_code?: string | null
-  error_params?: Record<string, unknown> | null
-}
+export type BackupRun = Schemas['BackupRun']
 
 export interface BackupProgress {
   kind: 'db' | 'rsync'
@@ -42,10 +21,7 @@ export interface BackupProgress {
   started_at: string
 }
 
-export interface BackupTool {
-  found: boolean
-  version: string
-}
+export type BackupTool = Schemas['BackupTool']
 
 export interface BackupSpace {
   id: string
@@ -54,30 +30,9 @@ export interface BackupSpace {
   selected: boolean
 }
 
-export interface BackupOverview {
-  config: BackupConfig
-  tools: { rsync: BackupTool; ssh: BackupTool }
-  databases: {
-    count: number
-    size: number
-    last_at: string | null
-    last_run: BackupRun | null
-    next_at: string
-    copies: { name: string; at: string; size: number }[]
-  }
-  public_key: string | null
-  host_key_accepted: boolean
-  spaces: BackupSpace[]
-  running: BackupProgress | null
-  last_run: BackupRun | null
-  next_run: string | null
-}
+export type BackupOverview = Omit<Schemas['BackupOverview'], 'config'> & { config: BackupConfig }
 
-export interface BackupHostKey {
-  type: string
-  fingerprint: string
-  state: 'unknown' | 'trusted' | 'changed'
-}
+export type BackupHostKey = Schemas['BackupHostKey']
 
 export interface BackupTestResult {
   ok: boolean
@@ -85,11 +40,7 @@ export interface BackupTestResult {
   host_key: BackupHostKey | null
 }
 
-export interface BackupSnapshot {
-  name: string
-  at: string
-  latest: boolean
-}
+export type BackupSnapshot = Schemas['BackupSnapshot']
 
 export interface SnapshotEntry {
   name: string
