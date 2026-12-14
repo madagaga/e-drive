@@ -58,9 +58,9 @@ type FederationService interface {
 	RemoteDelete(ctx context.Context, d domain.RemoteDisk, rel, version string) error
 	RemoteUpload(ctx context.Context, d domain.RemoteDisk, parent, name string, size int64, body io.Reader) (string, error)
 	StartCopy(ctx context.Context, diskID string, paths []string, spaceID, destPath string) (federation.CopyJob, error)
-	CopyJobs() []federation.CopyJob
-	CopyJobByID(id string) (federation.CopyJob, error)
-	CancelCopy(id string) error
+	CopyJobs(ctx context.Context) ([]federation.CopyJob, error)
+	CopyJobByID(ctx context.Context, id string) (federation.CopyJob, error)
+	CancelCopy(ctx context.Context, id string) error
 }
 
 func (d Deps) registerFederation(mux *nethttp.ServeMux) {
@@ -762,11 +762,16 @@ func (d Deps) remoteCopy(w nethttp.ResponseWriter, r *nethttp.Request) {
 
 func (d Deps) listRemoteCopies(w nethttp.ResponseWriter, r *nethttp.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, nethttp.StatusOK, map[string]any{"items": d.Federation.CopyJobs()})
+	jobs, err := d.Federation.CopyJobs(r.Context())
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	writeJSON(w, nethttp.StatusOK, map[string]any{"items": jobs})
 }
 
 func (d Deps) getRemoteCopy(w nethttp.ResponseWriter, r *nethttp.Request) {
-	j, err := d.Federation.CopyJobByID(r.PathValue("id"))
+	j, err := d.Federation.CopyJobByID(r.Context(), r.PathValue("id"))
 	if err != nil {
 		d.fail(w, r, err)
 		return
@@ -776,7 +781,7 @@ func (d Deps) getRemoteCopy(w nethttp.ResponseWriter, r *nethttp.Request) {
 }
 
 func (d Deps) cancelRemoteCopy(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if err := d.Federation.CancelCopy(r.PathValue("id")); err != nil {
+	if err := d.Federation.CancelCopy(r.Context(), r.PathValue("id")); err != nil {
 		d.fail(w, r, err)
 		return
 	}

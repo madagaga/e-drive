@@ -189,9 +189,21 @@ type Verifier struct {
 	Audience func() string
 	Now      func() time.Time
 
+	// Nonces is the persistent replay cache: it survives a restart. When nil, the nonces are only kept in memory.
+	Nonces NonceStore
+
 	mu   sync.Mutex
-	seen map[string]time.Time // keyid|nonce -> expiry of the entry
+	seen map[string]time.Time // keyid|nonce -> expiry of the entry (used when Nonces is nil)
 }
+
+// NonceStore records the nonces of the verified signatures.
+type NonceStore interface {
+	// RememberNonce records the nonce until expires and reports false when it was already recorded (a replay).
+	RememberNonce(ctx context.Context, keyID, nonce string, expires time.Time) (fresh bool, err error)
+}
+
+// nonceMargin keeps a nonce a little beyond the end of the time window of its signature.
+const nonceMargin = time.Minute
 
 func (v *Verifier) now() time.Time {
 	if v.Now != nil {
@@ -275,7 +287,17 @@ func (v *Verifier) Verify(ctx context.Context, r *http.Request, body []byte, loo
 		return "", bad("signature does not verify")
 	}
 	// Only a signature that verified is remembered, so that an attacker cannot burn nonces of others.
-	if !v.remember(in.keyid+"|"+in.nonce, now) {
+	if v.Nonces != nil {
+		// A signature is only accepted while now is within MaxSkew of created, so a replay is only possible until
+		// created+MaxSkew: the nonce is kept until then (plus a margin).
+		fresh, err := v.Nonces.RememberNonce(ctx, in.keyid, in.nonce, time.Unix(in.created, 0).Add(MaxSkew+nonceMargin))
+		if err != nil {
+			return "", fmt.Errorf("remember nonce: %w", err) // fail closed: not a bad signature, a server error
+		}
+		if !fresh {
+			return "", bad("replayed request")
+		}
+	} else if !v.remember(in.keyid+"|"+in.nonce, now) {
 		return "", bad("replayed request")
 	}
 	return in.keyid, nil

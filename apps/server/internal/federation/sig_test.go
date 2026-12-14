@@ -103,3 +103,53 @@ func TestVersionAndOutboxDelay(t *testing.T) {
 		t.Errorf("delays do not grow up to a day")
 	}
 }
+
+// memNonces is a NonceStore that outlives the verifiers using it (a database).
+type memNonces struct {
+	seen map[string]time.Time
+	err  error
+}
+
+func (m *memNonces) RememberNonce(_ context.Context, keyID, nonce string, expires time.Time) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
+	k := keyID + "|" + nonce
+	if _, ok := m.seen[k]; ok {
+		return false, nil
+	}
+	m.seen[k] = expires
+	return true, nil
+}
+
+func TestPersistentNoncesSurviveANewVerifier(t *testing.T) {
+	sg, v, lookup, clock := newPair(t)
+	store := &memNonces{seen: map[string]time.Time{}}
+	v.Nonces = store
+	ctx := context.Background()
+	r, _ := http.NewRequest("GET", "http://x/fed/v1/grants/1/list", nil)
+	if err := sg.Sign(r, "me-00000001", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Verify(ctx, r, nil, lookup); err != nil {
+		t.Fatal(err)
+	}
+	// A restart: a new verifier, the same store.
+	v2 := &Verifier{Audience: v.Audience, Now: v.Now, Nonces: store}
+	if _, err := v2.Verify(ctx, r, nil, lookup); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("replay after a restart: %v", err)
+	}
+	// The nonce is kept until the end of the time window of its signature.
+	for _, exp := range store.seen {
+		if want := clock.Add(MaxSkew); !exp.After(want) || exp.After(want.Add(2*time.Minute)) {
+			t.Errorf("nonce expires at %v, want slightly after %v", exp, want)
+		}
+	}
+	// A store failure refuses the request without calling it a bad signature (fail closed).
+	r2, _ := http.NewRequest("GET", "http://x/fed/v1/grants/1/list", nil)
+	_ = sg.Sign(r2, "me-00000001", nil)
+	store.err = errors.New("disk full")
+	if _, err := v2.Verify(ctx, r2, nil, lookup); err == nil || errors.Is(err, ErrBadSignature) {
+		t.Fatalf("store failure: %v", err)
+	}
+}

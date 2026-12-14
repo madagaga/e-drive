@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -404,6 +405,142 @@ func (s *Store) DeleteOutbox(ctx context.Context, id string) error {
 // PurgeOutbox implements domain.FederationStore.
 func (s *Store) PurgeOutbox(ctx context.Context, cutoff time.Time) (int, error) {
 	res, err := s.writer.ExecContext(ctx, `DELETE FROM fed_outbox WHERE created_at < ?`, formatFixed(cutoff))
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// ---- Copy jobs --------------------------------------------------------------------------------
+
+const copyJobSelect = `SELECT id, remote_disk_id, paths, space_id, dest_path, state, files, skipped, failed, folders, bytes, error,
+	created_at, updated_at, finished_at FROM copy_jobs`
+
+func scanCopyJob(row scanner) (domain.CopyJob, error) {
+	var j domain.CopyJob
+	var paths, created, updated string
+	var finished sql.NullString
+	if err := row.Scan(&j.ID, &j.DiskID, &paths, &j.SpaceID, &j.DestPath, &j.State, &j.Files, &j.Skipped, &j.Failed, &j.Folders,
+		&j.Bytes, &j.Error, &created, &updated, &finished); err != nil {
+		return j, err
+	}
+	if err := json.Unmarshal([]byte(paths), &j.Paths); err != nil {
+		return j, fmt.Errorf("decode copy paths: %w", err)
+	}
+	var err error
+	if j.Started, err = time.Parse(time.RFC3339Nano, created); err != nil {
+		return j, err
+	}
+	if j.Updated, err = time.Parse(time.RFC3339Nano, updated); err != nil {
+		return j, err
+	}
+	j.Finished, err = parseOpt(finished)
+	return j, err
+}
+
+func nullTime(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return formatFixed(*t)
+}
+
+// CreateCopyJob implements domain.FederationStore.
+func (s *Store) CreateCopyJob(ctx context.Context, j domain.CopyJob) error {
+	paths, err := json.Marshal(j.Paths)
+	if err != nil {
+		return fmt.Errorf("encode copy paths: %w", err)
+	}
+	_, err = s.writer.ExecContext(ctx, `INSERT INTO copy_jobs (id, remote_disk_id, paths, space_id, dest_path, state, files, skipped, failed,
+		folders, bytes, error, created_at, updated_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		j.ID, j.DiskID, string(paths), j.SpaceID, j.DestPath, j.State, j.Files, j.Skipped, j.Failed, j.Folders, j.Bytes, j.Error,
+		formatFixed(j.Started), formatFixed(j.Updated), nullTime(j.Finished))
+	if err != nil {
+		return fmt.Errorf("insert copy job: %w", err)
+	}
+	return nil
+}
+
+// UpdateCopyJob implements domain.FederationStore.
+func (s *Store) UpdateCopyJob(ctx context.Context, j domain.CopyJob) error {
+	res, err := s.writer.ExecContext(ctx, `UPDATE copy_jobs SET state = ?, files = ?, skipped = ?, failed = ?, folders = ?, bytes = ?,
+		error = ?, updated_at = ?, finished_at = ? WHERE id = ?`,
+		j.State, j.Files, j.Skipped, j.Failed, j.Folders, j.Bytes, j.Error, formatFixed(j.Updated), nullTime(j.Finished), j.ID)
+	if err != nil {
+		return fmt.Errorf("update copy job: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("copy job %q: %w", j.ID, domain.ErrNotFound)
+	}
+	return nil
+}
+
+// GetCopyJob implements domain.FederationStore.
+func (s *Store) GetCopyJob(ctx context.Context, id string) (domain.CopyJob, error) {
+	j, err := scanCopyJob(s.reader.QueryRowContext(ctx, copyJobSelect+` WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return j, fmt.Errorf("copy job %q: %w", id, domain.ErrNotFound)
+	}
+	if err != nil {
+		return j, fmt.Errorf("query copy job: %w", err)
+	}
+	return j, nil
+}
+
+func (s *Store) queryCopyJobs(ctx context.Context, q string, args ...any) ([]domain.CopyJob, error) {
+	rows, err := s.reader.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list copy jobs: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.CopyJob
+	for rows.Next() {
+		j, err := scanCopyJob(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan copy job: %w", err)
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// ListCopyJobs implements domain.FederationStore.
+func (s *Store) ListCopyJobs(ctx context.Context, limit int) ([]domain.CopyJob, error) {
+	return s.queryCopyJobs(ctx, copyJobSelect+` ORDER BY created_at DESC, id LIMIT ?`, limit)
+}
+
+// UnfinishedCopyJobs implements domain.FederationStore.
+func (s *Store) UnfinishedCopyJobs(ctx context.Context) ([]domain.CopyJob, error) {
+	return s.queryCopyJobs(ctx, copyJobSelect+` WHERE state IN ('queued', 'running') ORDER BY created_at, id`)
+}
+
+// PruneCopyJobs implements domain.FederationStore.
+func (s *Store) PruneCopyJobs(ctx context.Context, cutoff time.Time) (int, error) {
+	res, err := s.writer.ExecContext(ctx, `DELETE FROM copy_jobs WHERE finished_at IS NOT NULL AND finished_at < ?`, formatFixed(cutoff))
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
+// ---- Replay cache -----------------------------------------------------------------------------
+
+// RememberNonce implements domain.FederationStore.
+func (s *Store) RememberNonce(ctx context.Context, keyID, nonce string, expires time.Time) (bool, error) {
+	res, err := s.writer.ExecContext(ctx, `INSERT INTO fed_nonces (key_id, nonce, expires_at) VALUES (?, ?, ?) ON CONFLICT (key_id, nonce) DO NOTHING`,
+		keyID, nonce, formatFixed(expires))
+	if err != nil {
+		return false, fmt.Errorf("record nonce: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// PruneNonces implements domain.FederationStore.
+func (s *Store) PruneNonces(ctx context.Context, now time.Time) (int, error) {
+	res, err := s.writer.ExecContext(ctx, `DELETE FROM fed_nonces WHERE expires_at < ?`, formatFixed(now))
 	if err != nil {
 		return 0, err
 	}

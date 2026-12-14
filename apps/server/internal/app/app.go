@@ -362,7 +362,16 @@ func (c *Core) Maintain(ctx context.Context) {
 // until ctx ends.
 func (c *Core) RunFederation(ctx context.Context) {
 	c.Federation.SweepUploads(ctx)
+	if err := c.Federation.ResumeCopies(ctx); err != nil && ctx.Err() == nil {
+		c.log.Warn("resuming the interrupted copies failed", "err", err)
+	}
 	run := func() {
+		if err := c.Federation.PruneNonces(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("federation nonce purge failed", "err", err)
+		}
+		if err := c.Federation.PruneCopies(ctx); err != nil && ctx.Err() == nil {
+			c.log.Warn("federation copy purge failed", "err", err)
+		}
 		if err := c.Federation.RunOutbox(ctx); err != nil && ctx.Err() == nil {
 			c.log.Warn("federation outbox failed", "err", err)
 		}

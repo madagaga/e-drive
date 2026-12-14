@@ -125,6 +125,34 @@ type OutboxItem struct {
 	Attempts  int
 }
 
+// Copy job states ("Copy to my e-drive").
+const (
+	CopyQueued   = "queued"
+	CopyRunning  = "running"
+	CopyDone     = "done"
+	CopyFailed   = "failed"
+	CopyCanceled = "canceled"
+)
+
+// CopyJob is a persisted "Copy to my e-drive": what to copy, where, and the progress.
+type CopyJob struct {
+	ID       string
+	DiskID   string   // remote disk
+	Paths    []string // relative to the share ("" is the whole share)
+	SpaceID  string
+	DestPath string
+	State    string
+	Files    int // files copied
+	Skipped  int // files already in the space (same content)
+	Failed   int
+	Folders  int
+	Bytes    int64
+	Error    string
+	Started  time.Time
+	Updated  time.Time
+	Finished *time.Time
+}
+
 // FederationStore persists the federation state in the system database.
 type FederationStore interface {
 	// Identity returns the Ed25519 key pair of this instance (private key and public key, raw bytes), creating it on
@@ -168,6 +196,23 @@ type FederationStore interface {
 	DeleteOutbox(ctx context.Context, id string) error
 	// PurgeOutbox drops the items created before the cutoff (given up).
 	PurgeOutbox(ctx context.Context, cutoff time.Time) (int, error)
+
+	CreateCopyJob(ctx context.Context, j CopyJob) error
+	// UpdateCopyJob saves the state, the counters, the error and the finish time of a job (ErrNotFound when unknown).
+	UpdateCopyJob(ctx context.Context, j CopyJob) error
+	GetCopyJob(ctx context.Context, id string) (CopyJob, error) // ErrNotFound
+	// ListCopyJobs returns the newest jobs first, at most limit.
+	ListCopyJobs(ctx context.Context, limit int) ([]CopyJob, error)
+	// UnfinishedCopyJobs returns the jobs still queued or running (the ones a restart interrupted), oldest first.
+	UnfinishedCopyJobs(ctx context.Context) ([]CopyJob, error)
+	// PruneCopyJobs drops the finished jobs that ended before the cutoff.
+	PruneCopyJobs(ctx context.Context, cutoff time.Time) (int, error)
+
+	// RememberNonce records the nonce of a verified signature until expires and reports false when it was already
+	// recorded (a replay).
+	RememberNonce(ctx context.Context, keyID, nonce string, expires time.Time) (fresh bool, err error)
+	// PruneNonces drops the nonces expired before now.
+	PruneNonces(ctx context.Context, now time.Time) (int, error)
 }
 
 // NodeChange is one entry of the change log of a space (per-space database).
