@@ -105,6 +105,38 @@ func (s *Service) Trash(ctx context.Context, id, p string) (domain.TrashItem, er
 	return it, nil
 }
 
+// TrashEmptyFolder moves the folder at p to the trash only when nothing is in it (checked on the storage itself,
+// not on the index): domain.ErrConflict otherwise. It is how a folder that was created for an operation that has
+// been undone goes away without ever taking files with it.
+func (s *Service) TrashEmptyFolder(ctx context.Context, id, p string) (domain.TrashItem, error) {
+	logical, err := NormalizePath(p)
+	if err != nil {
+		return domain.TrashItem{}, err
+	}
+	if logical == "" {
+		return domain.TrashItem{}, fmt.Errorf("the root of a space cannot be deleted: %w", domain.ErrInvalid)
+	}
+	_, drv, _, release, err := s.beginMutation(ctx, id, "trash")
+	if err != nil {
+		return domain.TrashItem{}, err
+	}
+	obj, err := drv.Stat(ctx, logical)
+	if err == nil && !obj.IsDir {
+		err = fmt.Errorf("%q is not a folder: %w", logical, domain.ErrInvalid)
+	}
+	if err == nil {
+		var objs []storage.Object
+		if objs, _, err = drv.List(ctx, logical, ""); err == nil && len(objs) > 0 {
+			err = fmt.Errorf("folder %q is not empty: %w", logical, domain.ErrConflict)
+		}
+	}
+	release()
+	if err != nil {
+		return domain.TrashItem{}, err
+	}
+	return s.Trash(ctx, id, logical)
+}
+
 func (s *Service) subtreeSize(ctx context.Context, ns domain.NodeStore, id int64) int64 {
 	ids, err := ns.ListSubtreeIDs(ctx, id)
 	if err != nil {

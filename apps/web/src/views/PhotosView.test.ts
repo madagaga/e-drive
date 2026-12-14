@@ -5,6 +5,7 @@ import { navigate } from '../router/useRoute'
 import PhotosView from './PhotosView.vue'
 
 import * as photosApi from '../api/photos'
+import * as duplicatesApi from '../api/duplicates'
 
 const listPhotos = vi.spyOn(photosApi, 'listPhotos') as unknown as MockInstance<(q: unknown) => Promise<PhotosPage>>
 const getPhotosSummary = vi.spyOn(photosApi, 'getPhotosSummary') as unknown as MockInstance<() => Promise<PhotosSummary>>
@@ -118,6 +119,22 @@ describe('PhotosView', () => {
     expect(w.text()).toContain('Move to trash')
     await w.find('button[aria-label="Clear selection"]').trigger('click')
     expect(w.text()).not.toContain('selected')
+    w.unmount()
+  })
+
+  it('archives the selection: it leaves the timeline at once', async () => {
+    const archive = vi.spyOn(duplicatesApi, 'archiveNodes').mockResolvedValue({ updated: 1 })
+    listPhotos.mockResolvedValue({ items: [photo(0), photo(1)], next_cursor: null, skipped_spaces: [] })
+    getPhotosSummary.mockResolvedValue(summary({ total: 2 }))
+    const w = mount(PhotosView)
+    await flushPromises()
+    await w.find('button[aria-label="Select IMG_0.jpg"]').trigger('click')
+    await w.findAll('button.btn').find((b) => b.text() === 'Archive')!.trigger('click')
+    await flushPromises()
+    expect(archive).toHaveBeenCalledWith([{ space_id: 's1', node_id: 'n0' }])
+    expect(w.find('button[aria-label="Select IMG_0.jpg"]').exists()).toBe(false)
+    expect(w.find('button[aria-label="Select IMG_1.jpg"]').exists()).toBe(true)
+    archive.mockRestore()
     w.unmount()
   })
 

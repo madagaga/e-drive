@@ -33,6 +33,8 @@ type Files interface {
 	Mkdir(ctx context.Context, id, parentPath, name string, allowCaseCollision bool) (domain.Node, error)
 	MoveFree(ctx context.Context, id string, req space.MoveRequest) (space.MoveResult, error)
 	MoveBack(ctx context.Context, id, path, destFolder string, name *string) (space.MoveResult, error)
+	// TrashEmptyFolder trashes a folder only when nothing is in it (domain.ErrConflict otherwise).
+	TrashEmptyFolder(ctx context.Context, id, p string) (domain.TrashItem, error)
 }
 
 // maxJobErrors bounds the failures listed in the report of a job.
@@ -226,7 +228,7 @@ func (s *Service) Apply(ctx context.Context, albumID, spaceID, destPath string) 
 	s.jobs.mu.Unlock()
 	release := func() { s.jobs.mu.Lock(); s.jobs.busy = false; s.jobs.mu.Unlock() }
 
-	destUUID, err := s.ensureFolder(ctx, p)
+	destUUID, created, err := s.ensureFolder(ctx, p)
 	if err != nil {
 		release()
 		return Job{}, err
@@ -240,32 +242,52 @@ func (s *Service) Apply(ctx context.Context, albumID, spaceID, destPath string) 
 	s.jobs.last[albumID] = job
 	s.jobs.mu.Unlock()
 	// The job outlives the request: keep its values, drop its cancellation.
-	go s.runApply(context.WithoutCancel(ctx), p, job.ID, albumID, destUUID, release)
+	go s.runApply(context.WithoutCancel(ctx), p, job.ID, albumID, destUUID, created, release)
 	return *s.jobs.snapshot(albumID), nil
 }
 
-// ensureFolder creates the destination folder (and its parents) when missing and returns its uuid.
-func (s *Service) ensureFolder(ctx context.Context, p *plan) (string, error) {
+// ensureFolder creates the destination folder (and its parents) when missing and returns its uuid, and the
+// topmost folder it had to create ("" when everything already existed).
+func (s *Service) ensureFolder(ctx context.Context, p *plan) (uuid, created string, err error) {
 	if p.preview.Path == "" {
 		root, err := p.ns.Root(ctx)
-		return root.UUID, err
+		return root.UUID, "", err
 	}
 	parent := ""
 	for _, seg := range strings.Split(p.preview.Path, "/") {
-		if _, err := s.cfg.Files.Mkdir(ctx, p.sp.ID, parent, seg, false); err != nil &&
-			(errors.Is(err, domain.ErrCaseCollision) || !errors.Is(err, domain.ErrConflict)) {
-			return "", fmt.Errorf("create folder %q: %w", path.Join(parent, seg), err)
+		_, err := s.cfg.Files.Mkdir(ctx, p.sp.ID, parent, seg, false)
+		switch {
+		case err == nil:
+			if created == "" {
+				created = path.Join(parent, seg)
+			}
+		case errors.Is(err, domain.ErrCaseCollision) || !errors.Is(err, domain.ErrConflict):
+			return "", "", fmt.Errorf("create folder %q: %w", path.Join(parent, seg), err)
 		}
 		parent = path.Join(parent, seg)
 	}
 	f, err := scan.Lookup(ctx, p.ns, p.preview.Path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return f.UUID, nil
+	return f.UUID, created, nil
 }
 
-func (s *Service) runApply(ctx context.Context, p *plan, batch, albumID, destUUID string, release func()) {
+// removeCreatedFolders trashes, from the destination upwards, the folders that the run created, while they are
+// empty. A folder that existed before the run, or that holds anything, is never touched.
+func (s *Service) removeCreatedFolders(ctx context.Context, spaceID, dest, created string) {
+	for dest != "" && created != "" && (dest == created || strings.HasPrefix(dest, created+"/")) {
+		if _, err := s.cfg.Files.TrashEmptyFolder(ctx, spaceID, dest); err != nil {
+			if !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
+				s.cfg.Log.Warn("cannot remove a folder created by an album application", "space_id", spaceID, "path", dest, "err", err)
+			}
+			return
+		}
+		dest = parentDir(dest)
+	}
+}
+
+func (s *Service) runApply(ctx context.Context, p *plan, batch, albumID, destUUID, created string, release func()) {
 	defer release()
 	dest := p.preview.Path
 	for _, it := range p.items {
@@ -307,12 +329,15 @@ func (s *Service) runApply(ctx context.Context, p *plan, batch, albumID, destUUI
 	now := s.cfg.Now().UTC()
 	if final.Moved > 0 {
 		err := s.cfg.Store.AddAlbumApply(ctx, domain.AlbumApply{
-			ID: batch, AlbumID: albumID, SpaceID: p.sp.ID, DestUUID: destUUID, DestPath: dest, AppliedAt: now,
+			ID: batch, AlbumID: albumID, SpaceID: p.sp.ID, DestUUID: destUUID, DestPath: dest, CreatedPath: created, AppliedAt: now,
 			Moved: final.Moved, Skipped: final.Skipped, Failed: final.Failed,
 		})
 		if err != nil {
 			s.cfg.Log.Error("cannot record the application of an album", "album", albumID, "err", err)
 		}
+	} else {
+		// Nothing moved: do not leave the empty folder that this run created.
+		s.removeCreatedFolders(ctx, p.sp.ID, dest, created)
 	}
 	s.jobs.update(albumID, func(j *Job) { j.Status, j.FinishedAt = JobDone, &now })
 }
@@ -467,6 +492,12 @@ func (s *Service) Undo(ctx context.Context, albumID string) (UndoResult, error) 
 	}
 	if err := s.cfg.Store.MarkAlbumApplyUndone(ctx, rec.ID, s.cfg.Now().UTC()); err != nil {
 		return res, err
+	}
+	// The folder(s) that the run created go away too, when empty and still where the run put them.
+	if rec.CreatedPath != "" {
+		if n, cur, err := ns.NodeByUUID(ctx, rec.DestUUID); err == nil && n.Kind == domain.KindFolder && cur == rec.DestPath {
+			s.removeCreatedFolders(ctx, sp.ID, rec.DestPath, rec.CreatedPath)
+		}
 	}
 	return res, nil
 }

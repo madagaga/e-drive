@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { deleteAlbum, getAlbum, getAlbumApply, removeFromAlbum, renameAlbum, reorderAlbum, setAlbumCover, undoAlbumApply } from '../api/albums'
 import { describeError } from '../api/client'
+import { archiveNodes, unarchiveNodes } from '../api/duplicates'
 import { listPhotos, getPhotosSummary } from '../api/photos'
 import { addFavorite, removeFavorite, restoreTrashItem, trashNode } from '../api/spaces'
 import type { AlbumApplied, AlbumApplyJob, AlbumView, PhotoItem, PhotosSummary, SkippedSpace, TrashItem } from '../api/types'
@@ -346,6 +347,37 @@ async function trashSelected(): Promise<void> {
   }
 }
 
+/** Takes the selected photos out of the timeline (they stay in their space; Settings > Archive & hidden brings them back). */
+async function archiveSelected(): Promise<void> {
+  const targets = selectedItems()
+  if (targets.length === 0) return
+  const refs = targets.map((it) => ({ space_id: it.space_id, node_id: it.id }))
+  try {
+    await archiveNodes(refs)
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+    return
+  }
+  const gone = new Set(targets.map(photoKey))
+  sel.value = clearSelection()
+  pager.update((all) => all.filter((it) => !gone.has(photoKey(it))))
+  void loadSummary()
+  pushToast(t('photos.archived', { count: targets.length }), {
+    timeout: 10_000,
+    action: {
+      label: t('common.undo'),
+      run: async () => {
+        try {
+          await unarchiveNodes(refs)
+          if (alive) await reload()
+        } catch (e) {
+          pushToast(t('photos.unarchiveFailed', { error: describeError(e) }), { kind: 'error' })
+        }
+      },
+    },
+  })
+}
+
 async function undoTrash(trashed: Array<{ spaceId: string; item: TrashItem }>): Promise<void> {
   let restored = 0
   let firstError: unknown = null
@@ -526,7 +558,12 @@ function onLightboxChange(e: LightboxChange): void {
       pager.update((all) => all.filter((it) => photoKey(it) !== key))
       void loadSummary()
       break
+    case 'archive':
+      pager.update((all) => all.filter((it) => photoKey(it) !== key))
+      void loadSummary()
+      break
     case 'restore':
+    case 'unarchive':
       if (alive) void reload()
       break
   }
@@ -534,7 +571,7 @@ function onLightboxChange(e: LightboxChange): void {
 
 function syncLightbox(): void {
   if (showsAlbums.value) return
-  setLightboxContext({ items: items.value, onChange: onLightboxChange, loadMore: () => void pager.loadNext(), hasMore: !done.value, label: title.value }, lightboxToken)
+  setLightboxContext({ items: items.value, onChange: onLightboxChange, loadMore: () => void pager.loadNext(), hasMore: !done.value, canArchive: true, label: title.value }, lightboxToken)
 }
 watch([items, done, showsAlbums], syncLightbox)
 
@@ -590,6 +627,7 @@ const empty = computed(() => {
         <button v-if="isAlbum && single" type="button" class="btn" @click="makeCover">{{ t('photos.useAsCover') }}</button>
         <button v-if="isAlbum" type="button" class="btn" @click="removeSelectedFromAlbum"><Icon name="x" />{{ t('photos.removeFromAlbum') }}</button>
         <button type="button" class="btn" @click="downloadSelected"><Icon name="download" />{{ t('photos.download') }}</button>
+        <button type="button" class="btn" @click="archiveSelected"><Icon name="archive" />{{ t('photos.archive') }}</button>
         <button type="button" class="btn" @click="trashSelected"><Icon name="trash" />{{ t('photos.trash') }}</button>
       </template>
       <template v-else>

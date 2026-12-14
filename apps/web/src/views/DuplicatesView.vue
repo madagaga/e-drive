@@ -22,7 +22,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import NodeThumb from '../components/NodeThumb.vue'
-import { markDuplicatesSeen, refreshDuplicates, useDuplicates } from '../composables/useDuplicates'
+import { markDuplicatesSeen, noteGroupResolved, refreshDuplicates, useDuplicates } from '../composables/useDuplicates'
 import { useSpaces } from '../composables/useSpaces'
 import { pushToast } from '../composables/useToasts'
 import { t } from '../i18n/duplicates'
@@ -134,11 +134,13 @@ function go(delta: number): void {
 /** Takes the group out of the list after a decision and selects its neighbour. */
 function removeGroup(id: string): void {
   const i = groups.value.findIndex((g) => g.id === id)
+  const gone = groups.value[i]
   const next = groups.value[i + 1] ?? groups.value[i - 1]
   groups.value = groups.value.filter((g) => g.id !== id)
   total.value = Math.max(0, total.value - 1)
   selectedId.value = next?.id ?? null
-  void refreshDuplicates()
+  if (gone) noteGroupResolved(gone.kind, gone.reclaimable_bytes)
+  else void refreshDuplicates()
 }
 
 async function undoTrash(items: TrashedCopy[]): Promise<void> {

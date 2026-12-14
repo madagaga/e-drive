@@ -44,6 +44,29 @@ export async function refreshDuplicates(announce = false): Promise<void> {
   }
 }
 
+/**
+ * Counts a group the user has just resolved straight away (header, tab counts, sidebar badge), then asks the server
+ * for the real numbers: they win, but the page never shows stale counters while it waits for them.
+ */
+export function noteGroupResolved(kind: 'exact' | 'similar', reclaimableBytes: number): void {
+  seq++ // an answer to a request sent before the decision is out of date
+  const s = summary.value
+  if (s) {
+    const exact = kind === 'exact'
+    const exactGroups = Math.max(0, s.exact_groups - (exact ? 1 : 0))
+    const similarGroups = Math.max(0, s.similar_groups - (exact ? 0 : 1))
+    summary.value = {
+      ...s,
+      exact_groups: exactGroups,
+      similar_groups: similarGroups,
+      groups: exactGroups + similarGroups,
+      reclaimable_bytes: exact ? Math.max(0, s.reclaimable_bytes - reclaimableBytes) : s.reclaimable_bytes,
+      similar_bytes: exact ? s.similar_bytes : Math.max(0, s.similar_bytes - reclaimableBytes),
+    }
+  }
+  void refreshDuplicates()
+}
+
 /** Starts polling (idempotent); stop it with stopDuplicatesPolling when the user signs out. */
 export function installDuplicatesPolling(): void {
   if (timer !== undefined) return
@@ -60,5 +83,5 @@ export function stopDuplicatesPolling(): void {
 }
 
 export function useDuplicates() {
-  return { summary: readonly(summary), refreshDuplicates }
+  return { summary: readonly(summary), refreshDuplicates, noteGroupResolved }
 }

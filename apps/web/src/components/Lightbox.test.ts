@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import * as spacesApi from '../api/spaces'
 import * as photosApi from '../api/photos'
+import * as duplicatesApi from '../api/duplicates'
 import type { MediaDetail, SimilarPhoto } from '../api/types'
 import { clearLightboxContext, lightboxClosedByUrl, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
 import type { LightboxItem } from '../lib/lightbox'
@@ -145,6 +146,23 @@ describe('Lightbox', () => {
     await flushPromises()
     expect(addFavorite).toHaveBeenCalledTimes(1)
     expect(changes).toEqual([{ type: 'favorite', item: expect.objectContaining({ id: 'n1' }), value: true }])
+    w.unmount()
+  })
+
+  it('archives only when the view allows it, through the API, and tells the view', async () => {
+    const archive = vi.spyOn(duplicatesApi, 'archiveNodes').mockResolvedValue({ updated: 1 })
+    const w = mount(Lightbox)
+    openLightbox({ space_id: 's1', id: 'n1' })
+    await flushPromises()
+    expect(w.find('button[aria-label^="Archive"]').exists()).toBe(false)
+    clearLightboxContext(token)
+    token = setLightboxContext({ items: [video(0), video(1), video(2)], onChange: (e) => changes.push(e), canArchive: true })
+    await flushPromises()
+    await w.find('button[aria-label^="Archive"]').trigger('click')
+    await flushPromises()
+    expect(archive).toHaveBeenCalledWith([{ space_id: 's1', node_id: 'n1' }])
+    expect(changes).toEqual([{ type: 'archive', item: expect.objectContaining({ id: 'n1' }) }])
+    archive.mockRestore()
     w.unmount()
   })
 

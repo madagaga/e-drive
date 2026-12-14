@@ -250,4 +250,31 @@ func TestApplyAlbum(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(m.root, "New", "Sub", "d.jpg")); err != nil {
 		t.Error(err)
 	}
+	// A folder that existed before the first run was kept by its undo.
+	if _, err := os.Stat(filepath.Join(m.root, "Dest")); err != nil {
+		t.Errorf("an existing destination folder was removed by the undo: %v", err)
+	}
+
+	// Undoing a run that created its folders removes them (the parents it created too).
+	if rec := m.send("POST", "/api/albums/"+id+"/apply/undo", ""); rec.Code != 200 {
+		t.Fatalf("undo of the new folder: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(m.root, "New")); !os.IsNotExist(err) {
+		t.Errorf("the folders created by the run are still there: %v", err)
+	}
+
+	// ...but never when something else is in them.
+	if rec := m.send("POST", "/api/albums/"+id+"/apply", `{"space_id":"`+m.space.ID+`","path":"Keep"}`); rec.Code != 202 {
+		t.Fatalf("apply to Keep: %d %s", rec.Code, rec.Body.String())
+	}
+	m.waitApplied(id)
+	if err := os.WriteFile(filepath.Join(m.root, "Keep", "stray.txt"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rec := m.send("POST", "/api/albums/"+id+"/apply/undo", ""); rec.Code != 200 {
+		t.Fatalf("undo of Keep: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(m.root, "Keep", "stray.txt")); err != nil {
+		t.Errorf("a non-empty folder was removed by the undo: %v", err)
+	}
 }
