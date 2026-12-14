@@ -19,6 +19,9 @@ func (d Deps) registerInbox(mux *nethttp.ServeMux) {
 type suggestionJSON struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
+	// ReasonCode and ReasonParams are the translatable form of Reason; Reason stays the English fallback.
+	ReasonCode   string         `json:"reason_code"`
+	ReasonParams map[string]any `json:"reason_params"`
 }
 
 type inboxItemJSON struct {
@@ -49,7 +52,14 @@ func (d Deps) listInbox(w nethttp.ResponseWriter, r *nethttp.Request) {
 			},
 		}
 		if it.Suggestion != nil {
-			j.Suggestion = &suggestionJSON{Path: path.Join("/", it.Suggestion.Path), Reason: it.Suggestion.Reason}
+			sg := it.Suggestion
+			params := sg.ReasonParams
+			if params == nil {
+				params = map[string]any{}
+			}
+			j.Suggestion = &suggestionJSON{
+				Path: path.Join("/", sg.Path), Reason: sg.Reason, ReasonCode: sg.ReasonCode, ReasonParams: params,
+			}
 		}
 		items = append(items, j)
 	}

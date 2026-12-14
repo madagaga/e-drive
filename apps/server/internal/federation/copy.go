@@ -10,6 +10,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,23 +39,54 @@ const (
 
 // CopyJob is the progress of a "Copy to my e-drive".
 type CopyJob struct {
-	ID       string     `json:"id"`
-	DiskID   string     `json:"disk_id"`
-	SpaceID  string     `json:"space_id"`
-	DestPath string     `json:"dest_path"`
-	State    string     `json:"state"`
-	Files    int        `json:"files"`   // files copied
-	Skipped  int        `json:"skipped"` // files already in the space (same content), not copied again
-	Failed   int        `json:"failed"`
-	Folders  int        `json:"folders"`
-	Bytes    int64      `json:"bytes"`
-	Error    string     `json:"error,omitempty"`
-	Started  time.Time  `json:"started_at"`
-	Finished *time.Time `json:"finished_at,omitempty"`
+	ID       string `json:"id"`
+	DiskID   string `json:"disk_id"`
+	SpaceID  string `json:"space_id"`
+	DestPath string `json:"dest_path"`
+	State    string `json:"state"`
+	Files    int    `json:"files"`   // files copied
+	Skipped  int    `json:"skipped"` // files already in the space (same content), not copied again
+	Failed   int    `json:"failed"`
+	Folders  int    `json:"folders"`
+	Bytes    int64  `json:"bytes"`
+	Error    string `json:"error,omitempty"`
+	// ErrorCode and ErrorParams are the translatable form of Error when the service wrote it itself (see CopyErrorCode).
+	ErrorCode   string         `json:"error_code,omitempty"`
+	ErrorParams map[string]any `json:"error_params,omitempty"`
+	Started     time.Time      `json:"started_at"`
+	Finished    *time.Time     `json:"finished_at,omitempty"`
+}
+
+// Texts that the service writes itself in CopyJob.Error.
+const (
+	copyInterrupted = "interrupted by a restart and could not be resumed: "
+	copySomeFailed  = " files could not be copied" // after the count
+)
+
+// CopyErrorCode gives the stable code and parameters of the text of CopyJob.Error when the service wrote it itself:
+// "copy.interrupted" (param error), "copy.someFailed" (param count), "copy.remoteGone" and "copy.remoteUnavailable".
+// It returns "" for the free text of an underlying error.
+func CopyErrorCode(text string) (code string, params map[string]any) {
+	switch text {
+	case ErrRemoteGone.Error():
+		return "copy.remoteGone", map[string]any{}
+	case ErrRemoteUnavailable.Error():
+		return "copy.remoteUnavailable", map[string]any{}
+	}
+	if why, ok := strings.CutPrefix(text, copyInterrupted); ok {
+		return "copy.interrupted", map[string]any{"error": why}
+	}
+	if n, ok := strings.CutSuffix(text, copySomeFailed); ok {
+		if count, err := strconv.Atoi(n); err == nil {
+			return "copy.someFailed", map[string]any{"count": count}
+		}
+	}
+	return "", nil
 }
 
 func jobFromDomain(j domain.CopyJob) CopyJob {
-	return CopyJob{ID: j.ID, DiskID: j.DiskID, SpaceID: j.SpaceID, DestPath: j.DestPath, State: j.State, Files: j.Files,
+	code, params := CopyErrorCode(j.Error)
+	return CopyJob{ErrorCode: code, ErrorParams: params, ID: j.ID, DiskID: j.DiskID, SpaceID: j.SpaceID, DestPath: j.DestPath, State: j.State, Files: j.Files,
 		Skipped: j.Skipped, Failed: j.Failed, Folders: j.Folders, Bytes: j.Bytes, Error: j.Error, Started: j.Started, Finished: j.Finished}
 }
 
@@ -210,7 +243,7 @@ func (s *Service) resumeCopy(ctx context.Context, j domain.CopyJob) {
 	fail := func(why error) {
 		now := s.now().UTC()
 		j.State, j.Finished, j.Updated = domain.CopyFailed, &now, now
-		j.Error = fmt.Sprintf("interrupted by a restart and could not be resumed: %v", why)
+		j.Error = fmt.Sprintf(copyInterrupted+"%v", why)
 		_ = s.persist(j)
 		s.cfg.Log.Warn("copy interrupted by a restart could not be resumed", "job", j.ID, "err", why)
 	}
@@ -353,7 +386,7 @@ func (s *Service) runCopy(ctx context.Context, d domain.RemoteDisk, job domain.C
 	case j.Failed > 0:
 		j.State = CopyFailed
 		if j.Error == "" {
-			j.Error = fmt.Sprintf("%d files could not be copied", j.Failed)
+			j.Error = fmt.Sprintf("%d"+copySomeFailed, j.Failed)
 		}
 	default:
 		j.State = CopyDone

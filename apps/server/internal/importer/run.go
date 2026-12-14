@@ -192,6 +192,7 @@ type run struct {
 	scan      scanResult
 	warnings  []string
 	warnCodes []Coded // parallel to warnings
+	failure   *Coded  // translatable form of the error that failed the job, when it has one
 
 	seen     map[seenKey]domain.NodeRef
 	hashes   map[string]string
@@ -245,6 +246,7 @@ func (s *Service) runJob(ctx context.Context, a *activity, j domain.ImportJob, r
 		j.Status = domain.ImportCanceled
 	default:
 		j.Status, j.Error = domain.ImportFailed, err.Error()
+		r.failure = failureOf(err)
 	}
 	if j.Status == domain.ImportDone && !r.dry {
 		r.deleteArchives(end)
@@ -454,7 +456,10 @@ func (r *run) scanArchive(ctx context.Context, la LocalArchive) error {
 // refuseArchive records an archive that cannot be read (corrupt, a bomb, not an archive): the others go on.
 func (r *run) refuseArchive(la LocalArchive, err error) error {
 	r.bad[la.Name] = true
-	r.extra = append(r.extra, ReportError{Archive: la.Name, Reason: "the archive was not read: " + err.Error()})
+	r.extra = append(r.extra, ReportError{
+		Archive: la.Name, Reason: "the archive was not read: " + err.Error(),
+		ReasonCode: CodeArchiveNotRead, ReasonParams: map[string]any{"error": err.Error()},
+	})
 	return nil
 }
 
@@ -471,7 +476,9 @@ func (r *run) checkSpace(ctx context.Context) error {
 		free, err := r.s.cfg.Spaces.FreeBytes(ctx, id)
 		if err == nil && free >= 0 && n > free {
 			name, _ := r.s.cfg.Spaces.Check(ctx, id, false)
-			return fmt.Errorf("not enough room in %q: %d bytes are needed and %d are free (simulate to see how much is new): %w", name, n, free, domain.ErrConflict)
+			return withCode(
+				fmt.Errorf("not enough room in %q: %d bytes are needed and %d are free (simulate to see how much is new): %w", name, n, free, domain.ErrConflict),
+				CodeNotEnoughRoom, map[string]any{"space": name, "needed": n, "free": free})
 		}
 	}
 	return nil
@@ -516,7 +523,10 @@ func (r *run) importArchive(ctx context.Context, la LocalArchive) error {
 		}
 		// The archive itself stopped being readable: the others go on.
 		r.bad[la.Name] = true
-		r.extra = append(r.extra, ReportError{Archive: la.Name, Reason: "the archive stopped being readable: " + err.Error()})
+		r.extra = append(r.extra, ReportError{
+			Archive: la.Name, Reason: "the archive stopped being readable: " + err.Error(),
+			ReasonCode: CodeArchiveStopped, ReasonParams: map[string]any{"error": err.Error()},
+		})
 	}
 	return nil
 }
@@ -930,7 +940,7 @@ func (r *run) buildReport(ctx context.Context, j domain.ImportJob) Report {
 		Imported:        t.imported, ImportedBytes: t.impBytes, Duplicates: t.duplicates, DuplicateBytes: t.dupBytes,
 		UnsupportedBy: map[string]int{}, MetadataFiles: r.scan.metadata, AlbumsCreated: r.albumNew,
 		Archives: []string{}, ArchivesDeleted: append([]string{}, r.deleted...), Warnings: append([]string{}, r.warnings...), WarningCodes: append([]Coded{}, r.warnCodes...), Resumed: r.resumed,
-		UnsupportedCodes: map[string]Coded{},
+		UnsupportedCodes: map[string]Coded{}, Failure: r.failure,
 	}
 	for _, la := range r.archives {
 		rep.Archives = append(rep.Archives, la.Name)

@@ -6,6 +6,7 @@ import { t } from '../../i18n/import'
 import { formatNumber } from '../../i18n'
 import { formatDateTime } from '../../lib/format'
 import { canResume, jobKind, statusView } from '../../lib/imports'
+import { importJobError } from '../../lib/serverReasons'
 import Icon from '../Icon.vue'
 import ImportReportView from './ImportReportView.vue'
 import SettingsCard from '../settings/SettingsCard.vue'
@@ -49,7 +50,7 @@ async function act(fn: () => Promise<unknown>): Promise<void> {
 
 function summary(j: ImportJob): string {
   const r = j.report
-  if (!r) return j.error ?? ''
+  if (!r) return importJobError(j)
   let out = t(j.dry_run ? 'importHistory.wouldImport' : 'importHistory.imported', { count: r.imported, num: formatNumber(r.imported) })
   if (r.duplicates) out += t('importHistory.already', { count: r.duplicates, num: formatNumber(r.duplicates) })
   if (r.errors) out += t('importHistory.errors', { count: r.errors })

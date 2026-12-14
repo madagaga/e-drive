@@ -33,12 +33,13 @@ func TestDuplicatesEndpoints(t *testing.T) {
 		return rec
 	}
 	type member struct {
-		SpaceID   string  `json:"space_id"`
-		ID        string  `json:"id"`
-		Path      string  `json:"path"`
-		Size      int64   `json:"size"`
-		Suggested bool    `json:"suggested"`
-		Reason    *string `json:"reason"`
+		SpaceID    string  `json:"space_id"`
+		ID         string  `json:"id"`
+		Path       string  `json:"path"`
+		Size       int64   `json:"size"`
+		Suggested  bool    `json:"suggested"`
+		Reason     *string `json:"reason"`
+		ReasonCode *string `json:"reason_code"`
 	}
 	type group struct {
 		ID               string   `json:"id"`
@@ -91,6 +92,12 @@ func TestDuplicatesEndpoints(t *testing.T) {
 	for _, m := range g.Members {
 		if m.Suggested != (m.ID == g.SuggestedID) || m.Suggested && (m.Reason == nil || m.Path != "/p.dat") {
 			t.Errorf("member %+v: the shortest path should be suggested", m)
+		}
+		if m.Suggested && (m.ReasonCode == nil || *m.ReasonCode != "shortPath") {
+			t.Errorf("member %+v: the reason should carry the code shortPath", m)
+		}
+		if !m.Suggested && m.ReasonCode != nil {
+			t.Errorf("member %+v: only the suggested member has a reason code", m)
 		}
 	}
 	if list("?type=photos").Total != 0 || list("?type=all").Total != 2 {

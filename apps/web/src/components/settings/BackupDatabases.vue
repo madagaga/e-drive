@@ -5,6 +5,7 @@ import { putBackupConfig, runDatabaseCopy, type BackupOverview } from '../../api
 import { pushToast } from '../../composables/useToasts'
 import { t } from '../../i18n/backup'
 import { BOUNDS, runOutcome } from '../../lib/backup'
+import { backupRunNote } from '../../lib/serverReasons'
 import { formatDateTime, formatSize } from '../../lib/format'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
@@ -75,7 +76,7 @@ async function saveKeep(): Promise<void> {
       <dt>{{ t('databases.next') }}</dt>
       <dd>{{ formatDateTime(db.next_at) }}</dd>
     </dl>
-    <p v-if="db.last_run?.error" class="warn">{{ db.last_run.error }}</p>
+    <p v-if="db.last_run?.error" class="warn">{{ backupRunNote(db.last_run) }}</p>
 
     <form class="keep" novalidate @submit.prevent="saveKeep">
       <label for="db-copies">{{ t('databases.keepLabel') }}</label>

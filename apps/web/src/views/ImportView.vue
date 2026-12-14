@@ -15,6 +15,7 @@ import { importSkipPrepare } from '../composables/usePrefs'
 import { useLoader } from '../composables/useLoader'
 import { pushToast } from '../composables/useToasts'
 import { t } from '../i18n/import'
+import { importJobError } from '../lib/serverReasons'
 import { buildRequest, defaultForm, statusWord, validateImportDestination, validateImportSource } from '../lib/imports'
 
 // Import: the overview (running job, history) and a five-step wizard. Nothing is written before the last step: step 4
@@ -295,7 +296,7 @@ const spaceList = computed(() => spaces.value ?? [])
             <template v-if="checkJob">
               <div v-if="checkJob.status !== 'done'" class="alert alert-error" role="alert">
                 <Icon name="alert" />
-                <span>{{ t('importView.checkFailed', { status: statusWord(checkJob.status) }) }} {{ checkJob.error ?? '' }}</span>
+                <span>{{ t('importView.checkFailed', { status: statusWord(checkJob.status) }) }} {{ importJobError(checkJob) }}</span>
               </div>
               <ImportReportView v-if="checkJob.report" :report="checkJob.report" />
               <p v-if="checkStale" class="hint" role="status">{{ t('importView.checkStale') }}</p>
@@ -319,7 +320,7 @@ const spaceList = computed(() => spaces.value ?? [])
               </div>
               <div v-else class="alert alert-error" role="alert">
                 <Icon name="alert" />
-                <span>{{ t('importView.importFailed', { status: statusWord(runJob.status) }) }} {{ runJob.error ?? '' }} {{ t('importView.importFailedKept') }}</span>
+                <span>{{ t('importView.importFailed', { status: statusWord(runJob.status) }) }} {{ importJobError(runJob) }} {{ t('importView.importFailedKept') }}</span>
               </div>
               <ImportReportView v-if="runJob.report" :report="runJob.report" />
             </template>

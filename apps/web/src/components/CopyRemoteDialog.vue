@@ -5,6 +5,7 @@ import { cancelRemoteCopy, getRemoteCopy, startRemoteCopy, type CopyJob } from '
 import { useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/federation'
 import { copyStatusText, isFinished } from '../lib/federation'
+import { copyErrorText } from '../lib/serverReasons'
 import AppDialog from './AppDialog.vue'
 
 // "Copy to my e-drive": an explicit background job that copies files or folders of a remote disk into one of the
@@ -89,7 +90,7 @@ async function cancel(): Promise<void> {
     </template>
     <div v-else class="progress" role="status" aria-live="polite">
       <p class="note">{{ copyStatusText(job) }}</p>
-      <p v-if="job.state === 'done' && job.failed > 0" class="note">{{ job.error }}</p>
+      <p v-if="job.state === 'done' && job.failed > 0" class="note">{{ copyErrorText(job) }}</p>
     </div>
     <template #footer>
       <template v-if="!job">

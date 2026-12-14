@@ -25,8 +25,19 @@ const minTokenLen = 3
 type Suggestion struct {
 	ParentUUID string
 	Path       string // logical path of the folder, without leading slash
-	Reason     string
+	Reason     string // English text
+	// ReasonCode and ReasonParams are the translatable form of Reason.
+	ReasonCode   string
+	ReasonParams map[string]any
 }
+
+// Codes of the reasons of a suggestion.
+const (
+	// ReasonCodeJournal: params count (similar files moved) and path (the folder).
+	ReasonCodeJournal = "journal"
+	// ReasonCodeFolderName: param folder (the name of the folder).
+	ReasonCodeFolderName = "folderName"
+)
 
 // Ext returns the lowercase extension of a file name, without the dot ("" when none).
 func Ext(name string) string {
@@ -142,7 +153,8 @@ func fromJournal(name, nodeUUID string, events []domain.MoveEvent, byUUID map[st
 	}
 	return &Suggestion{
 		ParentUUID: best.UUID, Path: best.Path,
-		Reason: fmt.Sprintf("%d similar files were moved to %s", bestN, best.Path),
+		Reason:     fmt.Sprintf("%d similar files were moved to %s", bestN, best.Path),
+		ReasonCode: ReasonCodeJournal, ReasonParams: map[string]any{"count": bestN, "path": best.Path},
 	}
 }
 
@@ -168,7 +180,8 @@ func fromFolderNames(name string, folders []domain.FolderRef) *Suggestion {
 	}
 	return &Suggestion{
 		ParentUUID: best.UUID, Path: best.Path,
-		Reason: fmt.Sprintf("File name matches folder “%s”", path.Base(best.Path)),
+		Reason:     fmt.Sprintf("File name matches folder “%s”", path.Base(best.Path)),
+		ReasonCode: ReasonCodeFolderName, ReasonParams: map[string]any{"folder": path.Base(best.Path)},
 	}
 }
 

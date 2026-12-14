@@ -25,6 +25,27 @@ const (
 	ReasonFirst      = "First by path"
 )
 
+// ReasonCode is the stable code of a reason (clients translate it), "" for an unknown text.
+func ReasonCode(reason string) string {
+	switch reason {
+	case ReasonAlbum:
+		return "album"
+	case ReasonFavorite:
+		return "favorite"
+	case ReasonResolution:
+		return "resolution"
+	case ReasonMetadata:
+		return "metadata"
+	case ReasonOldest:
+		return "oldest"
+	case ReasonShortPath:
+		return "shortPath"
+	case ReasonFirst:
+		return "first"
+	}
+	return ""
+}
+
 // The criteria, in order: a copy that is in an album or a favourite (trashing it would drop that link, so it is
 // protected first); the highest resolution; the most complete EXIF; the oldest; the shortest path; the path in
 // alphabetical order, which makes the choice deterministic.

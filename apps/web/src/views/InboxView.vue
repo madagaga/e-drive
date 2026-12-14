@@ -11,6 +11,7 @@ import { refreshInboxCount, setInboxCount } from '../composables/useInbox'
 import { pushToast } from '../composables/useToasts'
 import { acceptable, inboxKey, inboxSubtitle, itemOrigin, originDescription, relativeTime } from '../lib/inbox'
 import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
+import { suggestionReason } from '../lib/serverReasons'
 import { t } from '../i18n/inbox'
 import { formatSize } from '../lib/format'
 
@@ -191,7 +192,7 @@ async function undo(it: InboxItem): Promise<void> {
                 </template>
                 <template v-else-if="it.suggestion">
                   <span class="path"><Icon name="folder" :size="16" class="fold" /><span class="p">{{ it.suggestion.path }}</span></span>
-                  <span class="reason">{{ it.suggestion.reason }}</span>
+                  <span class="reason">{{ suggestionReason(it.suggestion) }}</span>
                 </template>
                 <span v-else class="reason none">{{ t('inbox.noSuggestion') }}</span>
               </td>
@@ -241,7 +242,7 @@ async function undo(it: InboxItem): Promise<void> {
             <span class="muted">· {{ selected.space_name }}, {{ relativeTime(selected.added_at) }}</span>
           </dd>
           <dt>{{ t('inbox.reason') }}</dt>
-          <dd>{{ selected.suggestion ? selected.suggestion.reason : t('inbox.noReason') }}</dd>
+          <dd>{{ selected.suggestion ? suggestionReason(selected.suggestion) : t('inbox.noReason') }}</dd>
           <dt>{{ t('inbox.destination') }}</dt>
           <dd>{{ selected.suggestion ? selected.suggestion.path : '—' }}</dd>
         </dl>

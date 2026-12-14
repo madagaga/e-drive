@@ -83,6 +83,10 @@ type backupRunJSON struct {
 	Snapshot   string  `json:"snapshot"`
 	Bytes      int64   `json:"bytes"`
 	Error      *string `json:"error"`
+	// ErrorCode and ErrorParams are the translatable form of Error when the service wrote it itself (canceled, warnings,
+	// skipped); both are empty for the free-text error of a failed run.
+	ErrorCode   *string        `json:"error_code"`
+	ErrorParams map[string]any `json:"error_params"`
 }
 
 func toBackupRunJSON(r *domain.BackupRun) *backupRunJSON {
@@ -96,6 +100,9 @@ func toBackupRunJSON(r *domain.BackupRun) *backupRunJSON {
 	if r.Error != "" {
 		e := r.Error
 		j.Error = &e
+		if c, p := backup.ErrorCode(e); c != "" {
+			j.ErrorCode, j.ErrorParams = &c, p
+		}
 	}
 	return j
 }

@@ -28,6 +28,8 @@ export interface DuplicateMember {
   suggested: boolean
   /** Why it is suggested ("Highest resolution", "Oldest"...); only set on the suggested member. */
   reason: string | null
+  /** Stable code of eason (absent from an older server). */
+  reason_code?: string | null
 }
 
 export interface DuplicateGroup {

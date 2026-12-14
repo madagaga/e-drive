@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { cancelBackup, runBackup, type BackupOverview } from '../../api/backup'
 import { describeError } from '../../api/client'
 import { durationText, progressText, runOutcome, snapshotLabel } from '../../lib/backup'
+import { backupRunNote } from '../../lib/serverReasons'
 import { t } from '../../i18n/backup'
 import { formatDateTime, formatSize } from '../../lib/format'
 import Icon from '../Icon.vue'
@@ -69,7 +70,7 @@ async function act(fn: () => Promise<void>): Promise<void> {
         <template v-else>{{ t('status.off') }}</template>
       </dd>
     </dl>
-    <p v-if="run?.error" class="detail" :class="outcome.tone">{{ run.error }}</p>
+    <p v-if="run?.error" class="detail" :class="outcome.tone">{{ backupRunNote(run) }}</p>
     <p v-if="error" class="detail bad" role="alert">{{ error }}</p>
 
     <div class="btns">

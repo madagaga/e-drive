@@ -6232,6 +6232,10 @@ components:
                 type: string
               message:
                 type: string
+                description: English text of the cause (the fallback of `code`).
+              code:
+                type: string
+                description: Stable code of the cause when it is a typed error (`read_only`, `offline`, `not_found`, `conflict`, ...), translated like the `code` of an error answer. Absent otherwise.
         started_at:
           type: string
           format: date-time
@@ -6343,7 +6347,7 @@ components:
           description: Node id of the chosen cover; `null` when the cover is the first item.
     InboxSuggestion:
       type: object
-      required: [path, reason]
+      required: [path, reason, reason_code, reason_params]
       properties:
         path:
           type: string
@@ -6351,7 +6355,15 @@ components:
           examples: ["/Admin/Bank"]
         reason:
           type: string
+          description: English text of the reason (the fallback of `reason_code`).
           examples: ["3 similar files were moved to Admin/Bank"]
+        reason_code:
+          type: string
+          description: |
+            Stable code of the reason, for translation: `journal` (params `count`, `path`: files with a similar name were
+            moved to that folder) or `folderName` (param `folder`: the file name matches the folder).
+        reason_params:
+          $ref: "#/components/schemas/MessageParams"
     InboxItem:
       type: object
       required: [space_id, space_name, read_only, node, source, added_at, suggestion]
@@ -6576,6 +6588,11 @@ components:
             Why it is suggested; only set on the suggested member. The criteria, in order: in an album or a favourite
             (trashing would drop that link), highest resolution, most complete metadata, oldest, shortest path, path
             order. The reason is the first criterion that sets the member apart from at least one other.
+        reason_code:
+          type: [string, "null"]
+          description: |
+            Stable code of `reason`, for translation: `album`, `favorite`, `resolution`, `metadata`, `oldest`, `shortPath`,
+            `first`. `null` when there is no reason.
     DuplicateGroup:
       type: object
       required: [id, kind, class, size, reclaimable_bytes, similarity, suggested_id, members]
@@ -6804,7 +6821,7 @@ components:
           description: Number of nightly copies of the databases that are kept.
     BackupRun:
       type: object
-      required: [kind, started_at, finished_at, result, snapshot, bytes, error]
+      required: [kind, started_at, finished_at, result, snapshot, bytes, error, error_code, error_params]
       properties:
         kind:
           type: string
@@ -6825,7 +6842,16 @@ components:
           format: int64
         error:
           type: [string, "null"]
-          description: Why the run failed, or the warnings of a successful one.
+          description: Why the run failed, or the warnings of a successful one (English text).
+        error_code:
+          type: [string, "null"]
+          description: |
+            Stable code of `error` when the server wrote it itself: `canceled`, `warnings` (param `details`) or `skipped`
+            (param `details`). `null` for the free text of a failure (the message of the failing tool).
+        error_params:
+          oneOf:
+            - $ref: "#/components/schemas/MessageParams"
+            - type: "null"
     BackupHostKey:
       type: object
       required: [type, fingerprint, state]
@@ -7021,6 +7047,7 @@ components:
             Notes: `metadata.indexLater`, `metadata.notStored`, `import.veryLarge`, `album.notFilled`, `albums.notFilled`,
             `album.notCreated`, `archives.kept`, `archive.notDeleted`. Reasons: `skip.systemFiles`, `skip.noDestination`,
             `skip.indexPages`, `skip.photosOff`, `skip.photosTrash`, `skip.driveOff`, `skip.links`, `skip.product`.
+            Failures of a job (`ImportReport.failure`): `import.tooManyErrors`, `import.notEnoughRoom`.
         params:
           $ref: "#/components/schemas/MessageParams"
     ImportReportError:
@@ -7033,6 +7060,12 @@ components:
           type: string
         reason:
           type: string
+          description: English text of the reason (the fallback of `reason_code`).
+        reason_code:
+          type: string
+          description: Stable code of the reason when the server wrote it itself, for translation (`archive.notRead`, `archive.stopped`; param `error`). Absent for the free text of an underlying error.
+        reason_params:
+          $ref: "#/components/schemas/MessageParams"
     ImportAlbumReport:
       type: object
       required: [name, imported, duplicates]
@@ -7156,6 +7189,13 @@ components:
         tree_truncated:
           type: boolean
           description: True when the preview was capped at 500 folders (the files of the missing ones are counted in an ancestor).
+        failure:
+          description: |
+            The code and parameters of the error of a failed job (`import.tooManyErrors`; `import.notEnoughRoom` with params
+            `space`, `needed` and `free` in bytes). `null` when the job did not fail or its error is free text.
+          oneOf:
+            - $ref: "#/components/schemas/CodedMessage"
+            - type: "null"
     ImportTreeNode:
       type: object
       required: [space, space_name, path, files, bytes, duplicates]
@@ -7184,7 +7224,7 @@ components:
       description: "`interrupted`: the server stopped while the job ran; it can be resumed."
     ImportJob:
       type: object
-      required: [id, mode, dry_run, status, created_at, started_at, finished_at, error, source, rules, report]
+      required: [id, mode, dry_run, status, created_at, started_at, finished_at, error, error_code, error_params, source, rules, report]
       properties:
         id:
           type: string
@@ -7206,6 +7246,14 @@ components:
           format: date-time
         error:
           type: [string, "null"]
+          description: English text of the error of a failed job.
+        error_code:
+          type: [string, "null"]
+          description: "Stable code of `error` (the `failure` of the report: `import.tooManyErrors`, `import.notEnoughRoom`); `null` for free text."
+        error_params:
+          oneOf:
+            - $ref: "#/components/schemas/MessageParams"
+            - type: "null"
         source:
           $ref: "#/components/schemas/ImportSource"
         rules:
@@ -7635,6 +7683,14 @@ components:
           format: int64
         error:
           type: string
+          description: English text of the cause.
+        error_code:
+          type: string
+          description: |
+            Stable code of `error` when the server wrote it itself: `copy.interrupted` (param `error`), `copy.someFailed`
+            (param `count`), `copy.remoteGone`, `copy.remoteUnavailable`. Absent for the free text of an underlying error.
+        error_params:
+          $ref: "#/components/schemas/MessageParams"
         started_at:
           type: string
           format: date-time

@@ -81,6 +81,9 @@ export interface CopyJob {
   folders: number
   bytes: number
   error?: string
+  /** Translatable form of error when the server wrote it itself. */
+  error_code?: string
+  error_params?: Record<string, unknown>
   started_at: string
   finished_at?: string
 }
