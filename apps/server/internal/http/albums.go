@@ -288,7 +288,13 @@ func toApplyJobJSON(j *albums.Job) *applyJobJSON {
 		Skipped: j.Skipped, Failed: j.Failed, Errors: make([]any, 0, len(j.Errors)), StartedAt: j.StartedAt.UTC().Format(time.RFC3339),
 	}
 	for _, e := range j.Errors {
-		out.Errors = append(out.Errors, map[string]string{"name": e.Name, "message": e.Message})
+		item := map[string]string{"name": e.Name, "message": e.Message}
+		if e.Err != nil {
+			if c := errorCode(e.Err); c != "" {
+				item["code"] = c
+			}
+		}
+		out.Errors = append(out.Errors, item)
 	}
 	if j.FinishedAt != nil {
 		s := j.FinishedAt.UTC().Format(time.RFC3339)

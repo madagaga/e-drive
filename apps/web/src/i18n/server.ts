@@ -1,7 +1,9 @@
 import { defineMessages, type Params } from '.'
 
 // Texts that the server produces: notifications ("notif.<code>.title" / ".body"), instance alerts ("alert.<code>"),
-// notes and reasons of an import report ("importNote.<code>", "importSkip.<code>"), API errors ("apiError.<code>") and
+// notes and reasons of an import report ("importNote.<code>", "importSkip.<code>", "importFailure.<code>", "importReason.<code>"), why an inbox
+// destination or a duplicate to keep is suggested ("inboxReason.<code>", "dupReason.<code>"), backup and copy notes
+// ("backupNote.<code>", "copyError.<code>"), API errors ("apiError.<code>") and
 // the helper programs ("tool.<name>.enables"). The server sends a stable `code` and `params` beside its English text;
 // `translateServer` uses the entry when it exists and the parameters are all there, else the English text of the
 // server (an older client, a newer server, a notification recorded before codes existed).
@@ -97,6 +99,35 @@ const en = {
   'apiError.locked': 'This setting is set by an environment variable and cannot be changed here.',
   'apiError.internal': 'The server hit an unexpected error. Try again.',
 
+  // Why a destination is suggested in the inbox ("To sort")
+  'inboxReason.journal': { one: '{count} similar file was moved to {path}', other: '{count} similar files were moved to {path}' },
+  'inboxReason.folderName': 'File name matches folder “{folder}”',
+
+  // Why a copy of a group of duplicates is the one to keep
+  'dupReason.album': 'In an album',
+  'dupReason.favorite': 'Favourite',
+  'dupReason.resolution': 'Highest resolution',
+  'dupReason.metadata': 'Most complete metadata',
+  'dupReason.oldest': 'Oldest',
+  'dupReason.shortPath': 'Shortest path',
+  'dupReason.first': 'First by path',
+
+  // Why an import failed, or why an archive could not be read
+  'importFailure.import.tooManyErrors': 'Too many consecutive errors: the destination may be unavailable.',
+  'importFailure.import.notEnoughRoom': 'Not enough room in "{space}": {needed} are needed and {free} are free (simulate to see how much is new).',
+  'importReason.archive.notRead': 'The archive was not read: {error}',
+  'importReason.archive.stopped': 'The archive stopped being readable: {error}',
+
+  // What the server says about a finished backup run
+  'backupNote.canceled': 'Canceled',
+  'backupNote.warnings': 'Warnings: {details}',
+  'backupNote.skipped': 'Skipped: {details}',
+
+  // Why a copy from another e-drive failed
+  'copyError.copy.interrupted': 'Interrupted by a restart and could not be resumed: {error}',
+  'copyError.copy.someFailed': { one: '{count} file could not be copied.', other: '{count} files could not be copied.' },
+  'copyError.copy.remoteGone': 'This share is no longer available.',
+  'copyError.copy.remoteUnavailable': 'The other e-drive is not reachable.',
   // Helper programs (what each one enables)
   'tool.vipsthumbnail.enables': 'Thumbnails of pictures',
   'tool.ffmpeg.enables': 'Posters of videos',
@@ -192,6 +223,30 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'apiError.locked': 'Ce réglage est défini par une variable d’environnement et ne peut pas être modifié ici.',
   'apiError.internal': 'Le serveur a rencontré une erreur inattendue. Réessayez.',
 
+  'inboxReason.journal': { one: '{count} fichier similaire a été déplacé vers {path}', other: '{count} fichiers similaires ont été déplacés vers {path}' },
+  'inboxReason.folderName': 'Le nom du fichier correspond au dossier « {folder} »',
+
+  'dupReason.album': 'Dans un album',
+  'dupReason.favorite': 'Favori',
+  'dupReason.resolution': 'Résolution la plus haute',
+  'dupReason.metadata': 'Métadonnées les plus complètes',
+  'dupReason.oldest': 'Le plus ancien',
+  'dupReason.shortPath': 'Chemin le plus court',
+  'dupReason.first': 'Premier par chemin',
+
+  'importFailure.import.tooManyErrors': 'Trop d’erreurs consécutives : la destination est peut-être indisponible.',
+  'importFailure.import.notEnoughRoom': 'Pas assez de place dans « {space} » : {needed} nécessaires, {free} libres (lancez une simulation pour voir ce qui est nouveau).',
+  'importReason.archive.notRead': 'L’archive n’a pas été lue : {error}',
+  'importReason.archive.stopped': 'L’archive est devenue illisible : {error}',
+
+  'backupNote.canceled': 'Annulée',
+  'backupNote.warnings': 'Avertissements : {details}',
+  'backupNote.skipped': 'Ignorés : {details}',
+
+  'copyError.copy.interrupted': 'Interrompue par un redémarrage et impossible à reprendre : {error}',
+  'copyError.copy.someFailed': { one: '{count} fichier n’a pas pu être copié.', other: '{count} fichiers n’ont pas pu être copiés.' },
+  'copyError.copy.remoteGone': 'Ce partage n’est plus disponible.',
+  'copyError.copy.remoteUnavailable': 'L’autre e-drive est injoignable.',
   'tool.vipsthumbnail.enables': 'Miniatures des images',
   'tool.ffmpeg.enables': 'Vignettes des vidéos',
   'tool.pdftotext.enables': 'Recherche dans les fichiers PDF',

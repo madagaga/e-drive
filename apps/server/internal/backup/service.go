@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -224,6 +225,29 @@ func resultOf(ctx context.Context, err error) string {
 	return domain.BackupError
 }
 
+// Prefixes (and the whole text) of the notes that the service itself writes in BackupRun.Error; ErrorCode recognises them.
+const (
+	noteCanceled = "canceled"
+	noteWarnings = "warnings: "
+	noteSkipped  = "skipped: "
+)
+
+// ErrorCode gives the stable code and parameters of the text of BackupRun.Error when the service wrote it itself (a
+// cancellation, warnings, skipped files): "canceled", "warnings" and "skipped" (param details). It returns "" for the
+// error of a failed run, which stays free text (the message of the failing tool).
+func ErrorCode(text string) (code string, params map[string]any) {
+	if text == noteCanceled {
+		return "canceled", map[string]any{}
+	}
+	if d, ok := strings.CutPrefix(text, noteWarnings); ok {
+		return "warnings", map[string]any{"details": d}
+	}
+	if d, ok := strings.CutPrefix(text, noteSkipped); ok {
+		return "skipped", map[string]any{"details": d}
+	}
+	return "", nil
+}
+
 func errText(err error) string {
 	if err == nil {
 		return ""
@@ -249,7 +273,7 @@ func (s *Service) RunDBCopy(ctx context.Context, trigger string) (domain.BackupR
 	c, skipped, err := s.copyDatabases(rctx, cfg.DBCopies, func(item string) { s.report(act, "", item, -1) })
 	run := domain.BackupRun{Result: resultOf(rctx, err), Snapshot: c.Name, Bytes: c.Size, Error: errText(err)}
 	if err == nil && len(skipped) > 0 {
-		run.Error = "skipped: " + joinMax(skipped, 3)
+		run.Error = noteSkipped + joinMax(skipped, 3)
 	}
 	return s.record(rctx, act, run), nil
 }
@@ -272,7 +296,7 @@ func (s *Service) StartDBCopy(trigger string) error {
 		c, skipped, err := s.copyDatabases(rctx, cfg.DBCopies, func(item string) { s.report(act, "", item, -1) })
 		run := domain.BackupRun{Result: resultOf(rctx, err), Snapshot: c.Name, Bytes: c.Size, Error: errText(err)}
 		if err == nil && len(skipped) > 0 {
-			run.Error = "skipped: " + joinMax(skipped, 3)
+			run.Error = noteSkipped + joinMax(skipped, 3)
 		}
 		s.record(rctx, act, run)
 	}()
@@ -481,7 +505,7 @@ func shorten(s string, n int) string {
 	if len(r) <= n {
 		return s
 	}
-	return string(r[:n]) + "…"
+	return string(r[:n]) + "â€¦"
 }
 
 // ---- Destination ------------------------------------------------------------------------------

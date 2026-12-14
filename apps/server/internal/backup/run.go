@@ -64,10 +64,10 @@ func (s *Service) execute(ctx context.Context, act *activity, cfg Config) domain
 	b, err := s.doBackup(ctx, act, cfg)
 	run := domain.BackupRun{Result: resultOf(ctx, err), Snapshot: b.snapshot, Bytes: b.bytes, Error: errText(err)}
 	if err == nil && len(b.warnings) > 0 {
-		run.Error = "warnings: " + joinMax(b.warnings, 3)
+		run.Error = noteWarnings + joinMax(b.warnings, 3)
 	}
 	if run.Result == domain.BackupCanceled {
-		run.Error = "canceled"
+		run.Error = noteCanceled
 	}
 	return s.record(ctx, act, run)
 }

@@ -42,6 +42,9 @@ export interface ImportReportError {
   archive: string
   path: string
   reason: string
+  /** Translatable form of `reason` when the server wrote it itself (absent otherwise). */
+  reason_code?: string
+  reason_params?: Record<string, unknown>
 }
 
 export interface ImportDestination {
@@ -99,6 +102,8 @@ export interface ImportReport {
   tree?: ImportTreeNode[] | null
   /** True when the preview was capped. */
   tree_truncated?: boolean
+  /** Translatable form of the error of a failed job; null when the error is free text (absent from older reports). */
+  failure?: CodedMessage | null
 }
 
 export interface ImportJob {
@@ -110,6 +115,9 @@ export interface ImportJob {
   started_at: string
   finished_at: string | null
   error: string | null
+  /** Translatable form of `error` (absent or null when it is free text). */
+  error_code?: string | null
+  error_params?: Record<string, unknown> | null
   source: ImportSource
   rules: ImportRules
   report: ImportReport | null

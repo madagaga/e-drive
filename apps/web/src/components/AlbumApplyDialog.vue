@@ -7,6 +7,7 @@ import type { AlbumApplyJob, AlbumApplyPreview, FsNode, Space } from '../api/typ
 import { t } from '../i18n/albumApply'
 import { busiestSpaceId, destinationPath, jobFraction, newFolderNameProblem, waitForApply } from '../lib/albumApply'
 import { crumbs, parentOf } from '../lib/paths'
+import { applyErrorText } from '../lib/serverReasons'
 import AppDialog from './AppDialog.vue'
 import Icon from './Icon.vue'
 
@@ -266,7 +267,7 @@ const title = computed(() => t('apply.title', { name: props.albumName }))
       <template v-if="job.errors.length > 0">
         <p class="note">{{ t('apply.failures') }}</p>
         <ul class="report">
-          <li v-for="(e, i) in job.errors" :key="i">{{ e.name }}: {{ e.message }}</li>
+          <li v-for="(e, i) in job.errors" :key="i">{{ e.name }}: {{ applyErrorText(e) }}</li>
         </ul>
       </template>
       <p v-if="job.moved > 0" class="note">{{ t('apply.undoHint') }}</p>

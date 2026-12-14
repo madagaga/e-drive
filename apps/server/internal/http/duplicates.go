@@ -59,6 +59,8 @@ type dupMemberJSON struct {
 	// Suggested marks the original to keep; Reason says why, on that member only.
 	Suggested bool    `json:"suggested"`
 	Reason    *string `json:"reason"`
+	// ReasonCode is the stable code of Reason (null when there is none), for translation.
+	ReasonCode *string `json:"reason_code"`
 }
 
 type dupGroupJSON struct {
@@ -89,6 +91,9 @@ func toDupGroupJSON(v dedup.GroupView) dupGroupJSON {
 		if m.Suggested {
 			r := m.Reason
 			j.Reason = &r
+			if c := dedup.ReasonCode(r); c != "" {
+				j.ReasonCode = &c
+			}
 			g.SuggestedID = m.UUID
 		}
 		if mi := m.Media; mi != nil {

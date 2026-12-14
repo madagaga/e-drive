@@ -46,6 +46,7 @@ import {
   trashNote,
 } from '../lib/duplicates'
 import { formatDateTime, formatSize } from '../lib/format'
+import { keepReason } from '../lib/serverReasons'
 import { hiddenUrl } from '../router/routes'
 import { onLinkClick } from '../router/useRoute'
 
@@ -401,7 +402,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
               >
                 <span class="dot" aria-hidden="true" />{{ keep.has(memberKey(m)) ? t('duplicates.keep') : t('duplicates.trash') }}
               </button>
-              <p v-if="m.reason" class="why">{{ m.reason }}<template v-if="m.favorite"> · {{ t('duplicates.favourite') }}</template><template v-if="m.albums > 0"> · {{ t('duplicates.inAlbums', { count: m.albums }) }}</template></p>
+              <p v-if="m.reason" class="why">{{ keepReason(m) }}<template v-if="m.favorite"> · {{ t('duplicates.favourite') }}</template><template v-if="m.albums > 0"> · {{ t('duplicates.inAlbums', { count: m.albums }) }}</template></p>
               <dl>
                 <dt>{{ t('duplicates.name') }}</dt>
                 <dd>{{ m.name }}</dd>

@@ -52,6 +52,9 @@ func TestSuggestJournal(t *testing.T) {
 	if got == nil || got.ParentUUID != "bank" || got.Path != "Admin/Bank" || got.Reason != "2 similar files were moved to Admin/Bank" {
 		t.Fatalf("suggestion = %+v", got)
 	}
+	if got.ReasonCode != ReasonCodeJournal || got.ReasonParams["count"] != 2 || got.ReasonParams["path"] != "Admin/Bank" {
+		t.Fatalf("reason code = %q %v", got.ReasonCode, got.ReasonParams)
+	}
 	// One match is not enough.
 	if got := Suggest("holiday.pdf", "new", events[3:4], folders); got != nil {
 		t.Fatalf("one match gave %+v", got)
@@ -84,6 +87,9 @@ func TestSuggestFolderName(t *testing.T) {
 	got := Suggest("vacation_2027-plan.docx", "n", nil, folders)
 	if got == nil || got.ParentUUID != "v" || got.Reason != "File name matches folder \u201cVacation 2027\u201d" {
 		t.Fatalf("suggestion = %+v", got)
+	}
+	if got.ReasonCode != ReasonCodeFolderName || got.ReasonParams["folder"] != "Vacation 2027" {
+		t.Fatalf("reason code = %q %v", got.ReasonCode, got.ReasonParams)
 	}
 	// The word sequence must be contiguous and in order.
 	if got := Suggest("2027 vacation.docx", "n", nil, folders); got != nil {

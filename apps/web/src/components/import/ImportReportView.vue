@@ -3,6 +3,7 @@ import type { ImportReport } from '../../api/imports'
 import { durationLabel, reportLines, spaceWarning, unsupportedLines, warningLines } from '../../lib/imports'
 import { t } from '../../i18n/import'
 import { formatSize } from '../../lib/format'
+import { importReasonText } from '../../lib/serverReasons'
 import ImportTreePreview from './ImportTreePreview.vue'
 
 defineProps<{ report: ImportReport }>()
@@ -50,7 +51,7 @@ defineProps<{ report: ImportReport }>()
       <h3>{{ t('importReport.errors', { count: report.errors }) }}</h3>
       <ul class="plain errs">
         <li v-for="(e, i) in report.error_list" :key="i">
-          <span class="mono">{{ e.path || e.archive }}</span>: {{ e.reason }}
+          <span class="mono">{{ e.path || e.archive }}</span>: {{ importReasonText(e) }}
         </li>
       </ul>
       <p v-if="report.errors_truncated || report.error_list.length < report.errors" class="muted">{{ t('importReport.errorsTruncated', { count: report.error_list.length }) }}</p>

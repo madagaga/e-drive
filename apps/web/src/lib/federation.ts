@@ -3,6 +3,7 @@
 import type { CopyJob, GrantState, PeerGrant, RemoteDisk, RemoteEntry } from '../api/federation'
 import type { LinkRole } from '../api/types'
 import { t } from '../i18n/federation'
+import { copyErrorText } from './serverReasons'
 
 // The labels are getters: they are read when displayed, so they follow the language.
 export const grantStateLabels: Record<GrantState, string> = {
@@ -80,7 +81,7 @@ export function isFinished(j: Pick<CopyJob, 'state'>): boolean {
 
 /** One line telling where a copy job stands. */
 export function copyStatusText(j: CopyJob): string {
-  const params = { files: j.files, skipped: j.skipped, error: j.error ?? '' }
+  const params = { files: j.files, skipped: j.skipped, error: copyErrorText(j) }
   switch (j.state) {
     case 'running':
       return t('fed.copy.running', params)

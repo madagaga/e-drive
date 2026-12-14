@@ -505,4 +505,4 @@ func shorten(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-var errTooManyErrors = errors.New("too many consecutive errors: the destination may be unavailable")
+var errTooManyErrors = withCode(errors.New("too many consecutive errors: the destination may be unavailable"), CodeTooManyErrors, nil)

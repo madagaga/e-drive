@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -120,6 +121,9 @@ type Report struct {
 	// Tree previews the folders a simulation would create (empty for a real import), see TreeNode.
 	Tree          []TreeNode `json:"tree"`
 	TreeTruncated bool       `json:"tree_truncated"`
+	// Failure is the translatable form of the error of a failed job (see failureOf), null when there is none or when the
+	// error is the free text of an underlying one.
+	Failure *Coded `json:"failure"`
 }
 
 // TreeNode aggregates what a simulation would write into one folder of a destination space. Only the first
@@ -149,6 +153,10 @@ type ReportError struct {
 	Archive string `json:"archive"`
 	Path    string `json:"path"`
 	Reason  string `json:"reason"`
+	// ReasonCode and ReasonParams are the translatable form of Reason when the importer wrote it itself ("archive.notRead",
+	// "archive.stopped": param error); both are empty for the free text of an underlying error.
+	ReasonCode   string         `json:"reason_code,omitempty"`
+	ReasonParams map[string]any `json:"reason_params,omitempty"`
 }
 
 // AlbumReport counts the files of one album of Google Photos.
@@ -188,6 +196,44 @@ const maxReportErrors = 200
 type Coded struct {
 	Code   string         `json:"code"`
 	Params map[string]any `json:"params"`
+}
+
+// Codes of the failures of a job (Report.Failure) and of the refusals of an archive (ReportError.ReasonCode).
+const (
+	// CodeTooManyErrors: the job stopped after many consecutive entry errors.
+	CodeTooManyErrors = "import.tooManyErrors"
+	// CodeNotEnoughRoom: params space, needed and free (bytes).
+	CodeNotEnoughRoom = "import.notEnoughRoom"
+	// CodeArchiveNotRead and CodeArchiveStopped: param error.
+	CodeArchiveNotRead = "archive.notRead"
+	CodeArchiveStopped = "archive.stopped"
+)
+
+// codedError is an error that also has a translatable form.
+type codedError struct {
+	coded Coded
+	err   error
+}
+
+func (e *codedError) Error() string { return e.err.Error() }
+func (e *codedError) Unwrap() error { return e.err }
+
+// withCode attaches a code and its parameters to err.
+func withCode(err error, code string, params map[string]any) error {
+	return &codedError{coded: Coded{Code: code, Params: params}, err: err}
+}
+
+// failureOf gives the translatable form of the error that ended a job: nil when it has none.
+func failureOf(err error) *Coded {
+	var ce *codedError
+	if errors.As(err, &ce) {
+		c := ce.coded
+		if c.Params == nil {
+			c.Params = map[string]any{}
+		}
+		return &c
+	}
+	return nil
 }
 
 // Reasons why an entry of an archive is not imported. They are the keys of Report.UnsupportedBy.

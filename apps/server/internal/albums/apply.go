@@ -161,6 +161,8 @@ func (s *Service) PreviewApply(ctx context.Context, albumID, spaceID, destPath s
 type JobError struct {
 	Name    string
 	Message string
+	// Err is the cause behind Message (nil for a job read back from the database): the API derives the error code from it.
+	Err error
 }
 
 // Job statuses.
@@ -305,7 +307,7 @@ func (s *Service) runApply(ctx context.Context, p *plan, batch, albumID, destUUI
 			})
 			if err != nil {
 				s.cfg.Log.Warn("cannot move a file of an album", "album", albumID, "path", cur, "err", err)
-				failure = &JobError{Name: path.Base(cur), Message: err.Error()}
+				failure = &JobError{Name: path.Base(cur), Message: err.Error(), Err: err}
 			} else {
 				moved = true
 			}

@@ -37,17 +37,20 @@ func (d Deps) registerImports(mux *nethttp.ServeMux) {
 }
 
 type importJobJSON struct {
-	ID         string              `json:"id"`
-	Mode       string              `json:"mode"`
-	DryRun     bool                `json:"dry_run"`
-	Status     string              `json:"status"`
-	CreatedAt  string              `json:"created_at"`
-	StartedAt  string              `json:"started_at"`
-	FinishedAt *string             `json:"finished_at"`
-	Error      *string             `json:"error"`
-	Source     importer.SourceSpec `json:"source"`
-	Rules      importer.Rules      `json:"rules"`
-	Report     *importer.Report    `json:"report"`
+	ID         string  `json:"id"`
+	Mode       string  `json:"mode"`
+	DryRun     bool    `json:"dry_run"`
+	Status     string  `json:"status"`
+	CreatedAt  string  `json:"created_at"`
+	StartedAt  string  `json:"started_at"`
+	FinishedAt *string `json:"finished_at"`
+	Error      *string `json:"error"`
+	// ErrorCode and ErrorParams are the translatable form of Error (from the report) when it has one.
+	ErrorCode   *string             `json:"error_code"`
+	ErrorParams map[string]any      `json:"error_params"`
+	Source      importer.SourceSpec `json:"source"`
+	Rules       importer.Rules      `json:"rules"`
+	Report      *importer.Report    `json:"report"`
 }
 
 // toImportJobJSON converts a job; slim leaves the list of failed entries out of the report (the history list).
@@ -64,6 +67,10 @@ func toImportJobJSON(v importer.JobView, slim bool) importJobJSON {
 	if v.Job.Error != "" {
 		e := v.Job.Error
 		j.Error = &e
+		if f := v.Report; f != nil && f.Failure != nil {
+			c := f.Failure.Code
+			j.ErrorCode, j.ErrorParams = &c, f.Failure.Params
+		}
 	}
 	if slim && v.Report != nil {
 		r := *v.Report
