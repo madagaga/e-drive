@@ -12,9 +12,10 @@ import {
   initialKeep,
   keepOnly,
   memberKey,
-  newGroupsMessage,
-  reclaimableText,
+  needsTrashConfirmation,
+  newGroupsMessage,  reclaimableText,
   toggleKeep,
+  TRASH_CONFIRM_ABOVE,
 } from './duplicates'
 
 function member(id: string, over: Partial<DuplicateMember> = {}): DuplicateMember {
@@ -132,3 +133,14 @@ describe('newGroupsMessage', () => {
     expect(newGroupsMessage(5, 9)).toBe('4 new duplicate groups found')
   })
 })
+
+describe('needsTrashConfirmation', () => {
+  it('asks for every similar group and for many files', () => {
+    expect(needsTrashConfirmation({ kind: 'similar' }, 1)).toBe(true)
+    expect(needsTrashConfirmation({ kind: 'exact' }, 1)).toBe(false)
+    expect(needsTrashConfirmation({ kind: 'exact' }, TRASH_CONFIRM_ABOVE)).toBe(false)
+    expect(needsTrashConfirmation({ kind: 'exact' }, TRASH_CONFIRM_ABOVE + 1)).toBe(true)
+    expect(needsTrashConfirmation({ kind: 'similar' }, 0)).toBe(false)
+  })
+})
+

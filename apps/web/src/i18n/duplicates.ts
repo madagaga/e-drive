@@ -87,6 +87,13 @@ export const t = defineMessages(
     'duplicates.hiddenToast': { one: '{count} file hidden (still on disk)', other: '{count} files hidden (still on disk)' },
     'duplicates.archivedToast': { one: '{count} file archived', other: '{count} files archived' },
     'duplicates.noExactGroup': 'There is no exact group to apply suggestions to.',
+    'duplicates.showMore': 'Show more',
+    'duplicates.shown': 'Showing {shown} of {total}',
+    'duplicates.trashConfirmTitle': { one: 'Send {count} file to the trash?', other: 'Send {count} files to the trash?' },
+    'duplicates.trashConfirmExact': 'These files are identical to the {kept} you keep. {size} would move to the trash, where you can restore them.',
+    'duplicates.trashConfirmSimilar':
+      'These pictures are similar, not identical: they look alike but may be different shots, crops or edits. Check the ones you keep before going on. {size} would move to the trash, where you can restore them.',
+    'duplicates.trashConfirmButton': { one: 'Move {count} file to the trash', other: 'Move {count} files to the trash' },
     'duplicates.leftAlone': {
       one: '{count} file was left alone (read-only space or changed since the analysis)',
       other: '{count} files were left alone (read-only space or changed since the analysis)',
@@ -181,6 +188,13 @@ export const t = defineMessages(
     'duplicates.hiddenToast': { one: '{count} fichier masqué (toujours sur le disque)', other: '{count} fichiers masqués (toujours sur le disque)' },
     'duplicates.archivedToast': { one: '{count} fichier archivé', other: '{count} fichiers archivés' },
     'duplicates.noExactGroup': 'Aucun groupe exact auquel appliquer les suggestions.',
+    'duplicates.showMore': 'Afficher plus',
+    'duplicates.shown': '{shown} affichés sur {total}',
+    'duplicates.trashConfirmTitle': { one: 'Envoyer {count} fichier à la corbeille ?', other: 'Envoyer {count} fichiers à la corbeille ?' },
+    'duplicates.trashConfirmExact': 'Ces fichiers sont identiques aux {kept} que vous conservez. {size} iraient à la corbeille, d’où vous pouvez les restaurer.',
+    'duplicates.trashConfirmSimilar':
+      'Ces images sont semblables, pas identiques : elles se ressemblent mais peuvent être des prises de vue, recadrages ou retouches différents. Vérifiez celles que vous conservez avant de continuer. {size} iraient à la corbeille, d’où vous pouvez les restaurer.',
+    'duplicates.trashConfirmButton': { one: 'Déplacer {count} fichier à la corbeille', other: 'Déplacer {count} fichiers à la corbeille' },
     'duplicates.leftAlone': {
       one: '{count} fichier a été laissé tel quel (espace en lecture seule ou modifié depuis l’analyse)',
       other: '{count} fichiers ont été laissés tels quels (espace en lecture seule ou modifiés depuis l’analyse)',

@@ -29,6 +29,7 @@ import { t } from '../i18n/duplicates'
 import {
   batchPreviewText,
   canArchive,
+  CARDS_PAGE,
   choiceOf,
   choiceSummary,
   dimensionsText,
@@ -38,6 +39,7 @@ import {
   initialKeep,
   memberKey,
   memberRef,
+  needsTrashConfirmation,
   reclaimableText,
   toggleKeep,
   trashNote,
@@ -67,6 +69,9 @@ const selectedId = ref<string | null>(null)
 const choices = ref<ReadonlyMap<string, ReadonlySet<string>>>(new Map())
 const busy = ref(false)
 const batch = ref<BatchResult | null>(null)
+const confirmTrash = ref(false)
+// How many member cards of the selected group are rendered (a group can have over a thousand members).
+const shown = ref(CARDS_PAGE)
 let ctrl: AbortController | null = null
 
 // Per group, the suggested member when it has media (its thumbnail); computed once instead of several times per row.
@@ -85,6 +90,12 @@ const keep = computed<ReadonlySet<string>>(() => {
   return g ? (choices.value.get(g.id) ?? initialKeep(g)) : new Set()
 })
 const choice = computed(() => (selected.value ? choiceOf(selected.value, keep.value) : null))
+const visibleMembers = computed(() => selected.value?.members.slice(0, shown.value) ?? [])
+const hiddenCount = computed(() => (selected.value?.members.length ?? 0) - visibleMembers.value.length)
+watch(() => selected.value?.id, () => {
+  shown.value = CARDS_PAGE
+  confirmTrash.value = false
+})
 
 async function load(reset: boolean): Promise<void> {
   ctrl?.abort()
@@ -167,6 +178,15 @@ async function run(action: () => Promise<void>): Promise<void> {
   } finally {
     busy.value = false
   }
+}
+
+/** The trash button: asks first for a similar group or many files, else goes straight on. */
+function requestTrash(): void {
+  const g = selected.value
+  const c = choice.value
+  if (!g || !c || c.discarded.length === 0) return
+  if (needsTrashConfirmation(g, c.discarded.length)) confirmTrash.value = true
+  else void sendToTrash()
 }
 
 function sendToTrash(): Promise<void> {
@@ -359,7 +379,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
         </div>
 
         <div class="cards">
-          <div v-for="m in selected.members" :key="memberKey(m)" class="card" :class="{ kept: keep.has(memberKey(m)) }">
+          <div v-for="m in visibleMembers" :key="memberKey(m)" class="card" :class="{ kept: keep.has(memberKey(m)) }">
             <div class="preview">
               <NodeThumb v-if="m.media" :space-id="m.space_id" :node-id="m.id" :media="m.media" />
               <FileIcon v-else :name="m.name" size="lg" />
@@ -401,6 +421,11 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
           </div>
         </div>
 
+        <div v-if="hiddenCount > 0" class="more-cards">
+          <span role="status">{{ t('duplicates.shown', { shown: visibleMembers.length, total: selected.members.length }) }}</span>
+          <button type="button" class="btn" @click="shown += CARDS_PAGE">{{ t('duplicates.showMore') }}</button>
+        </div>
+
         <div class="foot">
           <div class="fsum">
             <span class="fmain">{{ choiceSummary(choice) }}</span>
@@ -413,12 +438,22 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
             {{ t('duplicates.archive') }}
           </button>
           <button type="button" class="btn" :disabled="busy" @click="keepAll">{{ t('duplicates.keepAll') }}</button>
-          <button type="button" class="btn btn-primary" :disabled="busy || choice.discarded.length === 0" @click="sendToTrash">
+          <button type="button" class="btn btn-primary" :disabled="busy || choice.discarded.length === 0" @click="requestTrash">
             {{ choice.discarded.length === 0 ? t('duplicates.nothingToTrash') : t('duplicates.sendToTrash', { count: choice.discarded.length }) }}
           </button>
         </div>
       </section>
     </div>
+
+    <ConfirmDialog
+      v-if="confirmTrash && selected && choice"
+      :title="t('duplicates.trashConfirmTitle', { count: choice.discarded.length })"
+      :confirm="t('duplicates.trashConfirmButton', { count: choice.discarded.length })"
+      :action="sendToTrash"
+      @close="confirmTrash = false"
+    >
+      <p>{{ t(selected.kind === 'similar' ? 'duplicates.trashConfirmSimilar' : 'duplicates.trashConfirmExact', { kept: choice.kept.length, size: formatSize(choice.bytes) }) }}</p>
+    </ConfirmDialog>
 
     <ConfirmDialog
       v-if="batch"
@@ -719,6 +754,16 @@ dt {
 dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.more-cards {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-muted);
+  font-size: 13px;
 }
 .foot {
   display: flex;

@@ -57,6 +57,17 @@ export function choiceSummary(c: Choice): string {
   return t('duplicates.choiceSummary', { kept: c.kept.length, count: c.discarded.length, size: formatSize(c.bytes) })
 }
 
+/** Member cards rendered at first, and added by each "Show more": a group can hold over a thousand members. */
+export const CARDS_PAGE = 24
+
+/** More discarded files than this always ask for a confirmation. */
+export const TRASH_CONFIRM_ABOVE = 10
+
+/** Whether sending `count` files of a group to the trash asks first: every similar group, or many files. */
+export function needsTrashConfirmation(g: Pick<DuplicateGroup, 'kind'>, count: number): boolean {
+  return count > 0 && (g.kind === 'similar' || count > TRASH_CONFIRM_ABOVE)
+}
+
 /** "4.2 GB can be freed", or "Nothing to free". */
 export function reclaimableText(bytes: number): string {
   return bytes > 0 ? t('duplicates.canFree', { size: formatSize(bytes) }) : t('duplicates.nothingToFree')
