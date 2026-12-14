@@ -64,7 +64,7 @@ export async function refreshNotifications(): Promise<void> {
   }
 }
 
-/** Appends the next page of older notifications. */
+/** Appends the next page of older notifications. Rejects when the page cannot be read (the caller stops asking). */
 export async function loadMoreNotifications(): Promise<void> {
   const before = nextBefore.value
   if (before === null) return
@@ -75,8 +75,9 @@ export async function loadMoreNotifications(): Promise<void> {
     for (const n of page.items) seen?.set(n.id, n.created_at)
     nextBefore.value = page.next_before
     unread.value = page.unread
-  } catch {
+  } catch (e) {
     failed.value = true
+    throw e
   }
 }
 

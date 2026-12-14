@@ -5,6 +5,7 @@ import { listAudit, type AuditQuery } from '../../api/links'
 import type { AuditEvent } from '../../api/types'
 import { t } from '../../i18n/settings'
 import Icon from '../Icon.vue'
+import InfiniteLoader from '../InfiniteLoader.vue'
 import TabHeader from './TabHeader.vue'
 import { formatDateTime } from '../../lib/format'
 import { ACTION_GROUPS, actionLabel, actorLabel, endOfDay, eventSubject, startOfDay } from '../../lib/links'
@@ -117,9 +118,7 @@ onBeforeUnmount(() => ctrl?.abort())
         </tbody>
       </table>
       </div>
-      <div v-if="next !== null" class="more">
-        <button type="button" class="btn" :disabled="loading" @click="load(true)">{{ loading ? t('common.loading') : t('activity.loadMore') }}</button>
-      </div>
+      <InfiniteLoader :load="() => load(true)" :done="next === null" :label="t('activity.loadMore')" :loading-label="t('common.loading')" />
     </template>
   </div>
 </template>
@@ -185,11 +184,6 @@ td {
   color: var(--color-warn-text);
   font-size: 11px;
   font-weight: 600;
-}
-.more {
-  display: flex;
-  justify-content: center;
-  padding: 8px 0;
 }
 .state {
   display: flex;

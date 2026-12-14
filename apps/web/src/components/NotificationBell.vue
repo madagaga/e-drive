@@ -13,6 +13,7 @@ import { t } from '../i18n/shell'
 import { badgeLabel, bellLabel, groupByDay, notificationBody, notificationTitle, relativeTime } from '../lib/notifications'
 import { useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
+import InfiniteLoader from './InfiniteLoader.vue'
 import type { IconName } from './icons'
 
 const { items, unread, hasMore, loaded, failed } = useNotifications()
@@ -165,7 +166,7 @@ async function dismiss(n: AppNotification, e: MouseEvent): Promise<void> {
               </li>
             </ul>
           </section>
-          <button v-if="hasMore()" type="button" class="more" @click="loadMoreNotifications()">{{ t('notif.showOlder') }}</button>
+          <InfiniteLoader :load="loadMoreNotifications" :done="!hasMore()" :label="t('notif.showOlder')" :loading-label="t('notif.loading')" />
         </template>
       </div>
     </section>
@@ -281,8 +282,7 @@ ul {
 }
 .main:focus-visible,
 .x:focus-visible,
-.link:focus-visible,
-.more:focus-visible {
+.link:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--color-accent);
 }
@@ -372,20 +372,6 @@ ul {
 .empty strong {
   color: var(--color-text);
   font-size: 14px;
-}
-.more {
-  display: block;
-  width: 100%;
-  padding: 10px;
-  border: none;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-accent-text);
-  font-size: 13px;
-  font-weight: 600;
-}
-.more:hover {
-  background: var(--color-hover);
 }
 .sr-only {
   position: absolute;

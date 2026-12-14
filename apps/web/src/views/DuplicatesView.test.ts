@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import * as api from '../api/duplicates'
 import type { DuplicateGroup, DuplicateMember } from '../api/duplicates'
 import * as spacesApi from '../api/spaces'
+import { fireIntersection, installIntersectionObserver, removeIntersectionObserver } from '../test/intersectionObserver'
 import DuplicatesView from './DuplicatesView.vue'
 
 beforeAll(() => {
@@ -58,26 +59,41 @@ const trashButton = (w: ReturnType<typeof mount>) => w.findAll('button.btn-prima
 
 describe('DuplicatesView', () => {
   beforeEach(() => document.body.replaceChildren())
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
 
-  it('renders a bounded number of cards for a group of 1500 and shows more on request', async () => {
+  it('renders a bounded number of cards for a group of 1500 and loads the next 24 as the end is scrolled into view', async () => {
+    installIntersectionObserver()
     const { w } = await open(group('exact', 1500))
     expect(w.findAll('.card')).toHaveLength(24)
-    expect(w.find('.more-cards').text()).toContain('24 of 1500')
-    await w.find('.more-cards button').trigger('click')
+    expect(w.find('.cards [role=status]').text()).toContain('24 of 1500')
+    expect(w.find('.cards button.btn').exists()).toBe(false)
+    fireIntersection(true)
+    await flushPromises()
     expect(w.findAll('.card')).toHaveLength(48)
     // The title still counts every member.
     expect(w.find('h2').text()).toContain('1500')
     w.unmount()
   })
 
-  it('has no "Show more" for a small group', async () => {
-    const { w } = await open(group('exact', 5))
-    expect(w.findAll('.card')).toHaveLength(5)
-    expect(w.find('.more-cards').exists()).toBe(false)
+  it('offers a Show more button when the browser has no IntersectionObserver', async () => {
+    removeIntersectionObserver()
+    const { w } = await open(group('exact', 1500))
+    expect(w.findAll('.card')).toHaveLength(24)
+    await w.find('.cards button.btn').trigger('click')
+    expect(w.findAll('.card')).toHaveLength(48)
     w.unmount()
   })
 
+  it('has nothing to load for a small group', async () => {
+    installIntersectionObserver()
+    const { w } = await open(group('exact', 5))
+    expect(w.findAll('.card')).toHaveLength(5)
+    expect(w.find('.cards .infinite').exists()).toBe(false)
+    w.unmount()
+  })
   it('trashes a small exact group without asking', async () => {
     const { w, keep } = await open(group('exact', 3))
     await trashButton(w).trigger('click')
