@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
+import { archiveNodes, unarchiveNodes } from '../api/duplicates'
 import { addFavorite, fileUrl, getMediaDetail, largeUrl, removeFavorite, restoreTrashItem, setRotation, thumbUrl, trashNode } from '../api/spaces'
 import { getSimilarPhotos } from '../api/photos'
 import type { MediaDetail, SimilarResult } from '../api/types'
@@ -596,6 +597,40 @@ async function trash(): Promise<void> {
   }
 }
 
+/** Takes the picture out of the Photos timeline (it stays in its space); Undo brings it back. */
+async function archive(): Promise<void> {
+  const it = item.value
+  if (!it || busy.value) return
+  busy.value = true
+  const next = index.value >= 0 ? (items.value[index.value + 1] ?? items.value[index.value - 1] ?? null) : null
+  const ref = { space_id: it.space_id, node_id: it.id }
+  try {
+    await archiveNodes([ref])
+    if (next) showInLightbox(next)
+    else close()
+    const onChange = ctx.value.onChange
+    onChange?.({ type: 'archive', item: it })
+    pushToast(t('lightbox.archived', { name: it.name }), {
+      timeout: 10_000,
+      action: {
+        label: t('common.undo'),
+        run: async () => {
+          try {
+            await unarchiveNodes([ref])
+            onChange?.({ type: 'unarchive', item: it })
+          } catch (e) {
+            pushToast(t('lightbox.unarchiveFailed', { error: describeError(e) }), { kind: 'error' })
+          }
+        },
+      },
+    })
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  } finally {
+    busy.value = false
+  }
+}
+
 function onAdded(): void {
   const it = item.value
   if (it) detailCache.delete(itemKey(it))
@@ -824,6 +859,7 @@ const stageClass = computed(() => ({ zoomed: zoom.value.scale > 1, maxed: zoom.v
           <button type="button" class="lbtn" :aria-label="t('lightbox.share')" :title="t('lightbox.share')" @click="sharing = true"><Icon name="link" :size="22" /></button>
           <button type="button" class="lbtn" :aria-label="t('lightbox.downloadOriginal')" :title="t('lightbox.downloadOriginal')" @click="download"><Icon name="download" :size="22" /></button>
           <button type="button" class="lbtn" :aria-label="t('lightbox.showInFolder')" :title="t('lightbox.showInFolder')" @click="openFolder"><Icon name="folder" :size="22" /></button>
+          <button v-if="ctx.canArchive" type="button" class="lbtn" :aria-label="t('lightbox.archive')" :title="t('lightbox.archive')" :disabled="busy" @click="archive"><Icon name="archive" :size="22" /></button>
           <button type="button" class="lbtn" :aria-label="t('lightbox.trash')" :title="t('lightbox.trash')" :disabled="busy" @click="trash"><Icon name="trash" :size="22" /></button>
           <button type="button" class="lbtn" :class="{ on: infoOpen }" :aria-pressed="infoOpen" :aria-label="t('lightbox.infoKey')" :title="t('lightbox.infoKey')" @click="infoOpen = !infoOpen">
             <Icon name="info" :size="22" />

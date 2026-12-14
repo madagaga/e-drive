@@ -14,6 +14,8 @@ export type LightboxChange =
   | { type: 'rotate'; item: LightboxItem; patch: Pick<LightboxItem, 'rotation' | 'width' | 'height' | 'thumb_key'> }
   | { type: 'trash'; item: LightboxItem }
   | { type: 'restore'; item: LightboxItem }
+  | { type: 'archive'; item: LightboxItem }
+  | { type: 'unarchive'; item: LightboxItem }
 
 export interface LightboxContext {
   /** The pictures the lightbox walks through, in display order. */
@@ -24,6 +26,8 @@ export interface LightboxContext {
   loadMore?: () => void
   /** True while the view has more pictures to give. */
   hasMore?: boolean
+  /** True when the view can archive a picture (the Photos timeline): shows the Archive button. */
+  canArchive?: boolean
   /** Where the next/previous walk happens: "Back" label for the view, e.g. "Photos". */
   label?: string
 }
