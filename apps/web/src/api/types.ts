@@ -170,7 +170,7 @@ export type InboxSource = 'upload' | 'scan'
 export interface InboxSuggestion {
   /** Existing folder of the space. */
   path: string
-  /** English text; eason_code and eason_params are its translatable form (absent from an older server). */
+  /** English text; `reason_code` and `reason_params` are its translatable form (absent from an older server). */
   reason: string
   reason_code?: string
   reason_params?: Record<string, unknown>
@@ -440,7 +440,7 @@ export interface AlbumApplyJob {
   moved: number
   skipped: number
   failed: number
-  /** code is the API error code of the cause (translated like an API error); message is its English text. */
+  /** `code` is the API error code of the cause (translated like an API error); `message` is its English text. */
   errors: Array<{ name: string; message: string; code?: string }>
   started_at: string
   finished_at: string | null

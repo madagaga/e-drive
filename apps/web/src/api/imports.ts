@@ -42,7 +42,7 @@ export interface ImportReportError {
   archive: string
   path: string
   reason: string
-  /** Translatable form of eason when the server wrote it itself (absent otherwise). */
+  /** Translatable form of `reason` when the server wrote it itself (absent otherwise). */
   reason_code?: string
   reason_params?: Record<string, unknown>
 }
@@ -115,7 +115,7 @@ export interface ImportJob {
   started_at: string
   finished_at: string | null
   error: string | null
-  /** Translatable form of error (absent or null when it is free text). */
+  /** Translatable form of `error` (absent or null when it is free text). */
   error_code?: string | null
   error_params?: Record<string, unknown> | null
   source: ImportSource

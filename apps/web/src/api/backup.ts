@@ -29,7 +29,7 @@ export interface BackupRun {
   bytes: number
   /** Why it failed, or the warnings of a successful run. */
   error: string | null
-  /** Translatable form of error when the server wrote it itself (canceled, warnings, skipped); null for a failure. */
+  /** Translatable form of `error` when the server wrote it itself (canceled, warnings, skipped); null for a failure. */
   error_code?: string | null
   error_params?: Record<string, unknown> | null
 }
