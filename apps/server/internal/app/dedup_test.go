@@ -15,6 +15,7 @@ import (
 	"e-drive/internal/domain"
 	"e-drive/internal/photos"
 	"e-drive/internal/search"
+	"e-drive/internal/settings"
 	"e-drive/internal/storage"
 	"e-drive/internal/storage/local"
 )
@@ -543,5 +544,43 @@ func TestDedupSimilarKeepRefusesAChangedPicture(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(osPath(d.e.data+"/a", "b.jpg")); !bytes.Equal(got, []byte(blob(9, 3500))) {
 		t.Fatal("the changed file was touched")
+	}
+}
+
+func TestChangingTheSimilarityThresholdRecomputesSimilarGroups(t *testing.T) {
+	d := newDedupEnv(t)
+	sp := d.space("a", map[string]string{
+		"a.jpg": blob(1, 5000), "b.jpg": blob(2, 3000), "x1.dat": blob(7, 6000), "x2.dat": blob(7, 6000),
+	})
+	const base = uint64(0xf0f0f0f00f0f0f0f)
+	makePhoto(t, d.core, sp, "a.jpg", base, 100, 100)
+	makePhoto(t, d.core, sp, "b.jpg", base^0b1010101010, 100, 100) // 5 bits apart: 92 %, grouped by default
+	d.refresh()
+	if len(d.groups(domain.DupSimilar)) != 1 {
+		t.Fatalf("default threshold: groups = %+v", d.groups(domain.DupSimilar))
+	}
+	exactBefore := d.groups(domain.DupExact)
+	if len(exactBefore) != 1 {
+		t.Fatalf("exact groups = %+v", exactBefore)
+	}
+
+	ctx, cancel := context.WithCancel(d.ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); d.core.Dedup.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+
+	// 98 % allows a single differing bit: the pair is no longer similar, and nobody asked for a round.
+	if _, err := d.core.Settings.Set(d.ctx, settings.KeySimilarThreshold, "98"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for len(d.groups(domain.DupSimilar)) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the similar groups were not recomputed after the threshold changed")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := d.groups(domain.DupExact); len(got) != 1 || got[0].ID != exactBefore[0].ID {
+		t.Fatalf("exact groups changed: %+v", got)
 	}
 }

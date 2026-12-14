@@ -331,6 +331,20 @@ const (
 	MaxSimilarDistance = 11
 )
 
+// SimilarityPercent is the similarity, in percent, that a Hamming distance between two 64-bit perceptual hashes
+// stands for (the figure the duplicate groups show).
+func SimilarityPercent(distance int) int { return 100 - distance*100/64 }
+
+// MinSimilarPercent is the lowest similarity threshold that can be asked for: the one of MaxSimilarDistance.
+var MinSimilarPercent = SimilarityPercent(MaxSimilarDistance)
+
+// SimilarDistanceForPercent is the largest Hamming distance that a similarity threshold, in percent, allows,
+// rounded to the nearest bit and clamped to 0..MaxSimilarDistance.
+func SimilarDistanceForPercent(percent int) int {
+	d := ((100-percent)*64 + 50) / 100
+	return min(max(d, 0), MaxSimilarDistance)
+}
+
 // SimilarPhoto is a picture close to another one.
 type SimilarPhoto struct {
 	Photo

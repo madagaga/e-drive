@@ -206,6 +206,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	textSvc := doctext.New(o.text)
 	o.space.TextKick = textSvc.Kick
 	late := &lateTrash{}
+	o.dedup.SimilarDistanceFn = set.SimilarDistance
 	o.dedup.Spaces, o.dedup.Nodes, o.dedup.Drivers = st, nodes, o.space.Drivers
 	o.dedup.Reviews, o.dedup.Albums, o.dedup.Trash = st, st, late
 	o.dedup.Log, o.dedup.Now, o.dedup.Notify = log, o.space.Now, notifySvc.Notify
@@ -213,6 +214,11 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	o.space.DedupKick = dedupSvc.Kick
 	spaceSvc, authSvc := space.New(o.space), auth.New(o.auth)
 	late.s = spaceSvc
+	set.OnChange(func(ch settings.Change) {
+		if ch.Key == settings.KeySimilarThreshold {
+			dedupSvc.Recompute()
+		}
+	})
 	dedupSvc.SetScanning(func(ctx context.Context, id string) bool {
 		st, err := spaceSvc.ScanStatus(ctx, id)
 		return err == nil && st.Running

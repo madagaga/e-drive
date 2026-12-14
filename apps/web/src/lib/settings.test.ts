@@ -165,3 +165,16 @@ describe('parseGoDuration', () => {
     expect(parseGoDuration('soon')).toBeNull()
   })
 })
+
+describe('similarity threshold setting', () => {
+  const pct = { kind: 'percent', min: '83', max: '98', zero_ok: false, label: 'x' } as const
+
+  it('is bounded and shown as a percentage', () => {
+    expect(validateValue(pct, '91')).toBeNull()
+    expect(validateValue(pct, '82')).toMatch(/smallest accepted value is 83%/)
+    expect(validateValue(pct, '99')).toMatch(/largest accepted value is 98%/)
+    expect(formatValue('percent', '91')).toBe('91%')
+    expect(joinValue('percent', '91', 'percent')).toBe('91')
+    expect(splitValue('percent', '91')).toEqual({ amount: '91', unit: 'percent' })
+  })
+})

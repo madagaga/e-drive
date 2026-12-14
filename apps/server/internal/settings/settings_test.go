@@ -156,3 +156,44 @@ func TestInvalidStoredValueIsIgnored(t *testing.T) {
 		t.Errorf("LinkMaxDays = %d, want the default", s.LinkMaxDays())
 	}
 }
+
+func TestSimilarThresholdDefaultBoundsAndMapping(t *testing.T) {
+	s := newSvc(t, &memStore{m: map[string]string{}})
+	if s.SimilarDistance() != domain.DefaultSimilarDistance {
+		t.Fatalf("default distance = %d", s.SimilarDistance())
+	}
+	for _, bad := range []string{"82", "99", "100", "0", "-5", "abc", "90.5"} {
+		if _, err := s.Set(context.Background(), KeySimilarThreshold, bad); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("Set(%q) = %v, want ErrInvalid", bad, err)
+		}
+	}
+	for pct, want := range map[string]int{"98": 1, "91": 6, "83": 11} {
+		if _, err := s.Set(context.Background(), KeySimilarThreshold, pct); err != nil {
+			t.Fatalf("Set(%s): %v", pct, err)
+		}
+		if got := s.SimilarDistance(); got != want {
+			t.Errorf("%s%% -> distance %d, want %d", pct, got, want)
+		}
+	}
+	if _, err := s.Set(context.Background(), KeySimilarThreshold, ""); err != nil || s.SimilarDistance() != domain.DefaultSimilarDistance {
+		t.Fatalf("reset: %v, distance %d", err, s.SimilarDistance())
+	}
+}
+
+func TestOnChangeFiresOnlyForARealChange(t *testing.T) {
+	s := newSvc(t, &memStore{m: map[string]string{}})
+	var got []Change
+	s.OnChange(func(c Change) { got = append(got, c) })
+	ctx := context.Background()
+	for _, v := range []string{"91", "95", "95", ""} { // default, change, same, back to the default
+		if _, err := s.Set(ctx, KeySimilarThreshold, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 2 || got[0].New != "95" || got[1].New != "91" {
+		t.Fatalf("changes = %+v", got)
+	}
+	if _, err := s.Set(ctx, KeySimilarThreshold, "70"); err == nil || len(got) != 2 {
+		t.Fatalf("a refused value must not notify: %v %+v", err, got)
+	}
+}

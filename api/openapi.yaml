@@ -2856,7 +2856,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [max_upload_size, miniscan, scan_interval, scan_stable_after, link_max_days, audit_retention, update_check]
+            enum: [max_upload_size, miniscan, scan_interval, scan_stable_after, link_max_days, audit_retention, update_check, similar_threshold]
       requestBody:
         required: true
         content:
@@ -5043,7 +5043,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [bytes, seconds, days, bool]
+          enum: [bytes, seconds, days, bool, percent]
           description: The unit of `value`, `default`, `min` and `max`.
         value:
           type: string

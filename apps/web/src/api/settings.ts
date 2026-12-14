@@ -9,7 +9,7 @@ export interface Profile {
   totp_enrolled_at: string | null
 }
 
-export type SettingKind = 'bytes' | 'seconds' | 'days' | 'bool'
+export type SettingKind = 'bytes' | 'seconds' | 'days' | 'bool' | 'percent'
 
 export interface Setting {
   key: string

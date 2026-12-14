@@ -62,6 +62,9 @@ type Config struct {
 	MinSize int64
 	// SimilarDistance is the largest Hamming distance of two similar pictures (domain.DefaultSimilarDistance when 0).
 	SimilarDistance int
+	// SimilarDistanceFn, when set, supplies the distance at the time of each round (it follows the setting) and
+	// wins over SimilarDistance.
+	SimilarDistanceFn func() int
 	// Debounce is how long the service waits after a kick before it works, so that a burst of scans costs one
 	// round (30 s when 0). Every is the period of the unconditional round (1 hour when 0).
 	Debounce time.Duration
@@ -84,6 +87,8 @@ type Service struct {
 	mu   sync.Mutex
 	snap *snapshot
 	kick chan struct{}
+	// recompute asks for a round without the debounce delay (the similarity threshold changed).
+	recompute chan struct{}
 
 	pendingQuick, pendingContent atomic.Int64
 	working                      atomic.Bool
@@ -109,7 +114,7 @@ func New(cfg Config) *Service {
 	if cfg.Every <= 0 {
 		cfg.Every = time.Hour
 	}
-	return &Service{cfg: cfg, kick: make(chan struct{}, 1), snap: &snapshot{byID: map[string]*Group{}}}
+	return &Service{cfg: cfg, kick: make(chan struct{}, 1), recompute: make(chan struct{}, 1), snap: &snapshot{byID: map[string]*Group{}}}
 }
 
 // SetScanning sets Config.Scanning after construction (the space service that answers it is built later).
@@ -125,6 +130,25 @@ func (s *Service) Kick(string) {
 	case s.kick <- struct{}{}:
 	default:
 	}
+}
+
+// Recompute asks for a round now, without the debounce delay: the groups are rebuilt with the current similarity
+// threshold (the fingerprints already stored are not computed again).
+func (s *Service) Recompute() {
+	select {
+	case s.recompute <- struct{}{}:
+	default:
+	}
+}
+
+// similarDistance is the distance to group by in this round.
+func (s *Service) similarDistance() int {
+	if s.cfg.SimilarDistanceFn != nil {
+		if d := s.cfg.SimilarDistanceFn(); d > 0 {
+			return min(d, domain.MaxSimilarDistance)
+		}
+	}
+	return s.cfg.SimilarDistance
 }
 
 // Run blocks until ctx is canceled, refreshing the fingerprints and the groups in the background.
@@ -146,6 +170,8 @@ func (s *Service) Run(ctx context.Context) {
 				}
 			}
 			timer.Reset(s.cfg.Debounce)
+		case <-s.recompute:
+			s.round(ctx)
 		case <-timer.C:
 			s.round(ctx)
 		case <-tick.C:
@@ -431,7 +457,7 @@ func (s *Service) rebuild(ctx context.Context, rts []*spaceRT) error {
 	if err != nil {
 		return fmt.Errorf("exact groups: %w", err)
 	}
-	similar, err := ComputeSimilar(ctx, pics, s.cfg.SimilarDistance)
+	similar, err := ComputeSimilar(ctx, pics, s.similarDistance())
 	if err != nil {
 		return fmt.Errorf("similar groups: %w", err)
 	}

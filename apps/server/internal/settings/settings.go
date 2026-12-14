@@ -25,6 +25,8 @@ const (
 	KeyLinkMaxDays     = "link_max_days"
 	KeyAuditRetention  = "audit_retention"
 	KeyUpdateCheck     = "update_check"
+	// KeySimilarThreshold is the similarity, in percent, from which two pictures are grouped as similar.
+	KeySimilarThreshold = "similar_threshold"
 )
 
 // Kinds of values, which tell the client how to present them.
@@ -33,6 +35,7 @@ const (
 	KindSeconds = "seconds" // integer number of seconds
 	KindDays    = "days"    // integer number of days
 	KindBool    = "bool"    // "true" or "false"
+	KindPercent = "percent" // integer percentage
 )
 
 // Sources of an effective value.
@@ -70,7 +73,15 @@ type Values struct {
 	LinkMaxDays     int
 	AuditRetention  time.Duration
 	UpdateCheck     bool
+	// SimilarThreshold is the default similarity threshold in percent (DefaultSimilarThreshold when 0).
+	SimilarThreshold int
 }
+
+// DefaultSimilarThreshold is the similarity that domain.DefaultSimilarDistance stands for.
+var DefaultSimilarThreshold = domain.SimilarityPercent(domain.DefaultSimilarDistance)
+
+// maxSimilarThreshold is the highest threshold offered (above it only near-identical files match).
+const maxSimilarThreshold = 98
 
 // def describes one setting.
 type def struct {
@@ -93,6 +104,8 @@ var defs = []def{
 		label: "Longest link validity", desc: "A public link cannot be valid for more than this many days."},
 	{key: KeyAuditRetention, env: "EDRIVE_AUDIT_RETENTION", kind: KindSeconds, min: minRetention, max: maxRetention, zeroOK: true,
 		label: "Activity retention", desc: "How long activity events are kept; 0 keeps them forever."},
+	{key: KeySimilarThreshold, kind: KindPercent, min: int64(domain.MinSimilarPercent), max: maxSimilarThreshold,
+		label: "Similarity of similar pictures", desc: "How alike two pictures must be to be listed together as similar in Duplicates. A higher value finds fewer, closer pictures; a lower one groups more loosely. Changing it recomputes the similar groups; exact copies are not affected."},
 	{key: KeyUpdateCheck, env: "EDRIVE_UPDATE_CHECK", kind: KindBool,
 		label: "Check for updates", desc: "Ask GitHub once a day whether a new release exists. Only the request itself is sent. The Check now button works either way."},
 }
@@ -121,8 +134,9 @@ type Config struct {
 type Service struct {
 	cfg Config
 
-	mu     sync.RWMutex
-	stored map[string]string // validated stored values, by key
+	mu       sync.RWMutex
+	stored   map[string]string // validated stored values, by key
+	onChange []func(Change)
 }
 
 // New loads the stored values. A stored value that no longer validates (edited by hand, bounds changed) is
@@ -133,6 +147,9 @@ func New(ctx context.Context, cfg Config) (*Service, error) {
 	}
 	if cfg.Defaults.LinkMaxDays <= 0 { // an unset configuration gets the usual 90 days
 		cfg.Defaults.LinkMaxDays = 90
+	}
+	if cfg.Defaults.SimilarThreshold <= 0 {
+		cfg.Defaults.SimilarThreshold = DefaultSimilarThreshold
 	}
 	s := &Service{cfg: cfg, stored: map[string]string{}}
 	if cfg.Store == nil {
@@ -198,6 +215,8 @@ func (s *Service) defaultOf(d def) string {
 		return strconv.FormatInt(int64(v.AuditRetention/time.Second), 10)
 	case KeyUpdateCheck:
 		return strconv.FormatBool(v.UpdateCheck)
+	case KeySimilarThreshold:
+		return strconv.Itoa(v.SimilarThreshold)
 	}
 	return ""
 }
@@ -248,6 +267,30 @@ func (s *Service) ScanInterval() time.Duration {
 // ScanStableAfter is how old a file must be for a scan to index it (0 = off).
 func (s *Service) ScanStableAfter() time.Duration {
 	return time.Duration(s.intOf(KeyScanStableAfter)) * time.Second
+}
+
+// SimilarDistance is the largest Hamming distance of two pictures grouped as similar (from the threshold).
+func (s *Service) SimilarDistance() int {
+	return domain.SimilarDistanceForPercent(int(s.intOf(KeySimilarThreshold)))
+}
+
+// OnChange registers f, called after Set changed the effective value of a setting (not for a no-op).
+func (s *Service) OnChange(f func(Change)) {
+	s.mu.Lock()
+	s.onChange = append(s.onChange, f)
+	s.mu.Unlock()
+}
+
+func (s *Service) changed(ch Change) {
+	if ch.Old == ch.New {
+		return
+	}
+	s.mu.RLock()
+	fs := append([]func(Change){}, s.onChange...)
+	s.mu.RUnlock()
+	for _, f := range fs {
+		f(ch)
+	}
 }
 
 // LinkMaxDays is the longest validity of a public link, in days.
@@ -318,7 +361,9 @@ func (s *Service) Set(ctx context.Context, key, value string) (Change, error) {
 		delete(s.stored, key)
 		s.mu.Unlock()
 		nv, _ := s.effective(d)
-		return Change{Key: key, Old: old, New: nv}, nil
+		ch := Change{Key: key, Old: old, New: nv}
+		s.changed(ch)
+		return ch, nil
 	}
 	norm, err := d.parse(value)
 	if err != nil {
@@ -332,5 +377,7 @@ func (s *Service) Set(ctx context.Context, key, value string) (Change, error) {
 	s.mu.Lock()
 	s.stored[key] = norm
 	s.mu.Unlock()
-	return Change{Key: key, Old: old, New: norm}, nil
+	ch := Change{Key: key, Old: old, New: norm}
+	s.changed(ch)
+	return ch, nil
 }

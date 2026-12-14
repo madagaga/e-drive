@@ -287,7 +287,7 @@ func (s *Service) view(ctx context.Context, o *opener, g *Group) (GroupView, boo
 				maxDist = max(maxDist, bits.OnesCount64(g.Members[i].PHash^g.Members[j].PHash))
 			}
 		}
-		v.Similarity = 100 - maxDist*100/64
+		v.Similarity = domain.SimilarityPercent(maxDist)
 	}
 	return v, true, nil
 }

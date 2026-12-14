@@ -78,6 +78,7 @@ const UNITS: Record<Exclude<Setting['kind'], 'bool'>, readonly Unit[]> = {
     { id: 'days', get label() { return t('unit.days') }, factor: 86400 },
   ],
   days: [{ id: 'days', get label() { return t('unit.days') }, factor: 1 }],
+  percent: [{ id: 'percent', label: '%', factor: 1 }],
 }
 
 export function unitsOf(kind: Setting['kind']): readonly Unit[] {
@@ -137,6 +138,8 @@ export function formatValue(kind: Setting['kind'], value: string): string {
       return formatSize(n)
     case 'days':
       return t('value.days', { count: n })
+    case 'percent':
+      return t('value.percent', { value: n })
     case 'seconds':
       return n === 0 ? t('value.off') : formatSeconds(n)
   }
