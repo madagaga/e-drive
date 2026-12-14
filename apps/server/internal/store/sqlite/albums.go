@@ -273,8 +273,8 @@ func (s *Store) AlbumsOf(ctx context.Context, ref domain.NodeRef) ([]domain.Albu
 
 // AddAlbumApply implements domain.AlbumStore.
 func (s *Store) AddAlbumApply(ctx context.Context, a domain.AlbumApply) error {
-	_, err := s.writer.ExecContext(ctx, `INSERT INTO album_applies (id, album_id, space_id, dest_uuid, dest_path, applied_at, moved, skipped, failed)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.ID, a.AlbumID, a.SpaceID, a.DestUUID, a.DestPath, formatTime(a.AppliedAt), a.Moved, a.Skipped, a.Failed)
+	_, err := s.writer.ExecContext(ctx, `INSERT INTO album_applies (id, album_id, space_id, dest_uuid, dest_path, created_path, applied_at, moved, skipped, failed)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.ID, a.AlbumID, a.SpaceID, a.DestUUID, a.DestPath, a.CreatedPath, formatTime(a.AppliedAt), a.Moved, a.Skipped, a.Failed)
 	if err != nil {
 		return fmt.Errorf("insert album apply: %w", err)
 	}
@@ -288,9 +288,9 @@ func (s *Store) LatestAlbumApply(ctx context.Context, albumID string) (domain.Al
 		applied string
 		undone  sql.NullString
 	)
-	err := s.reader.QueryRowContext(ctx, `SELECT id, album_id, space_id, dest_uuid, dest_path, applied_at, moved, skipped, failed, undone_at
+	err := s.reader.QueryRowContext(ctx, `SELECT id, album_id, space_id, dest_uuid, dest_path, created_path, applied_at, moved, skipped, failed, undone_at
 		FROM album_applies WHERE album_id = ? ORDER BY applied_at DESC, rowid DESC LIMIT 1`, albumID).
-		Scan(&a.ID, &a.AlbumID, &a.SpaceID, &a.DestUUID, &a.DestPath, &applied, &a.Moved, &a.Skipped, &a.Failed, &undone)
+		Scan(&a.ID, &a.AlbumID, &a.SpaceID, &a.DestUUID, &a.DestPath, &a.CreatedPath, &applied, &a.Moved, &a.Skipped, &a.Failed, &undone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.AlbumApply{}, fmt.Errorf("album %q was never applied: %w", albumID, domain.ErrNotFound)
 	}

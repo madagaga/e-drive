@@ -35,16 +35,19 @@ type AlbumItem struct {
 // AlbumApply is one run of "apply a virtual album": its files were moved into a real folder. ID is also
 // the batch id of the moves in the move journal of the space.
 type AlbumApply struct {
-	ID        string
-	AlbumID   string
-	SpaceID   string
-	DestUUID  string // uuid of the destination folder
-	DestPath  string // its path when the album was applied
-	AppliedAt time.Time
-	Moved     int
-	Skipped   int
-	Failed    int
-	UndoneAt  *time.Time
+	ID       string
+	AlbumID  string
+	SpaceID  string
+	DestUUID string // uuid of the destination folder
+	DestPath string // its path when the album was applied
+	// CreatedPath is the topmost folder the run created on the way to the destination ("" when the destination
+	// already existed).
+	CreatedPath string
+	AppliedAt   time.Time
+	Moved       int
+	Skipped     int
+	Failed      int
+	UndoneAt    *time.Time
 }
 
 // AlbumStore persists the virtual albums of the instance (system database).
