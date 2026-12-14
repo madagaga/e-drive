@@ -11,6 +11,7 @@ import SessionsTab from '../components/settings/SessionsTab.vue'
 import SpacesTab from '../components/settings/SpacesTab.vue'
 import StorageTab from '../components/settings/StorageTab.vue'
 import SystemTab from '../components/settings/SystemTab.vue'
+import TabAlerts from '../components/settings/TabAlerts.vue'
 import Icon from '../components/Icon.vue'
 import { useInstanceStatus } from '../composables/useInstanceStatus'
 import { t } from '../i18n/settings'
@@ -71,6 +72,8 @@ const panel = computed(() => panels[props.tab])
     </nav>
     <div class="content">
       <div class="inner">
+        <!-- The System tab lists every alert itself. -->
+        <TabAlerts v-if="tab !== 'system'" :tab="tab" :alerts="alerts" />
         <component :is="panel" :key="tab" />
       </div>
     </div>
