@@ -109,7 +109,7 @@ func New(cfg Config) *Service {
 		}
 	}
 	s := &Service{cfg: cfg, uploads: map[string]http.Handler{}}
-	s.Verifier = &Verifier{Now: cfg.Now, Audience: func() string { return s.instance }}
+	s.Verifier = &Verifier{Now: cfg.Now, Audience: func() string { return s.instance }, Nonces: cfg.Store}
 	return s
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -28,6 +29,7 @@ type fnode struct {
 	space domain.Space
 	root  string
 	id    string
+	env   env
 }
 
 // newFedNode opens an instance with one space holding the given files. All instances of a test share the clock.
@@ -63,7 +65,7 @@ func newFedNode(t *testing.T, clk *fakeClock, spaceName string, files map[string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &fnode{tclient: c, srv: srv, space: sp, root: root, id: inst.ID}
+	return &fnode{tclient: c, srv: srv, space: sp, root: root, id: inst.ID, env: e}
 }
 
 var aliceFiles = map[string]string{
@@ -711,6 +713,146 @@ func TestFederationCopy(t *testing.T) {
 	bob.status(bob.do("DELETE", "/api/remote-disks/"+id, ""), 200)
 	if _, err := os.Stat(filepath.Join(bob.root, "incoming", "docs", "sub", "deep.txt")); err != nil {
 		t.Fatalf("the copy was touched: %v", err)
+	}
+}
+
+// restart closes the core of the node and opens a new one on the same databases (the HTTP server is not reopened).
+func (n *fnode) restart(t *testing.T) *Core {
+	t.Helper()
+	if err := n.core.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n.core = n.env.openWith(t, WithClock(n.clk.Now), WithAuthClock(n.clk.Now), WithAuthParams(cheapParams))
+	return n.core
+}
+
+// A signed request already verified is refused after the issuer restarted: the replay cache is persistent.
+func TestFederationReplayRefusedAfterRestart(t *testing.T) {
+	clk := newClock()
+	alice := newFedNode(t, clk, "share", aliceFiles)
+	bob := newFedNode(t, clk, "mine", nil)
+	addr, _ := alice.share("docs", "viewer")
+	disk := bob.add(addr)
+	list := "/fed/v1/grants/" + bob.grantID(disk["id"].(string)) + "/list?path="
+	ctx := context.Background()
+
+	sign := func() *nethttp.Request {
+		priv, _, err := bob.core.Store.Identity(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := nethttp.NewRequest("GET", alice.srv.URL+list, nil)
+		if err := (federation.Signer{ID: bob.id, Priv: priv, Now: clk.Now}).Sign(req, alice.id, nil); err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	req := sign()
+	if id, err := alice.core.Federation.VerifyRequest(ctx, req, nil); err != nil || id != bob.id {
+		t.Fatalf("first verification: %q %v", id, err)
+	}
+	if _, err := alice.core.Federation.VerifyRequest(ctx, req, nil); !errors.Is(err, federation.ErrBadSignature) {
+		t.Fatalf("replay before the restart: %v", err)
+	}
+
+	core := alice.restart(t)
+	if _, err := core.Federation.VerifyRequest(ctx, req, nil); !errors.Is(err, federation.ErrBadSignature) {
+		t.Fatalf("replay after the restart: %v", err)
+	}
+	if _, err := core.Federation.VerifyRequest(ctx, sign(), nil); err != nil {
+		t.Fatalf("a fresh request after the restart: %v", err)
+	}
+	// The nonce is dropped once its window is over.
+	clk.t = clk.t.Add(federation.MaxSkew + 2*time.Minute)
+	if n, err := core.Store.PruneNonces(ctx, clk.Now()); err != nil || n < 2 { // at least the two verified above (adding the disk signed a claim too)
+		t.Fatalf("pruned nonces = %d %v", n, err)
+	}
+	if n, err := core.Store.PruneNonces(ctx, clk.Now()); err != nil || n != 0 {
+		t.Fatalf("pruned twice = %d %v", n, err)
+	}
+}
+
+// Copies left running by a restart are resumed (files already copied are skipped); the ones that cannot be resumed
+// fail with an explicit error; old finished ones are forgotten.
+func TestFederationCopyJobsSurviveRestart(t *testing.T) {
+	clk := newClock()
+	alice := newFedNode(t, clk, "share", aliceFiles)
+	bob := newFedNode(t, clk, "mine", nil)
+	addr, _ := alice.share("docs", "viewer")
+	diskID := bob.add(addr)["id"].(string)
+	ctx := context.Background()
+
+	job := func(id, disk, state string, finished *time.Time) domain.CopyJob {
+		return domain.CopyJob{ID: id, DiskID: disk, Paths: []string{""}, SpaceID: bob.space.ID, DestPath: "incoming", State: state,
+			Started: clk.Now().UTC(), Updated: clk.Now().UTC(), Finished: finished}
+	}
+	old := clk.Now().UTC().Add(-31 * 24 * time.Hour)
+	recent := clk.Now().UTC().Add(-time.Hour)
+	for _, j := range []domain.CopyJob{
+		job("interrupted", diskID, domain.CopyRunning, nil), // a crash left it running
+		job("orphan", "no-such-disk", domain.CopyRunning, nil),
+		job("old", diskID, domain.CopyDone, &old),
+		job("recent", diskID, domain.CopyDone, &recent),
+	} {
+		if err := bob.core.Store.CreateCopyJob(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	core := bob.restart(t)
+	if err := core.Federation.ResumeCopies(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var got federation.CopyJob
+	for i := 0; i < 200; i++ {
+		var err error
+		if got, err = core.Federation.CopyJobByID(ctx, "interrupted"); err != nil {
+			t.Fatal(err)
+		}
+		if got.State != federation.CopyRunning {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got.State != federation.CopyDone || got.Files != 2 {
+		t.Fatalf("resumed job = %+v", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(bob.root, "incoming", "docs", "sub", "deep.txt")); err != nil || string(b) != "deep content" {
+		t.Fatalf("resumed copy did not write the files: %q %v", b, err)
+	}
+	orphan, err := core.Federation.CopyJobByID(ctx, "orphan")
+	if err != nil || orphan.State != federation.CopyFailed || !strings.Contains(orphan.Error, "interrupted by a restart") {
+		t.Fatalf("orphan job = %+v %v", orphan, err)
+	}
+
+	// Pruning keeps the recent finished job and drops the old one.
+	if err := core.Federation.PruneCopies(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := core.Federation.CopyJobs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, j := range jobs {
+		ids[j.ID] = true
+	}
+	if ids["old"] || !ids["recent"] || !ids["interrupted"] || !ids["orphan"] {
+		t.Fatalf("jobs after the purge: %v", ids)
+	}
+	// The job is served by the API after a restart too.
+	if _, err := core.Federation.CopyJobByID(ctx, "old"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("pruned job: %v", err)
+	}
+	// Canceling a job that no process runs ends it.
+	if err := core.Store.CreateCopyJob(ctx, job("stale", diskID, domain.CopyRunning, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.Federation.CancelCopy(ctx, "stale"); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := core.Federation.CopyJobByID(ctx, "stale"); j.State != federation.CopyCanceled {
+		t.Fatalf("canceled stale job = %+v", j)
 	}
 }
 
