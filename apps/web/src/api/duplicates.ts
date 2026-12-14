@@ -1,70 +1,17 @@
 import { request } from './client'
-import type { MediaInfo } from './types'
+import type { Schemas } from './schema'
 
-export type DuplicateKind = 'exact' | 'similar'
+export type DuplicateKind = Schemas['DuplicateGroup']['kind']
 export type DuplicateType = 'all' | 'photos' | 'documents'
 
 /** One file of a group of duplicates, with what the side-by-side comparison shows. */
-export interface DuplicateMember {
-  space_id: string
-  space_name: string
-  /** Node id. */
-  id: string
-  name: string
-  path: string
-  size: number
-  mtime: string
-  width: number | null
-  height: number | null
-  taken_at: string | null
-  camera: string | null
-  has_gps: boolean
-  /** Media metadata of a picture or video (feeds NodeThumb), null for any other file. */
-  media: MediaInfo | null
-  favorite: boolean
-  /** Number of albums that contain the file. */
-  albums: number
-  /** The original the server would keep. */
-  suggested: boolean
-  /** Why it is suggested ("Highest resolution", "Oldest"...); only set on the suggested member. */
-  reason: string | null
-  /** Stable code of `reason` (absent from an older server). */
-  reason_code?: string | null
-}
+export type DuplicateMember = Schemas['DuplicateMember']
 
-export interface DuplicateGroup {
-  id: string
-  kind: DuplicateKind
-  class: 'photos' | 'documents' | 'other'
-  /** Size of every copy (exact groups), 0 for similar groups. */
-  size: number
-  /** What keeping a single file would free (once the trash is emptied). */
-  reclaimable_bytes: number
-  /** Lowest similarity between two members, in percent (similar groups), null otherwise. */
-  similarity: number | null
-  suggested_id: string
-  members: DuplicateMember[]
-}
+export type DuplicateGroup = Schemas['DuplicateGroup']
 
-export interface DuplicatesPage {
-  items: DuplicateGroup[]
-  next_cursor: string | null
-  /** Groups that match the filters. */
-  total: number
-}
+export type DuplicatesPage = Schemas['DuplicatesPage']
 
-export interface DuplicatesSummary {
-  /** Exact and similar groups waiting for a decision (the badge). */
-  groups: number
-  exact_groups: number
-  similar_groups: number
-  reclaimable_bytes: number
-  similar_bytes: number
-  /** Files still to be hashed. */
-  pending_fingerprints: number
-  working: boolean
-  updated_at: string | null
-}
+export type DuplicatesSummary = Schemas['DuplicatesSummary']
 
 export interface DuplicatesQuery {
   kind: DuplicateKind
@@ -74,44 +21,15 @@ export interface DuplicatesQuery {
   limit?: number
 }
 
-export interface TrashedCopy {
-  space_id: string
-  space_name: string
-  trash_id: string
-  path: string
-  size: number
-}
+export type TrashedCopy = Schemas['TrashedCopy']
 
-export interface KeepResult {
-  trashed: TrashedCopy[]
-  failed: { space_id: string; node_id: string; path: string; error: string; code?: string }[]
-  freed_bytes: number
-}
+export type KeepResult = Schemas['KeepResult']
 
-export interface BatchResult {
-  groups: number
-  files: number
-  bytes: number
-  failed: number
-  remaining: number
-  trashed: TrashedCopy[]
-}
+export type BatchResult = Schemas['BatchResult']
 
-export interface FileRef {
-  space_id: string
-  node_id: string
-}
+export type FileRef = Schemas['FileRef']
 
-export interface HiddenItem {
-  space_id: string
-  space_name: string
-  id: string
-  name: string
-  path: string
-  size: number
-  masked_at: string
-  media: MediaInfo | null
-}
+export type HiddenItem = Schemas['HiddenItem']
 
 export function getDuplicatesSummary(signal?: AbortSignal): Promise<DuplicatesSummary> {
   return request<DuplicatesSummary>('/api/duplicates/summary', signal ? { signal } : {})

@@ -52,8 +52,11 @@ security checklist, accessibility and third-party notices.
 |---|---|---|
 | Server | Go (stdlib `net/http`, SQLite, single static binary with the web UI embedded) | [apps/server](apps/server/README.md) |
 | Web UI | Vue 3 + TypeScript + Vite, built with bun | [apps/web](apps/web/README.md) |
-| API | hand-written OpenAPI | [api/openapi.yaml](api/openapi.yaml) |
+| API | hand-written OpenAPI; the TypeScript types and the Dart client are generated from it | [api/openapi.yaml](api/openapi.yaml) |
 | Design decisions | ADRs and security checklist | [docs](docs/index.md) |
+
+After changing `api/openapi.yaml`, regenerate the web types with `bun run gen:api` in `apps/web` (CI checks that they are
+up to date); the Dart client is produced by `bash scripts/gen-api-dart.sh` (Docker required).
 
 After changing the Go or web dependencies, regenerate the third-party notices with `bash scripts/gen-notices.sh`
 (Docker required); CI checks that they are up to date.

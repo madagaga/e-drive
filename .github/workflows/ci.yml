@@ -98,7 +98,24 @@ jobs:
       - name: Parse YAML and resolve component refs
         working-directory: .github/scripts/openapicheck
         run: go run . "$GITHUB_WORKSPACE/api/openapi.yaml"
-      # Generation only proves the spec is consumable; output is discarded.
+      # The TypeScript types of the web client are generated from the spec and committed: they must be up to date.
+      - uses: oven-sh/setup-bun@v2
+      - name: Install web dependencies
+        working-directory: apps/web
+        run: bun install --frozen-lockfile
+      - name: Regenerate the TypeScript API types
+        working-directory: apps/web
+        run: bun run gen:api
+      - name: Check that the committed API types are up to date
+        run: |
+          git add -N -- apps/web/src/api/schema.gen.ts
+          if ! git diff --exit-code -- apps/web/src/api/schema.gen.ts; then
+            echo "::error::apps/web/src/api/schema.gen.ts is out of date: run 'bun run gen:api' in apps/web and commit the result" >&2
+            exit 1
+          fi
+      # The Dart client (scripts/gen-api-dart.sh) is not committed yet: there is no Flutter app. Once packages/e_drive_api
+      # is committed, regenerate it here and check it like the TypeScript types. Until then, generation only proves
+      # the spec is consumable; output is discarded.
       - name: Generate TypeScript client (throwaway)
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE/api:/api:ro" "$OPENAPI_GENERATOR_IMAGE" \

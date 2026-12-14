@@ -1,51 +1,17 @@
 import { request } from './client'
+import type { Schemas } from './schema'
 
 // Settings page endpoints (account profile, instance settings, diagnostics).
 
-export interface Profile {
-  display_name: string
-  created_at: string
-  password_changed_at: string | null
-  totp_enrolled_at: string | null
-}
+export type Profile = Schemas['Profile']
 
 export type SettingKind = 'bytes' | 'seconds' | 'days' | 'bool' | 'percent'
 
-export interface Setting {
-  key: string
-  env: string
-  label: string
-  description: string
-  kind: SettingKind
-  /** Effective value: an integer in the unit of `kind`, or 'true' / 'false'. */
-  value: string
-  default: string
-  source: 'env' | 'stored' | 'default'
-  /** An environment variable sets the value: it cannot be edited here. */
-  locked: boolean
-  min?: string
-  max?: string
-  /** 0 is accepted although it is under `min` (0 = disabled, or forever). */
-  zero_ok: boolean
-}
+export type Setting = Schemas['Setting']
 
-export interface StartupSetting {
-  key: string
-  env: string
-  label: string
-  value: string
-}
+export type StartupSetting = Schemas['StartupSetting']
 
-export interface Alert {
-  id: string
-  severity: 'warning' | 'critical'
-  /** English text; `code` and `params` are its translatable form (absent from an older server). */
-  message: string
-  code?: string
-  params?: Record<string, unknown>
-  /** Settings tab that explains it. */
-  tab: string
-}
+export type Alert = Schemas['Alert']
 
 export interface ToolInfo {
   name: string
@@ -64,24 +30,9 @@ export interface WorkerInfo {
   last_error: string | null
 }
 
-export interface SystemReport {
-  version: string
-  started_at: string
-  uptime_seconds: number
-  go_version: string
-  os: string
-  arch: string
-  cpus: number
-  tools: ToolInfo[]
-  workers: WorkerInfo[]
-  alerts: Alert[]
-}
+export type SystemReport = Schemas['SystemReport']
 
-export interface DiskUsage {
-  total: number
-  used: number
-  free: number
-}
+export type DiskUsage = Schemas['DiskUsage']
 
 export interface SpaceDisk {
   space_id: string
@@ -109,37 +60,9 @@ export interface StateUsage {
   measured_at: string | null
 }
 
-export interface StorageReport {
-  /** What the spaces hold, summed from their indexes (files, versions, trash). */
-  used_bytes: number
-  /** Free space of the distinct filesystems of the spaces. */
-  free_bytes: number
-  /** Size of those filesystems (secondary). */
-  total_bytes: number
-  spaces: SpaceDisk[]
-  state: StateUsage
-  state_disk: DiskUsage | null
-}
+export type StorageReport = Schemas['StorageReport']
 
-export interface SpaceDiagnostic {
-  space_id: string
-  name: string
-  root: string
-  status: 'active' | 'suspended' | 'offline'
-  mounted: boolean
-  read_only: boolean
-  read_only_reason: 'mount' | 'user' | null
-  last_scan_at: string | null
-  scan_interval: string
-  items: number | null
-  scan: {
-    running: boolean
-    last_finished_at: string | null
-    last_duration_ms: number | null
-    last_error: string | null
-    pending: number
-  }
-}
+export type SpaceDiagnostic = Schemas['SpaceDiagnostic']
 
 function sig(signal?: AbortSignal): { signal?: AbortSignal } {
   return signal ? { signal } : {}
