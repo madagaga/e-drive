@@ -21,6 +21,7 @@ import { restoreTrashItem } from '../api/spaces'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
+import InfiniteLoader from '../components/InfiniteLoader.vue'
 import NodeThumb from '../components/NodeThumb.vue'
 import { markDuplicatesSeen, noteGroupResolved, refreshDuplicates, useDuplicates } from '../composables/useDuplicates'
 import { useSpaces } from '../composables/useSpaces'
@@ -96,6 +97,10 @@ watch(() => selected.value?.id, () => {
   shown.value = CARDS_PAGE
   confirmTrash.value = false
 })
+
+function showMoreCards(): void {
+  shown.value += CARDS_PAGE
+}
 
 async function load(reset: boolean): Promise<void> {
   ctrl?.abort()
@@ -353,7 +358,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
             </button>
           </li>
           <li v-if="cursor" class="more">
-            <button type="button" class="btn" :disabled="loading" @click="load(false)">{{ loading ? t('duplicates.loading') : t('duplicates.loadMore') }}</button>
+            <InfiniteLoader :load="() => load(false)" :done="!cursor || error !== null" :label="t('duplicates.loadMore')" :loading-label="t('duplicates.loading')" />
           </li>
         </ul>
       </div>
@@ -419,11 +424,14 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
               </dl>
             </div>
           </div>
-        </div>
-
-        <div v-if="hiddenCount > 0" class="more-cards">
-          <span role="status">{{ t('duplicates.shown', { shown: visibleMembers.length, total: selected.members.length }) }}</span>
-          <button type="button" class="btn" @click="shown += CARDS_PAGE">{{ t('duplicates.showMore') }}</button>
+          <InfiniteLoader
+            :key="selected.id"
+            :load="showMoreCards"
+            :done="hiddenCount <= 0"
+            :label="t('duplicates.showMore')"
+            :loading-label="t('duplicates.loading')"
+            :info="t('duplicates.shown', { shown: visibleMembers.length, total: selected.members.length })"
+          />
         </div>
 
         <div class="foot">
@@ -667,6 +675,9 @@ h2 {
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  /* Rows keep the height of their content: with the default auto rows, cards (overflow: hidden) would shrink to
+     their minimum contribution, zero, once the content exceeds the panel, instead of letting it scroll. */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: 14px;
   padding: 12px 24px 16px;
@@ -675,6 +686,7 @@ h2 {
 .card {
   display: flex;
   flex-direction: column;
+  min-height: min-content;
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: 16px;
@@ -754,16 +766,6 @@ dt {
 dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.more-cards {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 10px 24px;
-  border-top: 1px solid var(--color-border-subtle);
-  color: var(--color-text-muted);
-  font-size: 13px;
 }
 .foot {
   display: flex;
