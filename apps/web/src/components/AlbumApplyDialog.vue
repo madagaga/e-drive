@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { applyAlbum, previewAlbumApply } from '../api/albums'
+import { applyAlbum, getAlbum, previewAlbumApply } from '../api/albums'
 import { describeError } from '../api/client'
 import { listNodes, listSpaces } from '../api/spaces'
 import type { AlbumApplyJob, AlbumApplyPreview, FsNode, Space } from '../api/types'
 import { t } from '../i18n/albumApply'
-import { destinationPath, jobFraction, newFolderNameProblem, waitForApply } from '../lib/albumApply'
+import { busiestSpaceId, destinationPath, jobFraction, newFolderNameProblem, waitForApply } from '../lib/albumApply'
 import { crumbs, parentOf } from '../lib/paths'
 import AppDialog from './AppDialog.vue'
 import Icon from './Icon.vue'
@@ -61,13 +61,26 @@ onMounted(async () => {
   try {
     const all = await listSpaces()
     spaces.value = all.filter((s) => s.status === 'active' && !s.read_only)
-    spaceId.value = spaces.value[0]?.id ?? ''
+    spaceId.value = (await busiestSpace(spaces.value)) ?? spaces.value[0]?.id ?? ''
   } catch (e) {
     error.value = describeError(e)
   } finally {
     spacesLoaded.value = true
   }
 })
+
+/** The writable space holding the most photos of the album (the first on a tie); null when unknown. */
+async function busiestSpace(writable: Space[]): Promise<string | null> {
+  try {
+    const view = await getAlbum(props.albumId)
+    return busiestSpaceId(
+      view.items.map((i) => i.space_id),
+      writable.map((s) => s.id),
+    )
+  } catch {
+    return null
+  }
+}
 
 watch([spaceId, cwd], async ([sid, path]) => {
   if (!sid) return

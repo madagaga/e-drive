@@ -9,6 +9,22 @@ export function destinationPath(cwd: string, name: string): string {
   return parts.join('/')
 }
 
+/** Among `candidates`, the space id found most often in `itemSpaceIds` (the first candidate on a tie); null when none is. */
+export function busiestSpaceId(itemSpaceIds: string[], candidates: string[]): string | null {
+  const counts = new Map<string, number>()
+  for (const id of itemSpaceIds) counts.set(id, (counts.get(id) ?? 0) + 1)
+  let best: string | null = null
+  let bestCount = 0
+  for (const id of candidates) {
+    const n = counts.get(id) ?? 0
+    if (n > bestCount) {
+      best = id
+      bestCount = n
+    }
+  }
+  return best
+}
+
 /** Reason why `name` cannot be the name of a new folder, as a catalog key; null when it is fine (or empty). */
 export function newFolderNameProblem(name: string): 'slash' | 'dots' | 'control' | null {
   const n = name.trim()

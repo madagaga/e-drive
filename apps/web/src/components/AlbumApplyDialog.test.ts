@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest'
 import * as albumsApi from '../api/albums'
 import * as spacesApi from '../api/spaces'
-import type { AlbumApplyJob, AlbumApplyPreview, AlbumApplyState, FsNode, Space } from '../api/types'
+import type { AlbumView, AlbumApplyJob, AlbumApplyPreview, AlbumApplyState, FsNode, Space } from '../api/types'
 import AlbumApplyDialog from './AlbumApplyDialog.vue'
 
 beforeAll(() => {
@@ -104,6 +104,28 @@ describe('AlbumApplyDialog', () => {
     expect(w.text()).toContain('3 skipped')
     expect(w.text()).toContain('2 failed')
     expect(w.text()).toContain('a.jpg: boom')
+    w.unmount()
+  })
+
+  it('defaults to the space holding most photos of the album', async () => {
+    listSpaces.mockResolvedValue([space('s0', 'Docs'), space('s1', 'Photos')])
+    listNodes.mockResolvedValue({ items: [] })
+    const pi = (sid: string) => ({ space_id: sid }) as unknown as AlbumView['items'][number]
+    const getApi = vi.spyOn(albumsApi, 'getAlbum').mockResolvedValue({ items: [pi('s1'), pi('s1'), pi('s0')] } as unknown as AlbumView)
+    const w = mount(AlbumApplyDialog, { attachTo: document.body, props: { albumId: 'a1', albumName: 'Summer' } })
+    await flushPromises()
+    expect((w.find('select').element as HTMLSelectElement).value).toBe('s1')
+    getApi.mockRestore()
+    w.unmount()
+  })
+
+  it('disables the move button when nothing can be moved', async () => {
+    const w = setup()
+    await flushPromises()
+    previewApi.mockResolvedValue({ ...preview, movable: 0, sources: [], other_space: 2 })
+    await w.findAll('button.btn-primary')[0]!.trigger('click')
+    await flushPromises()
+    expect(w.findAll('button.btn-primary')[0]!.attributes('disabled')).toBeDefined()
     w.unmount()
   })
 
