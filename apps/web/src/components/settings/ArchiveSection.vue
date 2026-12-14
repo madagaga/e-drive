@@ -5,6 +5,7 @@ import { describeError } from '../../api/client'
 import { listPhotos } from '../../api/photos'
 import type { PhotoItem } from '../../api/types'
 import Icon from '../Icon.vue'
+import InfiniteLoader from '../InfiniteLoader.vue'
 import NodeThumb from '../NodeThumb.vue'
 import { pushToast } from '../../composables/useToasts'
 import { t } from '../../i18n/drive'
@@ -96,9 +97,7 @@ async function restore(p: PhotoItem): Promise<void> {
           <button type="button" class="btn" :disabled="busy.has(photoKey(p))" @click="restore(p)">{{ t('archive.unarchive') }}</button>
         </li>
       </ul>
-      <div v-if="cursor" class="more">
-        <button type="button" class="btn" :disabled="loading" @click="load(false)">{{ loading ? t('common.loading') : t('archive.loadMore') }}</button>
-      </div>
+      <InfiniteLoader :load="() => load(false)" :done="!cursor || error !== null" :label="t('archive.loadMore')" :loading-label="t('common.loading')" />
     </div>
   </section>
 </template>
@@ -157,10 +156,6 @@ h2 {
 .date {
   color: var(--color-text-muted);
   font-size: 12px;
-}
-.more {
-  padding: 16px;
-  text-align: center;
 }
 .state {
   display: flex;
