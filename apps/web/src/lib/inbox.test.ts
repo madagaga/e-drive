@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InboxItem } from '../api/types'
-import { acceptable, inboxKey, inboxSubtitle, itemOrigin, originDescription, relativeTime, sourceVerb } from './inbox'
+import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, relativeTime, relativeToFolder } from './inbox'
 
 const NOW = Date.parse('2026-06-10T12:00:00Z')
 
@@ -9,18 +9,20 @@ function item(over: Partial<InboxItem> = {}): InboxItem {
     space_id: 's1',
     space_name: 'Docs',
     read_only: false,
-    node: { id: 'n1', name: 'a.pdf', path: '/a.pdf', kind: 'file', size: 1, mtime: '2026-06-10T11:00:00Z', favorite: false },
-    source: 'upload',
+    node: { id: 'n1', name: 'a.pdf', path: '/To sort/a.pdf', kind: 'file', size: 1, mtime: '2026-06-10T11:00:00Z', favorite: false },
+    children: 0,
     added_at: '2026-06-10T11:55:00Z',
     suggestion: null,
     ...over,
   }
 }
 
+const sug = { space_id: 's1', space_name: 'Docs', path: '/Admin', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
+
 describe('inboxSubtitle', () => {
-  it('counts the files', () => {
-    expect(inboxSubtitle(3)).toBe('3 files to sort · every move can be undone')
-    expect(inboxSubtitle(1)).toBe('1 file to sort · every move can be undone')
+  it('counts the items', () => {
+    expect(inboxSubtitle(3)).toBe('3 items to sort · every move can be undone')
+    expect(inboxSubtitle(1)).toBe('1 item to sort · every move can be undone')
     expect(inboxSubtitle(0)).toBe('Nothing to sort')
   })
 })
@@ -40,19 +42,26 @@ describe('relativeTime', () => {
   })
 })
 
-describe('origin labels', () => {
-  it('says uploaded or detected', () => {
-    expect(sourceVerb('upload')).toBe('uploaded')
-    expect(sourceVerb('scan')).toBe('detected')
-    expect(itemOrigin(item(), NOW)).toBe('Docs · uploaded 5 min ago')
-    expect(itemOrigin(item({ source: 'scan' }), NOW)).toBe('Docs · detected 5 min ago')
-    expect(originDescription('scan')).toMatch(/scan/)
+describe('origin and units', () => {
+  it('says where and when an item arrived', () => {
+    expect(itemOrigin(item(), NOW)).toBe('Docs · received 5 min ago')
+  })
+  it('tells a unit (a subfolder) from a loose file', () => {
+    expect(isUnit(item())).toBe(false)
+    expect(isUnit(item({ node: { ...item().node, kind: 'folder' } }))).toBe(true)
+  })
+})
+
+describe('relativeToFolder', () => {
+  it('gives the listing parent of an expanded unit', () => {
+    expect(relativeToFolder('/To sort/Holiday', '/To sort')).toBe('Holiday')
+    expect(relativeToFolder('/To sort/Holiday/Day 1', '/To sort/')).toBe('Holiday/Day 1')
+    expect(relativeToFolder('/Holiday', '/')).toBe('Holiday')
   })
 })
 
 describe('acceptable', () => {
   it('keeps the undecided items that have a suggestion', () => {
-    const sug = { path: '/Admin', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
     const a = item({ suggestion: sug })
     const b = item({ node: { ...item().node, id: 'n2' }, suggestion: sug })
     const c = item({ node: { ...item().node, id: 'n3' } })
@@ -60,7 +69,6 @@ describe('acceptable', () => {
     expect(acceptable([a, b, c], new Set(['s1/n2']))).toEqual([a])
   })
   it('skips the items of read-only spaces', () => {
-    const sug = { path: '/Admin', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
     expect(acceptable([item({ suggestion: sug, read_only: true })], new Set())).toEqual([])
   })
 })

@@ -1,6 +1,6 @@
-// Pure helpers of the inbox ("Inbox" in the UI): labels, relative times, which items can be accepted.
+// Pure helpers of the inbox ("To sort" in the UI): labels, relative times, which items can be accepted.
 
-import type { InboxItem, InboxSource } from '../api/types'
+import type { InboxItem } from '../api/types'
 import { formatDateStyle } from '../i18n'
 import { t } from '../i18n/inbox'
 
@@ -9,15 +9,10 @@ export function inboxKey(item: Pick<InboxItem, 'space_id' | 'node'>): string {
   return `${item.space_id}/${item.node.id}`
 }
 
-/** "3 files to sort · every move can be undone" (the first part is "Nothing to sort" when empty). */
+/** "3 items to sort · every move can be undone" (the first part is "Nothing to sort" when empty). */
 export function inboxSubtitle(count: number): string {
   if (count <= 0) return t('inbox.nothing')
   return t('inbox.subtitle', { count })
-}
-
-/** Verb of the origin: uploads are "uploaded", files found by a scan are "detected". */
-export function sourceVerb(source: InboxSource): 'uploaded' | 'detected' {
-  return source === 'upload' ? 'uploaded' : 'detected'
 }
 
 /** "just now", "5 min ago", "2 h ago", "yesterday", "4 days ago"; a date beyond two weeks. */
@@ -36,15 +31,24 @@ export function relativeTime(iso: string, now = Date.now()): string {
   return formatDateStyle(ts, { dateStyle: 'medium' })
 }
 
-/** "Docs · uploaded 5 min ago" */
-export function itemOrigin(item: Pick<InboxItem, 'space_name' | 'source' | 'added_at'>, now = Date.now()): string {
-  const key = sourceVerb(item.source) === 'uploaded' ? 'inbox.originUploaded' : 'inbox.originDetected'
-  return t(key, { space: item.space_name, when: relativeTime(item.added_at, now) }).trimEnd()
+/** "Docs · received 5 min ago" */
+export function itemOrigin(item: Pick<InboxItem, 'space_name' | 'added_at'>, now = Date.now()): string {
+  return t('inbox.originReceived', { space: item.space_name, when: relativeTime(item.added_at, now) }).trimEnd()
 }
 
-/** What "Why this suggestion?" says about the origin of the file. */
-export function originDescription(source: InboxSource): string {
-  return source === 'upload' ? t('inbox.descUpload') : t('inbox.descScan')
+/** A subfolder of the receiving folder, proposed as one unit that can be expanded. */
+export function isUnit(item: Pick<InboxItem, 'node'>): boolean {
+  return item.node.kind === 'folder'
+}
+
+/**
+ * Path of an entry relative to the receiving folder, as the `parent` of the listing that expands it ("Holiday",
+ * "Holiday/Day 1"). `folder` is the path of the receiving folder ("/" for the root of a space).
+ */
+export function relativeToFolder(nodePath: string, folder: string): string {
+  const base = folder === '/' ? '' : folder.replace(/\/+$/, '')
+  const rel = nodePath.startsWith(`${base}/`) ? nodePath.slice(base.length + 1) : nodePath.replace(/^\/+/, '')
+  return rel
 }
 
 /** The items "Accept all suggestions" would move: those with a suggestion that are still waiting, in a writable space. */

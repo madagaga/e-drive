@@ -82,6 +82,8 @@ const en = {
   // API errors (the `code` of an error answer)
   'apiError.name_taken': 'An item with that name already exists.',
   'apiError.read_only': 'The space is read-only: nothing can be changed in it.',
+  'apiError.receiving_disabled': 'The To sort folder is not turned on.',
+  'apiError.receiving_offline': 'The space of the To sort folder is offline. Try again when it is back.',
   'apiError.remote_gone': 'This share is no longer available.',
   'apiError.remote_unavailable': 'The other e-drive is not reachable. Try again later.',
   'apiError.link_unavailable': 'This link is not available or cannot be added to an e-drive.',
@@ -221,6 +223,8 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'apiError.version_conflict': 'Cet élément a changé entre-temps. Actualisez le dossier et réessayez.',
   'apiError.read_only_share': 'Ce partage est en lecture seule.',
   'apiError.read_only': 'L’espace est en lecture seule : rien ne peut y être modifié.',
+  'apiError.receiving_disabled': 'Le dossier À ranger n’est pas activé.',
+  'apiError.receiving_offline': 'L’espace du dossier À ranger est hors ligne. Réessayez à son retour.',
   'apiError.invalid_name': 'Ce nom n’est pas valide.',
   'apiError.storage_full': 'Le disque est plein.',
   'apiError.invalid_json': 'La requête est mal formée.',

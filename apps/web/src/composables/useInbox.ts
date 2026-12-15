@@ -2,7 +2,7 @@ import { readonly, ref } from 'vue'
 import { getInboxCount } from '../api/spaces'
 import { onUploadDone } from './useUploads'
 
-// Number of files waiting to be sorted, shown as a badge in the sidebar.
+// Number of entries waiting to be sorted in the receiving folder, shown as a badge in the sidebar.
 const count = ref(0)
 let seq = 0
 let installed = false
@@ -18,7 +18,7 @@ export async function refreshInboxCount(): Promise<void> {
   }
 }
 
-/** The badge follows uploads (a file sent to a space root lands in the inbox). Idempotent. */
+/** The badge follows uploads (a file sent to the receiving folder lands in the inbox). Idempotent. */
 export function installInboxRefresh(): void {
   if (installed) return
   installed = true

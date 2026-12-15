@@ -7,6 +7,7 @@ import ToastHost from './components/ToastHost.vue'
 import { installSessionExpiry, useAuth } from './composables/useAuth'
 import { installDuplicatesPolling, stopDuplicatesPolling } from './composables/useDuplicates'
 import { installInboxRefresh, refreshInboxCount } from './composables/useInbox'
+import { loadReceiving } from './composables/useReceiving'
 import { installInstanceStatus, stopInstanceStatus } from './composables/useInstanceStatus'
 import { installNotifications, stopNotifications } from './composables/useNotifications'
 import { clearProfile, loadProfile } from './composables/useProfile'
@@ -64,6 +65,7 @@ watch([status, path], ([s]) => {
 watch(status, (s, old) => {
   if (s === 'authenticated') {
     void loadSpaces()
+    void loadReceiving()
     void loadRemoteDisks()
     void loadProfile()
     installDuplicatesPolling()

@@ -3,11 +3,13 @@ import type {
   CreateSpaceRequest,
   FileVersion,
   FsNode,
+  InboxAcceptResult,
   InboxResult,
   ListNodesResponse,
   MediaDetail,
   MediaInfo,
   MoveNodeRequest,
+  ReceivingFolder,
   ScanStats,
   ScanStatus,
   SearchKind,
@@ -167,8 +169,25 @@ export function listFavorites(signal?: AbortSignal): Promise<SearchResult> {
   return request<SearchResult>('/api/favorites', sig(signal))
 }
 
-export function listInbox(signal?: AbortSignal): Promise<InboxResult> {
-  return request<InboxResult>('/api/inbox', sig(signal))
+/** What waits in the receiving folder, or in its subfolder `parent` (relative to it: a unit being expanded). */
+export function listInbox(parent?: string, signal?: AbortSignal): Promise<InboxResult> {
+  const q = parent ? `?parent=${encodeURIComponent(parent)}` : ''
+  return request<InboxResult>(`/api/inbox${q}`, sig(signal))
+}
+
+export function getReceivingFolder(signal?: AbortSignal): Promise<ReceivingFolder> {
+  return request<ReceivingFolder>('/api/receiving-folder', sig(signal))
+}
+
+export interface ReceivingFolderBody {
+  enabled: boolean
+  space_id?: string
+  path?: string
+  include_subfolders?: boolean
+}
+
+export function setReceivingFolder(body: ReceivingFolderBody): Promise<ReceivingFolder> {
+  return request<ReceivingFolder>('/api/receiving-folder', { method: 'PUT', json: body })
 }
 
 export async function getInboxCount(signal?: AbortSignal): Promise<number> {
@@ -178,12 +197,20 @@ export async function getInboxCount(signal?: AbortSignal): Promise<number> {
 
 const inboxBase = (spaceId: string, nodeId: string) => `${base(spaceId)}/inbox/${encodeURIComponent(nodeId)}`
 
-/** Moves an inbox file to `destination` (its suggestion when omitted); a taken name gets a suffix. */
-export function acceptInboxItem(spaceId: string, nodeId: string, destination?: string): Promise<FsNode> {
-  return request<FsNode>(`${inboxBase(spaceId, nodeId)}/accept`, {
-    method: 'POST',
-    json: destination === undefined ? {} : { destination_path: destination },
-  })
+/**
+ * Moves an inbox entry to `destination` of `destinationSpaceId` (its own space when omitted), or to its suggestion
+ * when no destination is given; a taken name gets a suffix. To another space the answer carries a move job.
+ */
+export function acceptInboxItem(
+  spaceId: string,
+  nodeId: string,
+  destination?: string,
+  destinationSpaceId?: string,
+): Promise<InboxAcceptResult> {
+  const json: Record<string, string> = {}
+  if (destination !== undefined) json.destination_path = destination
+  if (destinationSpaceId !== undefined) json.destination_space_id = destinationSpaceId
+  return request<InboxAcceptResult>(`${inboxBase(spaceId, nodeId)}/accept`, { method: 'POST', json })
 }
 
 export function dismissInboxItem(spaceId: string, nodeId: string): Promise<void> {

@@ -15,18 +15,26 @@ const props = defineProps<{
   /** Source space. */
   spaceId: string
   items: FsNode[]
+  /** Offer the source space too (the inbox sorts into any space, its own included). */
+  includeCurrent?: boolean
+  /** What to do with the chosen destination instead of starting a move job (the inbox accepts the entry itself). */
+  action?: (destSpaceId: string, destSpaceName: string, destination: string) => Promise<void>
 }>()
 const emit = defineEmits<{ close: []; started: [] }>()
 
 const { spaces } = useSpaces()
-const targets = computed(() => spaces.value.filter((s) => s.id !== props.spaceId && s.status === 'active' && !s.read_only))
-const chosen = ref(targets.value[0]?.id ?? '')
+const targets = computed(() => spaces.value.filter((s) => (props.includeCurrent || s.id !== props.spaceId) && s.status === 'active' && !s.read_only))
+const chosen = ref(targets.value.find((s) => s.id === props.spaceId)?.id ?? targets.value[0]?.id ?? '')
 const stage = ref<'space' | 'folder'>('space')
 const target = computed(() => targets.value.find((s) => s.id === chosen.value))
 
 async function move(destination: string): Promise<void> {
   const dest = target.value
   if (!dest) return
+  if (props.action) {
+    await props.action(dest.id, dest.name, destination)
+    return
+  }
   const job = await startMoveJob({
     space_id: props.spaceId,
     paths: props.items.map((i) => i.path),

@@ -18,6 +18,7 @@ import { useRoute } from '../../router/useRoute'
 import CreateSpaceDialog from '../CreateSpaceDialog.vue'
 import Icon from '../Icon.vue'
 import PhotosExclusionsCard from './PhotosExclusionsCard.vue'
+import ReceivingFolderCard from './ReceivingFolderCard.vue'
 import TabHeader from './TabHeader.vue'
 
 const { data, loading, error, reload } = useLoader(listSpaceDiagnostics)
@@ -144,6 +145,7 @@ const items = computed(() => data.value ?? [])
     </footer>
   </article>
 
+  <ReceivingFolderCard />
   <PhotosExclusionsCard />
 
   <CreateSpaceDialog v-if="adding" @close="adding = false" @created="onCreated" />
