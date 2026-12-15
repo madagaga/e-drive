@@ -232,19 +232,9 @@ func (s *Service) execLocked(ctx context.Context, id, logical string, recursive,
 	if err != nil {
 		return domain.ScanStats{}, err
 	}
-	// New files of the root feed the inbox, except during the very first full
-	// scan of a space (adopting an existing disk would flood it): LastScanAt is
-	// only set once a full scan has completed.
-	var seen *rootSnapshot
-	if logical == "" && sp.LastScanAt != nil {
-		seen = s.snapshotRoot(ctx, ns)
-	}
 	stats, err := s.scanner.Run(ctx, sp, drv, ns, scan.Options{
 		Force: force, Path: logical, Shallow: !recursive, StableAfter: s.stableAfter(), Now: s.cfg.Now,
 	})
-	if err == nil && seen != nil {
-		s.inboxScanFound(ctx, sp.ID, ns, seen)
-	}
 	if err == nil && (logical == "" && recursive || stats.Added+stats.Updated+stats.Moved > 0) {
 		// The first full scan of a space is a backfill (adopting a library), later ones are recent arrivals.
 		origin := domain.MediaOriginScan

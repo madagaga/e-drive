@@ -65,6 +65,11 @@ func (gi grantIngester) ValidateUploadOnConflict(ctx context.Context, grantID, p
 	return gi.s.cfg.Files.ValidateUploadOnConflict(ctx, g.SpaceID, parent.path, filename, allowCase, space.OnConflictRename)
 }
 
+// ReceivingTarget refuses: a peer always uploads into its share, it never reaches the receiving folder.
+func (gi grantIngester) ReceivingTarget(context.Context) (string, string, error) {
+	return "", "", fmt.Errorf("an upload to a share names its destination: %w", domain.ErrInvalid)
+}
+
 func (gi grantIngester) Ingest(ctx context.Context, req space.IngestRequest) (space.IngestResult, error) {
 	g, parent, err := gi.resolve(ctx, req.SpaceID, req.ParentPath)
 	if err != nil {

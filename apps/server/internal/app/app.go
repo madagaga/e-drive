@@ -187,6 +187,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Notify:   notifySvc.Notify,
 		Moves:    st,
 		Rehome:   st,
+		Settings: st,
 	}, auth: auth.Config{Store: st, Log: log, Notify: notifySvc.Notify}}
 	for _, opt := range opts {
 		opt(&o)

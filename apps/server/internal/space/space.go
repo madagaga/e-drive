@@ -67,6 +67,8 @@ type Config struct {
 	// for moves between spaces and refused with domain.ErrInvalid when nil.
 	Moves  domain.MoveJobStore
 	Rehome domain.Rehomer
+	// Settings stores the setting of the receiving folder (see receiving.go); without it the feature is unavailable.
+	Settings domain.SettingsStore
 }
 
 // LiveSettings are the scan settings that can change while the server runs.

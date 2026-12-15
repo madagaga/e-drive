@@ -29,6 +29,9 @@ type Suggestion struct {
 	// ReasonCode and ReasonParams are the translatable form of Reason.
 	ReasonCode   string
 	ReasonParams map[string]any
+	// Score ranks suggestions made for the same file in different spaces: the journal rule always outranks the
+	// folder-name rule (1000 + the number of similar moves, else the number of words matched).
+	Score int
 }
 
 // Codes of the reasons of a suggestion.
@@ -155,6 +158,7 @@ func fromJournal(name, nodeUUID string, events []domain.MoveEvent, byUUID map[st
 		ParentUUID: best.UUID, Path: best.Path,
 		Reason:     fmt.Sprintf("%d similar files were moved to %s", bestN, best.Path),
 		ReasonCode: ReasonCodeJournal, ReasonParams: map[string]any{"count": bestN, "path": best.Path},
+		Score: 1000 + bestN,
 	}
 }
 
@@ -182,6 +186,7 @@ func fromFolderNames(name string, folders []domain.FolderRef) *Suggestion {
 		ParentUUID: best.UUID, Path: best.Path,
 		Reason:     fmt.Sprintf("File name matches folder “%s”", path.Base(best.Path)),
 		ReasonCode: ReasonCodeFolderName, ReasonParams: map[string]any{"folder": path.Base(best.Path)},
+		Score: bestLen,
 	}
 }
 

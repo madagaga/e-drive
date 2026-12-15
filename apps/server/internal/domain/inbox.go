@@ -30,10 +30,11 @@ type MoveEvent struct {
 	FromName string
 }
 
-// Sources of an inbox item.
+// Sources of an inbox item. Since the receiving folder (see space.ReceivingConfig) the inbox is the live content of
+// that folder and a row only records a decision, with the source "upload"; "scan" is what rows of older versions say.
 const (
-	InboxSourceUpload = "upload" // uploaded into the root of the space
-	InboxSourceScan   = "scan"   // found in the root of the space by a scan
+	InboxSourceUpload = "upload"
+	InboxSourceScan   = "scan"
 )
 
 // Statuses of an inbox item.
@@ -43,7 +44,8 @@ const (
 	InboxDismissed = "dismissed"
 )
 
-// InboxItem is a file of the root of a space that waits to be sorted.
+// InboxItem is what is recorded about an entry of the receiving folder once the user decided about it (accepted or
+// dismissed). An entry without a row, or with a pending one, waits to be sorted.
 type InboxItem struct {
 	NodeUUID string
 	AddedAt  time.Time
@@ -56,13 +58,6 @@ type InboxItem struct {
 	DecidedAt       *time.Time
 	// FromParent is the folder uuid the file was in when it was accepted (undo target).
 	FromParent string
-}
-
-// InboxEntry is a pending item with its live node, which still is a file of the root.
-type InboxEntry struct {
-	Item InboxItem
-	Node Node
-	Path string // logical path, without leading slash
 }
 
 // FolderRef is a visible folder of a space with its logical path.
@@ -80,12 +75,9 @@ type InboxStore interface {
 	// UpdateInboxItem overwrites the decision fields (status, suggested parent,
 	// reason, decision time, origin folder) of an existing item. ErrNotFound if unknown.
 	UpdateInboxItem(ctx context.Context, it InboxItem) error
-	// ListPendingInbox returns the pending items whose node is a visible file
-	// directly in the root, newest first. Items whose node was deleted or left
-	// the root are dropped from the database on the way.
-	ListPendingInbox(ctx context.Context) ([]InboxEntry, error)
-	// CountPendingInbox is the number of entries ListPendingInbox would return.
-	CountPendingInbox(ctx context.Context) (int, error)
+	// InboxDecisions returns the status (accepted or dismissed) of every node that has been decided, by node uuid.
+	// A node that is not in the map is pending. Items whose node is gone are dropped from the database on the way.
+	InboxDecisions(ctx context.Context) (map[string]string, error)
 	AddMoveEvent(ctx context.Context, ev MoveEvent) error
 	// DeleteLastMoveEvent removes the most recent event of the node with that origin (idempotent).
 	DeleteLastMoveEvent(ctx context.Context, nodeUUID, origin string) error

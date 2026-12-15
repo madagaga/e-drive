@@ -16,18 +16,10 @@ const (
 	qInboxAdd    = `INSERT INTO inbox_items (node_uuid, added_at, source) VALUES (?, ?, ?) ON CONFLICT (node_uuid) DO NOTHING`
 	qInboxGet    = `SELECT ` + inboxColumns + ` FROM inbox_items WHERE node_uuid = ?`
 	qInboxUpdate = `UPDATE inbox_items SET status = ?, suggested_parent = ?, reason = ?, decided_at = ?, from_parent = ? WHERE node_uuid = ?`
-	// qInboxPrune drops the items whose node row is gone (deleted, trashed) and the pending
-	// ones whose node left the root. Tombstoned nodes are kept: a scan may revive them.
-	qInboxPrune = `DELETE FROM inbox_items
-	               WHERE NOT EXISTS (SELECT 1 FROM nodes n WHERE n.uuid = inbox_items.node_uuid)
-	                  OR (status = 'pending' AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.uuid = inbox_items.node_uuid
-	                                                          AND n.parent_id = (SELECT id FROM nodes WHERE parent_id IS NULL)))`
-	inboxPendingFrom = ` FROM inbox_items i JOIN nodes n ON n.uuid = i.node_uuid
-	                     WHERE i.status = 'pending' AND n.kind = 'file' AND n.missing_since IS NULL
-	                       AND n.parent_id = (SELECT id FROM nodes WHERE parent_id IS NULL)`
-	qInboxPending = `SELECT ` + nodeColumnsN + `, i.added_at, i.source` + inboxPendingFrom + ` ORDER BY i.added_at DESC, n.name, n.id`
-	qInboxCount   = `SELECT COUNT(*)` + inboxPendingFrom
-
+	// qInboxPrune drops the rows whose node row is gone (deleted, trashed, moved to another space). Tombstoned nodes
+	// are kept: a scan may revive them.
+	qInboxPrune   = `DELETE FROM inbox_items WHERE NOT EXISTS (SELECT 1 FROM nodes n WHERE n.uuid = inbox_items.node_uuid)`
+	qInboxDecided = `SELECT node_uuid, status FROM inbox_items WHERE status <> 'pending'`
 	qMoveAdd      = `INSERT INTO move_events (node_uuid, from_parent, to_parent, name, ext, origin, created_at, batch_id, from_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	qMoveDelLast  = `DELETE FROM move_events WHERE id = (SELECT MAX(id) FROM move_events WHERE node_uuid = ? AND origin = ?)`
 	qMoveByBatch  = `SELECT id, node_uuid, from_parent, to_parent, name, ext, origin, created_at, batch_id, from_name FROM move_events WHERE batch_id = ? ORDER BY id`
@@ -105,44 +97,28 @@ func (d *SpaceDB) UpdateInboxItem(ctx context.Context, it domain.InboxItem) erro
 	})
 }
 
-// ListPendingInbox implements domain.InboxStore.
-func (d *SpaceDB) ListPendingInbox(ctx context.Context) ([]domain.InboxEntry, error) {
+// InboxDecisions implements domain.InboxStore.
+func (d *SpaceDB) InboxDecisions(ctx context.Context) (map[string]string, error) {
 	if err := d.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, qInboxPrune)
 		return err
 	}); err != nil {
 		return nil, fmt.Errorf("prune inbox: %w", err)
 	}
-	rows, err := d.reader.QueryContext(ctx, qInboxPending)
+	rows, err := d.reader.QueryContext(ctx, qInboxDecided)
 	if err != nil {
-		return nil, fmt.Errorf("list inbox: %w", err)
+		return nil, fmt.Errorf("list inbox decisions: %w", err)
 	}
 	defer rows.Close()
-	var out []domain.InboxEntry
+	out := map[string]string{}
 	for rows.Next() {
-		var (
-			added  int64
-			source string
-		)
-		n, err := scanNode(extraScanner{rows, []any{&added, &source}})
-		if err != nil {
-			return nil, fmt.Errorf("scan inbox entry: %w", err)
+		var uuid, status string
+		if err := rows.Scan(&uuid, &status); err != nil {
+			return nil, fmt.Errorf("scan inbox decision: %w", err)
 		}
-		out = append(out, domain.InboxEntry{
-			Item: domain.InboxItem{NodeUUID: n.UUID, AddedAt: time.Unix(0, added).UTC(), Source: source, Status: domain.InboxPending},
-			Node: n, Path: n.Name, // pending items are directly in the root
-		})
+		out[uuid] = status
 	}
 	return out, rows.Err()
-}
-
-// CountPendingInbox implements domain.InboxStore.
-func (d *SpaceDB) CountPendingInbox(ctx context.Context) (int, error) {
-	var n int
-	if err := d.reader.QueryRowContext(ctx, qInboxCount).Scan(&n); err != nil {
-		return 0, fmt.Errorf("count inbox: %w", err)
-	}
-	return n, nil
 }
 
 // AddMoveEvent implements domain.InboxStore.
