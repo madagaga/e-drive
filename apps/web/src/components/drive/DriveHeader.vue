@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Space, SpaceStatus } from '../../api/types'
-import { sortDir, sortKey, viewMode } from '../../composables/usePrefs'
+import { showHidden, sortDir, sortKey, viewMode } from '../../composables/usePrefs'
 import { t } from '../../i18n/drive'
 import { sortLabel } from '../../lib/driveSort'
 import { allSpacesUrl, driveUrl } from '../../router/routes'
@@ -24,6 +24,7 @@ const emit = defineEmits<{
   new: [e: MouseEvent]
   rescan: []
   sort: [e: MouseEvent]
+  toggleHidden: []
 }>()
 </script>
 
@@ -54,6 +55,9 @@ const emit = defineEmits<{
       <button type="button" class="btn" aria-haspopup="menu" @click="emit('sort', $event)">
         {{ sortLabel(sortKey) }}
         <Icon :name="sortDir === 'asc' ? 'arrowUp' : 'arrowDown'" :size="14" />
+      </button>
+      <button type="button" class="btn" :aria-pressed="showHidden" :class="{ on: showHidden }" @click="emit('toggleHidden')">
+        <Icon :name="showHidden ? 'eye' : 'hide'" :size="16" />{{ t('drive.showHidden') }}
       </button>
       <div class="seg" role="group" :aria-label="t('drive.layout')">
         <button type="button" :aria-label="t('drive.grid')" :aria-pressed="viewMode === 'grid'" @click="viewMode = 'grid'">
@@ -126,6 +130,11 @@ h1 {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.btn.on {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
 }
 .seg {
   display: flex;

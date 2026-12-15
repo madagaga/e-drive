@@ -18,20 +18,22 @@ const nodeColumnsN = `n.id, n.uuid, n.parent_id, n.kind, n.name, n.size, n.mtime
 // nameSearchSQL and contentSearchSQL build the search statements; kind is "" or a condition on n
 // built from constants (never from user input).
 func nameSearchSQL(kind string) string {
-	return `SELECT ` + nodeColumnsN + `, bm25(nodes_fts), '',
+	return maskedTree + ` SELECT ` + nodeColumnsN + `, bm25(nodes_fts), '',
 	          EXISTS (SELECT 1 FROM favorites f WHERE f.node_uuid = n.uuid)
 	        FROM nodes_fts JOIN nodes n ON n.id = nodes_fts.rowid
-	        WHERE nodes_fts MATCH ? AND n.missing_since IS NULL AND n.masked_at IS NULL ` + kind + `
+	        WHERE nodes_fts MATCH ? AND n.missing_since IS NULL AND n.masked_at IS NULL
+	          AND n.parent_id NOT IN (SELECT id FROM masked_tree) ` + kind + `
 	        ORDER BY bm25(nodes_fts), n.name, n.id LIMIT ? OFFSET ?`
 }
 
 // contentSearchSQL ranks the files whose extracted text matches. snippet() wraps the matching
 // words in control characters (0x02/0x03), which the extraction strips from the text itself.
 func contentSearchSQL(kind string) string {
-	return `SELECT ` + nodeColumnsN + `, bm25(node_fts), snippet(node_fts, 0, char(2), char(3), '…', 14),
+	return maskedTree + ` SELECT ` + nodeColumnsN + `, bm25(node_fts), snippet(node_fts, 0, char(2), char(3), '…', 14),
 	          EXISTS (SELECT 1 FROM favorites f WHERE f.node_uuid = n.uuid)
 	        FROM node_fts JOIN node_text t ON t.rowid = node_fts.rowid JOIN nodes n ON n.uuid = t.node_uuid
-	        WHERE node_fts MATCH ? AND t.status = 'done' AND n.missing_since IS NULL AND n.masked_at IS NULL ` + kind + `
+	        WHERE node_fts MATCH ? AND t.status = 'done' AND n.missing_since IS NULL AND n.masked_at IS NULL
+	          AND n.parent_id NOT IN (SELECT id FROM masked_tree) ` + kind + `
 	        ORDER BY bm25(node_fts), n.name, n.id LIMIT ? OFFSET ?`
 }
 
@@ -66,9 +68,9 @@ const (
 	qFavInsert = `INSERT INTO favorites (node_uuid, created_at) VALUES (?, ?) ON CONFLICT (node_uuid) DO NOTHING`
 	qFavDelete = `DELETE FROM favorites WHERE node_uuid = ?`
 	qFavNode   = `SELECT 1 FROM nodes WHERE uuid = ? AND parent_id IS NOT NULL AND missing_since IS NULL`
-	qFavList   = `SELECT ` + nodeColumnsN + `, f.created_at
+	qFavList   = maskedTree + ` SELECT ` + nodeColumnsN + `, f.created_at
 	              FROM favorites f JOIN nodes n ON n.uuid = f.node_uuid
-	              WHERE n.missing_since IS NULL AND n.masked_at IS NULL AND n.parent_id IS NOT NULL
+	              WHERE n.missing_since IS NULL AND n.masked_at IS NULL AND n.parent_id IS NOT NULL AND n.parent_id NOT IN (SELECT id FROM masked_tree)
 	              ORDER BY f.created_at DESC, n.name, n.id`
 	qFavIn = `SELECT n.uuid FROM nodes n JOIN favorites f ON f.node_uuid = n.uuid
 	          WHERE n.parent_id = ? AND n.missing_since IS NULL`

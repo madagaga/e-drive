@@ -1,8 +1,10 @@
 import { ref, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 import { ApiError, describeError } from '../../api/client'
+import { maskNodes, unmaskNodes } from '../../api/duplicates'
 import { addFavorite, createFolder, moveNode, removeFavorite, restoreTrashItem, scanSpace, trashNode } from '../../api/spaces'
 import type { FsNode, TrashItem } from '../../api/types'
 import { t } from '../../i18n/drive'
+import { canFlagHidden, hideAction } from '../../lib/hidden'
 import { BATCH_CONCURRENCY, mapLimit } from '../../lib/mapLimit'
 import { applyClick, clearSelection, emptySelection, type Selection } from '../../lib/selection'
 import { pushToast } from '../useToasts'
@@ -37,6 +39,15 @@ export function allFavorite(targets: readonly FsNode[]): boolean {
   return targets.length > 0 && targets.every((n) => n.favorite)
 }
 
+/** Sets or clears the hidden flag of the nodes, 1000 at a time (the most the API takes). */
+async function setHidden(spaceId: string, nodes: readonly FsNode[], hide: boolean): Promise<void> {
+  const refs = nodes.map((n) => ({ space_id: spaceId, node_id: n.id }))
+  for (let i = 0; i < refs.length; i += 1000) {
+    const chunk = refs.slice(i, i + 1000)
+    await (hide ? maskNodes(chunk) : unmaskNodes(chunk))
+  }
+}
+
 /** The actions on the selection (favourite, rename, move, trash, new folder, rescan) and the dialog that asks for them. */
 export function useDriveOperations(ctx: DriveContext) {
   const dialog = ref<DialogState>(null)
@@ -60,6 +71,38 @@ export function useDriveOperations(ctx: DriveContext) {
     else if (changed.size > 0) {
       pushToast(add ? t('drive.favAdded', { count: changed.size }) : t('drive.favRemoved'))
     }
+  }
+
+  /** Hides the selection, or shows it again when it is all hidden. The files stay where they are; Undo reverts it. */
+  async function toggleHidden(): Promise<void> {
+    const action = hideAction(ctx.selectedNodes.value)
+    if (!action) return
+    const hide = action === 'hide'
+    const spaceId = ctx.spaceId()
+    const targets = ctx.selectedNodes.value.filter((n) => canFlagHidden(n) && (n.hidden === true) === !hide)
+    if (targets.length === 0) return
+    try {
+      await setHidden(spaceId, targets, hide)
+    } catch (e) {
+      pushToast(describeError(e), { kind: 'error' })
+      return
+    }
+    ctx.sel.value = clearSelection()
+    await ctx.load(true)
+    const undo = async (): Promise<void> => {
+      try {
+        await setHidden(spaceId, targets, !hide)
+      } catch (e) {
+        pushToast(describeError(e), { kind: 'error' })
+        return
+      }
+      if (ctx.spaceId() === spaceId) await ctx.load(true)
+    }
+    const first = targets[0]?.name ?? ''
+    const message = hide
+      ? targets.length === 1 ? t('drive.hidden', { name: first }) : t('drive.hiddenMany', { count: targets.length })
+      : targets.length === 1 ? t('drive.unhidden', { name: first }) : t('drive.unhiddenMany', { count: targets.length })
+    pushToast(message, { timeout: 10_000, action: { label: t('common.undo'), run: undo } })
   }
 
   function startRename(): void {
@@ -167,5 +210,5 @@ export function useDriveOperations(ctx: DriveContext) {
     }
   }
 
-  return { dialog, scanning, toggleFavorite, startRename, startMove, doNewFolder, doRename, doMove, trashSelected, rescan }
+  return { dialog, scanning, toggleFavorite, toggleHidden, startRename, startMove, doNewFolder, doRename, doMove, trashSelected, rescan }
 }

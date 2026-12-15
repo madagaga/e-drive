@@ -344,36 +344,60 @@ func (s *Service) open(ctx context.Context, id string) (domain.Space, storage.Dr
 // ListNodes lists the indexed children of the folder at p, without looking at
 // the disk (see Browse).
 func (s *Service) ListNodes(ctx context.Context, id, p string) ([]domain.Node, error) {
-	nodes, _, _, err := s.listNodes(ctx, id, p)
+	nodes, _, _, _, err := s.listNodes(ctx, id, p, false, true)
 	return nodes, err
 }
 
-// listNodes also returns the store and the folder node (for the favourites of the listing).
-func (s *Service) listNodes(ctx context.Context, id, p string) ([]domain.Node, domain.NodeStore, domain.Node, error) {
+// listNodes also returns the store and the folder node (for the favourites of the listing), and the uuids of the
+// hidden nodes it kept. Nodes flagged as hidden are left out unless includeFlagged is set; dotfiles (a name that
+// starts with ".", derived from the name, never stored) are left out unless includeDot is set.
+func (s *Service) listNodes(ctx context.Context, id, p string, includeFlagged, includeDot bool) ([]domain.Node, map[string]bool, domain.NodeStore, domain.Node, error) {
 	logical, err := NormalizePath(p)
 	if err != nil {
-		return nil, nil, domain.Node{}, err
+		return nil, nil, nil, domain.Node{}, err
 	}
 	if reserved(logical) {
-		return nil, nil, domain.Node{}, fmt.Errorf("the %s folder is reserved: %w", scan.VaultDir, domain.ErrInvalid)
+		return nil, nil, nil, domain.Node{}, fmt.Errorf("the %s folder is reserved: %w", scan.VaultDir, domain.ErrInvalid)
 	}
 	sp, err := s.cfg.Spaces.GetSpace(ctx, id)
 	if err != nil {
-		return nil, nil, domain.Node{}, err
+		return nil, nil, nil, domain.Node{}, err
 	}
 	ns, err := s.cfg.Nodes.For(ctx, sp)
 	if err != nil {
-		return nil, nil, domain.Node{}, err
+		return nil, nil, nil, domain.Node{}, err
 	}
 	cur, err := scan.Lookup(ctx, ns, logical)
 	if err != nil {
-		return nil, nil, domain.Node{}, err
+		return nil, nil, nil, domain.Node{}, err
 	}
 	if cur.Kind != domain.KindFolder {
-		return nil, nil, domain.Node{}, fmt.Errorf("%q is not a folder: %w", p, domain.ErrInvalid)
+		return nil, nil, nil, domain.Node{}, fmt.Errorf("%q is not a folder: %w", p, domain.ErrInvalid)
 	}
-	nodes, err := ns.ListVisibleChildren(ctx, cur.ID) // masked files are hidden from the drive
-	return nodes, ns, cur, err
+	nodes, masked, err := ns.ListVisibleChildren(ctx, cur.ID, includeFlagged) // flagged nodes are hidden from the drive
+	if err != nil {
+		return nil, nil, nil, domain.Node{}, err
+	}
+	hidden := masked
+	if !includeDot {
+		kept := nodes[:0]
+		for _, n := range nodes {
+			if !domain.IsDotName(n.Name) {
+				kept = append(kept, n)
+			}
+		}
+		nodes = kept
+	} else if includeFlagged {
+		for _, n := range nodes {
+			if domain.IsDotName(n.Name) {
+				if hidden == nil {
+					hidden = map[string]bool{}
+				}
+				hidden[n.UUID] = true
+			}
+		}
+	}
+	return nodes, hidden, ns, cur, nil
 }
 
 // SetFavorite marks the node with that uuid as a favourite of the space. Favourites

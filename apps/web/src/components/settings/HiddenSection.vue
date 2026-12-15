@@ -90,7 +90,7 @@ async function show(h: HiddenItem): Promise<void> {
         <li v-for="h in items" :key="key(h)" class="row">
           <span class="thumb">
             <NodeThumb v-if="h.media" :space-id="h.space_id" :node-id="h.id" :media="h.media" />
-            <FileIcon v-else :name="h.name" size="sm" />
+            <FileIcon v-else :name="h.name" :folder="h.kind === 'folder'" size="sm" />
           </span>
           <span class="info">
             <span class="name" :title="h.name">{{ h.name }}</span>

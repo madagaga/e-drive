@@ -3,6 +3,7 @@ import type { FsNode } from '../../api/types'
 import { t } from '../../i18n/drive'
 import { sortLabel } from '../../lib/driveSort'
 import { opensInline } from '../../lib/fileTypes'
+import { hideAction } from '../../lib/hidden'
 import { exclusionState } from '../../lib/photoExclusions'
 import { joinPath } from '../../lib/paths'
 import { applyClick, clearSelection, focusOnly } from '../../lib/selection'
@@ -17,6 +18,7 @@ export interface MenuActions {
   openNode: (n: FsNode) => void
   downloadNode: (n: FsNode) => void
   toggleFavorite: () => void
+  toggleHidden: () => void
   startRename: () => void
   startMove: () => void
   trashSelected: () => void
@@ -89,6 +91,8 @@ export function useDriveMenus(
     items.push({ id: 'move', label: t('menu.moveTo'), icon: 'folderMove', disabled: writeDisabled() })
     items.push({ id: 'moveSpace', label: t('menu.moveToSpace'), icon: 'folderMove', disabled: writeDisabled() })
     if (one?.kind === 'folder') items.push(photosEntry(joinPath(ctx.path(), one.name), false))
+    const hiding = hideAction(targets)
+    if (hiding) items.push({ id: hiding, label: hiding === 'hide' ? t('menu.hide') : t('menu.unhide'), icon: hiding === 'hide' ? 'hide' : 'eye' })
     items.push({ id: 'trash', label: t('menu.trash'), icon: 'trash', hint: t('menu.keyDelete'), danger: true, disabled: writeDisabled(), separator: true })
     return items
   }
@@ -114,6 +118,10 @@ export function useDriveMenus(
         break
       case 'favorite':
         actions.toggleFavorite()
+        break
+      case 'hide':
+      case 'unhide':
+        actions.toggleHidden()
         break
       case 'versions':
         if (one?.kind === 'file') actions.setDialog({ kind: 'versions', node: one })
