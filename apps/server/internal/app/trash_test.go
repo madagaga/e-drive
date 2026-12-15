@@ -573,9 +573,13 @@ func TestTrashAcrossVolumesFallsBackToCopy(t *testing.T) {
 		t.Fatalf("copied content: %q", b)
 	}
 	// Single file too.
-	f, err := core.Spaces.Trash(ctx, s.ID, "f3.txt")
+	var copied int64
+	f, err := core.Spaces.Trash(space.WithProgress(ctx, func(n int64) { copied += n }), s.ID, "f3.txt")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if copied != int64(len("content 3")) {
+		t.Fatalf("progress reported %d bytes", copied)
 	}
 	if b, _ := os.ReadFile(filepath.Join(e.state, "spaces-data", s.ID, "trash", f.ID, "f3.txt")); string(b) != "content 3" {
 		t.Fatalf("copied file: %q", b)

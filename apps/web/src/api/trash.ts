@@ -1,13 +1,21 @@
 import { describeError, request } from './client'
+import { startTrashJobs } from './jobs'
 import type { Schemas } from './schema'
-import { chunk, TRASH_BATCH, type TrashRef } from '../lib/trash'
+import { purgeTrashItem, restoreTrashItem } from './spaces'
+import { awaitJob } from '../composables/useJobs'
+import { SYNC_MAX, type TrashRef } from '../lib/trash'
 
 /** A trashed item with the space it belongs to. */
 export type TrashEntry = Schemas['TrashEntry']
 export type TrashPage = Schemas['TrashPage']
 export type TrashFailure = Schemas['TrashFailure']
-export type TrashBatchResult = Schemas['TrashBatchResult']
 export type SkippedSpace = Schemas['SkippedSpace']
+
+/** The outcome of a restore or a purge of several items. */
+export interface TrashBatchResult {
+  done: number
+  failed: TrashFailure[]
+}
 
 export interface TrashQuery {
   /** Only the trash of this space. */
@@ -26,40 +34,42 @@ export function listAllTrash(q: TrashQuery = {}, signal?: AbortSignal): Promise<
   return request<TrashPage>(`/api/trash${qs ? `?${qs}` : ''}`, signal ? { signal } : {})
 }
 
-// The server takes at most TRASH_BATCH items per request: a bigger selection goes in chunks. A request that fails
-// as a whole (network, server) turns into one failure per item of its chunk, so the caller always gets an outcome.
-async function inChunks(url: string, refs: readonly TrashRef[]): Promise<TrashBatchResult> {
+// A few items go through the one-item routes and answer at once. More are a background job on the server, which is
+// awaited here (the Activity panel shows it meanwhile): the callers that need the outcome of a small undo keep
+// working, and the views that handle big selections start the job themselves (see startTrashJobs) and move on.
+async function apply(op: 'restore' | 'purge', refs: readonly TrashRef[]): Promise<TrashBatchResult> {
   const out: TrashBatchResult = { done: 0, failed: [] }
-  for (const part of chunk(refs, TRASH_BATCH)) {
-    try {
-      const res = await request<TrashBatchResult>(url, { method: 'POST', json: { items: part } })
-      out.done += res.done
-      out.failed.push(...res.failed)
-    } catch (e) {
-      const error = describeError(e)
-      for (const r of part) out.failed.push({ space_id: r.space_id, trash_id: r.trash_id, error })
+  if (refs.length <= SYNC_MAX) {
+    for (const r of refs) {
+      try {
+        await (op === 'restore' ? restoreTrashItem(r.space_id, r.trash_id) : purgeTrashItem(r.space_id, r.trash_id))
+        out.done++
+      } catch (e) {
+        out.failed.push({ space_id: r.space_id, trash_id: r.trash_id, error: describeError(e) })
+      }
     }
+    return out
+  }
+  try {
+    for (const started of await startTrashJobs(op, refs)) {
+      const job = await awaitJob(started)
+      out.done += job.result.done
+      out.failed.push(...job.result.failures)
+      // A job that did not go through its list (canceled, failed, interrupted) leaves the rest undone.
+      if (job.status !== 'done') out.failed.push({ space_id: refs[0]?.space_id ?? '', error: job.error || job.status })
+    }
+  } catch (e) {
+    out.failed.push({ space_id: refs[0]?.space_id ?? '', error: describeError(e) })
   }
   return out
 }
 
-/** Restores trashed items, from any space; one request per 1000 items. */
+/** Restores trashed items, from any space. */
 export function restoreTrashItems(refs: readonly TrashRef[]): Promise<TrashBatchResult> {
-  return inChunks('/api/trash/restore', refs)
+  return apply('restore', refs)
 }
 
-/** Deletes trashed items for good, from any space; one request per 1000 items. */
+/** Deletes trashed items for good, from any space. */
 export function purgeTrashItems(refs: readonly TrashRef[]): Promise<TrashBatchResult> {
-  return inChunks('/api/trash/purge', refs)
-}
-
-export interface EmptyAllResult {
-  purged: number
-  failed: TrashFailure[]
-  skipped_spaces: SkippedSpace[]
-}
-
-/** Empties the trash of every space, or of `spaceId` only. */
-export function emptyAllTrash(spaceId?: string): Promise<EmptyAllResult> {
-  return request<EmptyAllResult>('/api/trash/empty', { method: 'POST', json: spaceId ? { space_id: spaceId } : {} })
+  return apply('purge', refs)
 }

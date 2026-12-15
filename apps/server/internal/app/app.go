@@ -25,6 +25,7 @@ import (
 	"e-drive/internal/federation"
 	edhttp "e-drive/internal/http"
 	"e-drive/internal/importer"
+	"e-drive/internal/jobs"
 	"e-drive/internal/licenses"
 	"e-drive/internal/links"
 	"e-drive/internal/media"
@@ -58,8 +59,10 @@ type Core struct {
 	Text   *doctext.Service
 	Albums *albums.Service
 	Dedup  *dedup.Service
-	Links  *links.Service
-	Audit  *audit.Log
+	// Jobs runs the long actions (bulk duplicate decisions, bulk trash operations) in the background.
+	Jobs  *jobs.Runner
+	Links *links.Service
+	Audit *audit.Log
 	// Settings are the runtime-editable settings; Admin builds the diagnostics of the settings page.
 	Settings *settings.Service
 	Admin    *admin.Service
@@ -240,6 +243,8 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 			MaxDaysFn: set.LinkMaxDays,
 		}),
 	}
+	core.Jobs = jobs.New(jobs.Config{Store: st, Log: log, Now: o.space.Now})
+	core.registerJobs()
 	uc := update.Config{
 		Version: o.version, ImageVersion: cfg.ImageVersion, StateDir: cfg.StateDir, Override: cfg.BinaryOverride,
 		Enabled: set.UpdateCheck, Log: log, Now: o.space.Now, Notify: notifySvc.Notify,
@@ -362,6 +367,7 @@ func (c *Core) Maintain(ctx context.Context) {
 		c.log.Info("audit events purged", "count", n)
 	}
 	c.Notify.Maintain(ctx)
+	c.Jobs.Prune(ctx)
 	if err := c.Spaces.PruneMoves(ctx); err != nil {
 		c.log.Warn("move job purge failed", "err", err)
 	}
@@ -432,6 +438,7 @@ const linkPurgeAfter = 90 * 24 * time.Hour
 
 // Close closes all databases.
 func (c *Core) Close() error {
+	c.Jobs.Close()        // a running job stops and is marked interrupted
 	c.Backup.Close()      // a running backup is canceled before the databases close
 	c.Spaces.CloseMoves() // running moves between spaces stop (they are resumed at the next start)
 	c.Federation.Close()  // running copies stop
@@ -453,7 +460,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 	}
 	return edhttp.NewHandler(edhttp.Deps{
 		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
-		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup,
+		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup, Jobs: c.Jobs,
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
 		Federation: c.Federation, FederationMaxUpload: c.Settings.MaxUploadSize,
@@ -478,6 +485,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 	}
 	log.Info("instance ready", "instance_id", inst.ID, "version", version)
 
+	if err := core.Jobs.Start(ctx); err != nil {
+		return fmt.Errorf("start the job runner: %w", err)
+	}
 	if err := core.Spaces.ResumeMoves(ctx); err != nil {
 		log.Warn("resuming the interrupted moves failed", "err", err)
 	}

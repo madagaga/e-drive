@@ -460,8 +460,9 @@ paths:
       operationId: restoreTrashItems
       summary: Restore many trashed items, from any space
       description: |
-        Restores the items one after the other (same rules as `restoreTrashItem`). A failure never stops the batch:
-        the items that could not be restored are listed in `failed`. At most 1000 items per request (400 otherwise).
+        Starts a background job (kind `trash.restore`) that restores the items one after the other (same rules as
+        `restoreTrashItem`). A failure never stops the job: the items that could not be restored are listed in the
+        `failures` of its result. At most 5000 items per request (400 otherwise).
       requestBody:
         required: true
         content:
@@ -473,12 +474,14 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/CsrfRejected"
-        "200":
-          description: How many items were processed successfully, and the failures.
+        "202":
+          description: The job. Follow it with `getJob` or `listJobs`.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TrashBatchResult"
+                $ref: "#/components/schemas/Job"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "400":
           $ref: "#/components/responses/BadRequest"
         "500":
@@ -487,7 +490,7 @@ paths:
     post:
       operationId: purgeTrashItems
       summary: Permanently delete many trashed items, from any space
-      description: Same contract as `restoreTrashItems`, deleting for good. At most 1000 items per request.
+      description: Same contract as `restoreTrashItems` (job kind `trash.purge`), deleting for good. At most 5000 items per request.
       requestBody:
         required: true
         content:
@@ -499,12 +502,14 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/CsrfRejected"
-        "200":
-          description: How many items were deleted, and the failures.
+        "202":
+          description: The job. Follow it with `getJob` or `listJobs`.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TrashBatchResult"
+                $ref: "#/components/schemas/Job"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "400":
           $ref: "#/components/responses/BadRequest"
         "500":
@@ -514,9 +519,9 @@ paths:
       operationId: emptyAllTrash
       summary: Empty the trash of every space (or of one)
       description: |
-        Permanently deletes every trashed item of the active spaces, or only of `space_id`. Spaces that are not
-        active are reported in `skipped_spaces` and left alone; a space whose emptying stopped on an error is listed
-        in `failed` (without `trash_id`).
+        Starts a background job (kind `trash.empty`) that permanently deletes every trashed item of the active
+        spaces, or only of `space_id`. Spaces that are not active are reported in the `skipped_spaces` of its result
+        and left alone; a space whose emptying stopped on an error is listed in `failures` (without `trash_id`).
       requestBody:
         required: false
         content:
@@ -532,26 +537,86 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/CsrfRejected"
+        "202":
+          description: The job. Follow it with `getJob` or `listJobs`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/jobs:
+    get:
+      operationId: listJobs
+      summary: Recent and active background jobs
+      description: |
+        The jobs that are queued or running, and the finished ones kept for a few days, newest first. The result of a
+        job carries `has_undo` instead of the undo list (use `getJob` for it). The front end polls this route only
+        while a job is active.
+      responses:
         "200":
-          description: What was purged.
+          description: The jobs.
           content:
             application/json:
               schema:
                 type: object
-                required: [purged, failed, skipped_spaces]
+                required: [items]
                 properties:
-                  purged:
-                    type: integer
-                  failed:
+                  items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/TrashFailure"
-                  skipped_spaces:
-                    type: array
-                    items:
-                      $ref: "#/components/schemas/SkippedSpace"
+                      $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: getJob
+      summary: One background job, with its undo list
+      responses:
+        "200":
+          description: The job. Its `result.undo` lists the trash items that put back what a duplicates job trashed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/jobs/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: cancelJob
+      summary: Cancel a background job
+      description: |
+        A queued job is canceled at once; a running one stops at its next item (what it already did stays done, and
+        its result still lists it). 409 when the job is already finished.
+      responses:
+        "202":
+          description: The job. Cancellation of a running job is asynchronous, so poll the job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/Internal"
   /api/search:
@@ -2881,8 +2946,8 @@ paths:
       description: |
         For each exact group that matches the filters, keeps the suggested original and moves the other copies to the
         trash, with the same checks as `keepDuplicates`. With `dry_run` nothing is touched and the answer is the
-        preview to confirm (`groups`, `files` and `bytes` that would be handled). A real run handles at most `limit`
-        groups (default 100, at most 500): call again while `remaining` is positive and files were trashed.
+        preview to confirm (`groups`, `files` and `bytes` that would be handled). A real run starts a background job
+        (kind `duplicates.apply`) that handles every matching group; its result lists the trashed files for an undo.
       requestBody:
         content:
           application/json:
@@ -2896,21 +2961,25 @@ paths:
                   type: string
                 dry_run:
                   type: boolean
-                limit:
-                  type: integer
-                  minimum: 1
-                  maximum: 500
       responses:
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/CsrfRejected"
         "200":
-          description: The preview or the outcome.
+          description: The preview (`dry_run`).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/BatchResult"
+        "202":
+          description: The job of a real run. Follow it with `getJob` or `listJobs`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "400":
           $ref: "#/components/responses/BadRequest"
         "500":
@@ -7127,16 +7196,95 @@ components:
           type: string
         code:
           type: string
-    TrashBatchResult:
+    Job:
       type: object
-      required: [done, failed]
+      description: |
+        A long action run in the background, one at a time. `kind` is `duplicates.apply`, `trash.restore`,
+        `trash.purge` or `trash.empty`. `interrupted` means a restart ended the job (it is not resumed).
+      required: [id, kind, status, progress, result, created_at, started_at, finished_at]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, done, failed, canceled, interrupted]
+        progress:
+          $ref: "#/components/schemas/JobProgress"
+        result:
+          $ref: "#/components/schemas/JobResult"
+        error:
+          type: string
+          description: Why the job failed (status `failed`).
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, "null"]
+          format: date-time
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+    JobProgress:
+      type: object
+      description: Items and bytes done out of the total (0 when the total is not known).
+      required: [done, total, bytes_done, bytes_total]
       properties:
         done:
           type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+        bytes_done:
+          type: integer
+          format: int64
+        bytes_total:
+          type: integer
+          format: int64
+    JobResult:
+      type: object
+      description: What a job did so far; it is also kept when the job fails or is canceled.
+      required: [done, groups, bytes, failed, failures, skipped_spaces, has_undo, undo_truncated]
+      properties:
+        done:
+          type: integer
+          description: Items processed (files trashed, items restored or purged).
+        groups:
+          type: integer
+          description: Duplicate groups handled (`duplicates.apply`).
+        bytes:
+          type: integer
+          format: int64
         failed:
+          type: integer
+        failures:
           type: array
+          description: The first failures (at most 50).
           items:
             $ref: "#/components/schemas/TrashFailure"
+        skipped_spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+        has_undo:
+          type: boolean
+          description: The job trashed files that `restoreTrashItems` can put back.
+        undo_truncated:
+          type: boolean
+          description: More files were trashed than the undo list holds (5000).
+        undo:
+          type: array
+          description: Only in `getJob`. The trash items to give to `restoreTrashItems` to undo the job.
+          items:
+            type: object
+            required: [space_id, trash_id]
+            properties:
+              space_id:
+                type: string
+              trash_id:
+                type: string
     TrashItem:
       type: object
       required: [id, node_id, original_path, name, is_dir, size, trashed_at, purge_after]
@@ -7373,7 +7521,8 @@ components:
           description: Size of the trashed files; the disk space is freed when the trash is emptied.
     BatchResult:
       type: object
-      required: [groups, files, bytes, failed, remaining, trashed]
+      description: The preview of applying the suggestions.
+      required: [groups, files, bytes]
       properties:
         groups:
           type: integer
@@ -7382,15 +7531,6 @@ components:
         bytes:
           type: integer
           format: int64
-        failed:
-          type: integer
-        remaining:
-          type: integer
-          description: Matching groups left after this call.
-        trashed:
-          type: array
-          items:
-            $ref: "#/components/schemas/TrashedCopy"
     HiddenItem:
       type: object
       required: [space_id, space_name, id, name, kind, path, size, masked_at, media]

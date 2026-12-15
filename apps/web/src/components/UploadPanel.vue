@@ -119,10 +119,7 @@ function statusText(it: UploadItem): string {
 <style scoped>
 /* Not ".panel": AppShell's scoped .panel would also match this root element. */
 .upload-panel {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  z-index: 90;
+  pointer-events: auto;
   width: min(380px, calc(100vw - 32px));
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);

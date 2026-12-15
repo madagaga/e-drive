@@ -18,6 +18,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"e-drive/internal/domain"
+	"e-drive/internal/fsutil"
 	"e-drive/internal/inbox"
 	"e-drive/internal/scan"
 	"e-drive/internal/storage"
@@ -57,14 +58,13 @@ const (
 )
 
 const (
-	someFailedText   = " files could not be moved"
-	interruptedText  = "interrupted by a restart and could not be resumed: "
-	moveListedJobs   = 100
-	moveKeepFor      = 30 * 24 * time.Hour
-	moveFlushEvery   = 2 * time.Second
-	moveMaxSuffix    = 10000
-	moveNotifyKind   = "move"
-	moveHashBufBytes = 256 << 10
+	someFailedText  = " files could not be moved"
+	interruptedText = "interrupted by a restart and could not be resumed: "
+	moveListedJobs  = 100
+	moveKeepFor     = 30 * 24 * time.Hour
+	moveFlushEvery  = 2 * time.Second
+	moveMaxSuffix   = 10000
+	moveNotifyKind  = "move"
 )
 
 // CrossMoveRequest asks to move entries of one space into a folder of another.
@@ -738,23 +738,10 @@ func (r *moveRun) copyVersions(ctx context.Context, ident domain.NodeIdentity, d
 }
 
 func copyLocalFile(ctx context.Context, from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
 	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(out, ctxReader{ctx, in})
-	if cerr := out.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return fsutil.CopyFile(ctx, from, to, fsutil.Options{Overwrite: true})
 }
 
 // journal records the move of a file the user chose in the move journal of the destination space, so that it feeds
@@ -836,7 +823,7 @@ func hashFile(ctx context.Context, drv storage.Driver, p string, size int64) (st
 	}
 	defer rc.Close()
 	h := blake3.New(32, nil)
-	n, err := io.CopyBuffer(h, ctxReader{ctx, rc}, make([]byte, moveHashBufBytes))
+	n, err := fsutil.Copy(ctx, h, rc, nil)
 	if err != nil {
 		return "", fmt.Errorf("read %q: %w", p, err)
 	}

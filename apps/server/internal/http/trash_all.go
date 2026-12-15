@@ -4,17 +4,19 @@ import (
 	"fmt"
 	nethttp "net/http"
 	"strconv"
-	"strings"
 
 	"e-drive/internal/domain"
+	"e-drive/internal/jobs"
 	"e-drive/internal/space"
 )
 
 func (d Deps) registerUnifiedTrash(mux *nethttp.ServeMux) {
 	mux.HandleFunc("GET /api/trash", d.listAllTrash)
-	mux.HandleFunc("POST /api/trash/restore", d.restoreTrashItems)
-	mux.HandleFunc("POST /api/trash/purge", d.purgeTrashItems)
-	mux.HandleFunc("POST /api/trash/empty", d.emptyAllTrash)
+	if d.Jobs != nil {
+		mux.HandleFunc("POST /api/trash/restore", d.bulkTrash(jobs.KindTrashRestore))
+		mux.HandleFunc("POST /api/trash/purge", d.bulkTrash(jobs.KindTrashPurge))
+		mux.HandleFunc("POST /api/trash/empty", d.emptyAllTrash)
+	}
 }
 
 type trashEntryJSON struct {
@@ -23,29 +25,10 @@ type trashEntryJSON struct {
 	SpaceName string `json:"space_name"`
 }
 
-type trashFailureJSON struct {
-	SpaceID string `json:"space_id"`
-	TrashID string `json:"trash_id,omitempty"`
-	Error   string `json:"error"`
-	Code    string `json:"code,omitempty"`
-}
-
 func toSkippedSpacesJSON(in []space.SkippedSpace) []skippedJSON {
 	out := make([]skippedJSON, 0, len(in))
 	for _, s := range in {
 		out = append(out, skippedJSON{ID: s.SpaceID, Name: s.SpaceName, Status: s.Reason})
-	}
-	return out
-}
-
-func toTrashFailuresJSON(in []space.TrashFailure) []trashFailureJSON {
-	out := make([]trashFailureJSON, 0, len(in))
-	for _, f := range in {
-		msg := f.Err.Error()
-		if i := strings.Index(msg, "\n"); i >= 0 {
-			msg = msg[:i]
-		}
-		out = append(out, trashFailureJSON{SpaceID: f.SpaceID, TrashID: f.TrashID, Error: msg, Code: errorCode(f.Err)})
 	}
 	return out
 }
@@ -82,40 +65,26 @@ type trashRefsBody struct {
 	} `json:"items"`
 }
 
-func (b trashRefsBody) refs() []space.TrashRef {
-	out := make([]space.TrashRef, 0, len(b.Items))
-	for _, it := range b.Items {
-		out = append(out, space.TrashRef{SpaceID: it.SpaceID, TrashID: it.TrashID})
+// bulkTrash starts a job that applies a kind of operation (restore or purge) to the given items.
+func (d Deps) bulkTrash(kind string) nethttp.HandlerFunc {
+	return func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		var body trashRefsBody
+		if !d.decode(w, r, &body, false) {
+			return
+		}
+		if len(body.Items) == 0 || len(body.Items) > space.MaxTrashBatch {
+			d.fail(w, r, fmt.Errorf("items must hold between 1 and %d trash items: %w", space.MaxTrashBatch, domain.ErrInvalid))
+			return
+		}
+		p := jobs.TrashParams{Items: make([]jobs.TrashRef, 0, len(body.Items))}
+		for _, it := range body.Items {
+			p.Items = append(p.Items, jobs.TrashRef{SpaceID: it.SpaceID, TrashID: it.TrashID})
+		}
+		d.startJob(w, r, kind, p)
 	}
-	return out
 }
 
-func (d Deps) bulkTrash(w nethttp.ResponseWriter, r *nethttp.Request, do func(refs []space.TrashRef) ([]space.TrashFailure, error)) {
-	var body trashRefsBody
-	if !d.decode(w, r, &body, false) {
-		return
-	}
-	refs := body.refs()
-	failed, err := do(refs)
-	if err != nil && len(failed) == 0 {
-		d.fail(w, r, err)
-		return
-	}
-	writeJSON(w, nethttp.StatusOK, map[string]any{"done": len(refs) - len(failed), "failed": toTrashFailuresJSON(failed)})
-}
-
-func (d Deps) restoreTrashItems(w nethttp.ResponseWriter, r *nethttp.Request) {
-	d.bulkTrash(w, r, func(refs []space.TrashRef) ([]space.TrashFailure, error) {
-		return d.Spaces.RestoreTrashItems(r.Context(), refs)
-	})
-}
-
-func (d Deps) purgeTrashItems(w nethttp.ResponseWriter, r *nethttp.Request) {
-	d.bulkTrash(w, r, func(refs []space.TrashRef) ([]space.TrashFailure, error) {
-		return d.Spaces.PurgeTrashItems(r.Context(), refs)
-	})
-}
-
+// emptyAllTrash starts a job that empties the trash of every space, or of the one given.
 func (d Deps) emptyAllTrash(w nethttp.ResponseWriter, r *nethttp.Request) {
 	var body struct {
 		SpaceID string `json:"space_id"`
@@ -123,12 +92,5 @@ func (d Deps) emptyAllTrash(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if !d.decode(w, r, &body, true) {
 		return
 	}
-	res, err := d.Spaces.EmptyAllTrash(r.Context(), body.SpaceID)
-	if err != nil {
-		d.fail(w, r, err)
-		return
-	}
-	writeJSON(w, nethttp.StatusOK, map[string]any{
-		"purged": res.Purged, "failed": toTrashFailuresJSON(res.Failed), "skipped_spaces": toSkippedSpacesJSON(res.Skipped),
-	})
+	d.startJob(w, r, jobs.KindTrashEmpty, jobs.EmptyParams{SpaceID: body.SpaceID})
 }

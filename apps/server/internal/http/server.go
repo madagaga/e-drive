@@ -41,6 +41,7 @@ type Deps struct {
 	Albums  AlbumService    // optional: enables /api/albums
 
 	Duplicates DuplicatesService // optional: enables /api/duplicates and /api/hidden
+	Jobs       JobService        // optional: enables /api/jobs and runs the bulk trash and duplicates actions in the background
 	Links      LinkService       // optional: enables /api/links and the public pages under /p/
 	Audit      *audit.Log        // optional: records the security events and enables /api/audit
 
@@ -96,6 +97,9 @@ func NewHandler(d Deps) nethttp.Handler {
 	}
 	if d.Albums != nil {
 		d.registerAlbums(mux)
+	}
+	if d.Jobs != nil {
+		d.registerJobs(mux)
 	}
 	if d.Duplicates != nil {
 		d.registerDuplicates(mux)

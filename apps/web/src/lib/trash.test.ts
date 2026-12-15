@@ -9,8 +9,8 @@ describe('chunk', () => {
     expect(chunk([], 2)).toEqual([])
   })
   it('defaults to the server limit', () => {
-    const parts = chunk(Array.from({ length: 2500 }, (_, i) => i))
-    expect(parts.map((p) => p.length)).toEqual([1000, 1000, 500])
+    const parts = chunk(Array.from({ length: 12000 }, (_, i) => i))
+    expect(parts.map((p) => p.length)).toEqual([5000, 5000, 2000])
   })
 })
 

@@ -249,8 +249,9 @@ export interface paths {
         put?: never;
         /**
          * Restore many trashed items, from any space
-         * @description Restores the items one after the other (same rules as `restoreTrashItem`). A failure never stops the batch:
-         *     the items that could not be restored are listed in `failed`. At most 1000 items per request (400 otherwise).
+         * @description Starts a background job (kind `trash.restore`) that restores the items one after the other (same rules as
+         *     `restoreTrashItem`). A failure never stops the job: the items that could not be restored are listed in the
+         *     `failures` of its result. At most 5000 items per request (400 otherwise).
          */
         post: operations["restoreTrashItems"];
         delete?: never;
@@ -270,7 +271,7 @@ export interface paths {
         put?: never;
         /**
          * Permanently delete many trashed items, from any space
-         * @description Same contract as `restoreTrashItems`, deleting for good. At most 1000 items per request.
+         * @description Same contract as `restoreTrashItems` (job kind `trash.purge`), deleting for good. At most 5000 items per request.
          */
         post: operations["purgeTrashItems"];
         delete?: never;
@@ -290,11 +291,77 @@ export interface paths {
         put?: never;
         /**
          * Empty the trash of every space (or of one)
-         * @description Permanently deletes every trashed item of the active spaces, or only of `space_id`. Spaces that are not
-         *     active are reported in `skipped_spaces` and left alone; a space whose emptying stopped on an error is listed
-         *     in `failed` (without `trash_id`).
+         * @description Starts a background job (kind `trash.empty`) that permanently deletes every trashed item of the active
+         *     spaces, or only of `space_id`. Spaces that are not active are reported in the `skipped_spaces` of its result
+         *     and left alone; a space whose emptying stopped on an error is listed in `failures` (without `trash_id`).
          */
         post: operations["emptyAllTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recent and active background jobs
+         * @description The jobs that are queued or running, and the finished ones kept for a few days, newest first. The result of a
+         *     job carries `has_undo` instead of the undo list (use `getJob` for it). The front end polls this route only
+         *     while a job is active.
+         */
+        get: operations["listJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        /** One background job, with its undo list */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a background job
+         * @description A queued job is canceled at once; a running one stops at its next item (what it already did stays done, and
+         *     its result still lists it). 409 when the job is already finished.
+         */
+        post: operations["cancelJob"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1671,8 +1738,8 @@ export interface paths {
          * Apply the suggested choice to the exact groups
          * @description For each exact group that matches the filters, keeps the suggested original and moves the other copies to the
          *     trash, with the same checks as `keepDuplicates`. With `dry_run` nothing is touched and the answer is the
-         *     preview to confirm (`groups`, `files` and `bytes` that would be handled). A real run handles at most `limit`
-         *     groups (default 100, at most 500): call again while `remaining` is positive and files were trashed.
+         *     preview to confirm (`groups`, `files` and `bytes` that would be handled). A real run starts a background job
+         *     (kind `duplicates.apply`) that handles every matching group; its result lists the trashed files for an undo.
          */
         post: operations["applySuggestions"];
         delete?: never;
@@ -4482,9 +4549,58 @@ export interface components {
             error: string;
             code?: string;
         };
-        TrashBatchResult: {
+        /**
+         * @description A long action run in the background, one at a time. `kind` is `duplicates.apply`, `trash.restore`,
+         *     `trash.purge` or `trash.empty`. `interrupted` means a restart ended the job (it is not resumed).
+         */
+        Job: {
+            id: string;
+            kind: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "done" | "failed" | "canceled" | "interrupted";
+            progress: components["schemas"]["JobProgress"];
+            result: components["schemas"]["JobResult"];
+            /** @description Why the job failed (status `failed`). */
+            error?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        /** @description Items and bytes done out of the total (0 when the total is not known). */
+        JobProgress: {
+            /** Format: int64 */
             done: number;
-            failed: components["schemas"]["TrashFailure"][];
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            bytes_done: number;
+            /** Format: int64 */
+            bytes_total: number;
+        };
+        /** @description What a job did so far; it is also kept when the job fails or is canceled. */
+        JobResult: {
+            /** @description Items processed (files trashed, items restored or purged). */
+            done: number;
+            /** @description Duplicate groups handled (`duplicates.apply`). */
+            groups: number;
+            /** Format: int64 */
+            bytes: number;
+            failed: number;
+            /** @description The first failures (at most 50). */
+            failures: components["schemas"]["TrashFailure"][];
+            skipped_spaces: components["schemas"]["SkippedSpace"][];
+            /** @description The job trashed files that `restoreTrashItems` can put back. */
+            has_undo: boolean;
+            /** @description More files were trashed than the undo list holds (5000). */
+            undo_truncated: boolean;
+            /** @description Only in `getJob`. The trash items to give to `restoreTrashItems` to undo the job. */
+            undo?: {
+                space_id: string;
+                trash_id: string;
+            }[];
         };
         TrashItem: {
             /**
@@ -4650,15 +4766,12 @@ export interface components {
              */
             freed_bytes: number;
         };
+        /** @description The preview of applying the suggestions. */
         BatchResult: {
             groups: number;
             files: number;
             /** Format: int64 */
             bytes: number;
-            failed: number;
-            /** @description Matching groups left after this call. */
-            remaining: number;
-            trashed: components["schemas"]["TrashedCopy"][];
         };
         HiddenItem: {
             space_id: string;
@@ -5874,18 +5987,19 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many items were processed successfully, and the failures. */
-            200: {
+            /** @description The job. Follow it with `getJob` or `listJobs`. */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TrashBatchResult"];
+                    "application/json": components["schemas"]["Job"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["Internal"];
         };
     };
@@ -5902,18 +6016,19 @@ export interface operations {
             };
         };
         responses: {
-            /** @description How many items were deleted, and the failures. */
-            200: {
+            /** @description The job. Follow it with `getJob` or `listJobs`. */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TrashBatchResult"];
+                    "application/json": components["schemas"]["Job"];
                 };
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["Internal"];
         };
     };
@@ -5933,22 +6048,97 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What was purged. */
+            /** @description The job. Follow it with `getJob` or `listJobs`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The jobs. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        purged: number;
-                        failed: components["schemas"]["TrashFailure"][];
-                        skipped_spaces: components["schemas"]["SkippedSpace"][];
+                        items: components["schemas"]["Job"][];
                     };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. Its `result.undo` lists the trash items that put back what a duplicates job trashed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    cancelJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. Cancellation of a running job is asynchronous, so poll the job. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["Internal"];
         };
     };
@@ -8182,12 +8372,11 @@ export interface operations {
                     type?: "all" | "photos" | "documents";
                     space?: string;
                     dry_run?: boolean;
-                    limit?: number;
                 };
             };
         };
         responses: {
-            /** @description The preview or the outcome. */
+            /** @description The preview (`dry_run`). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8196,9 +8385,19 @@ export interface operations {
                     "application/json": components["schemas"]["BatchResult"];
                 };
             };
+            /** @description The job of a real run. Follow it with `getJob` or `listJobs`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["Internal"];
         };
     };

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"e-drive/internal/domain"
+	"e-drive/internal/fsutil"
 	"e-drive/internal/scan"
 	"e-drive/internal/storage"
 )
@@ -170,7 +170,7 @@ func (s *Service) moveToTrash(ctx context.Context, src, itemDir, name string) er
 	if !errors.Is(err, ErrCrossDevice) {
 		return err
 	}
-	if err := copyTree(ctx, src, dst); err != nil {
+	if err := fsutil.CopyTree(ctx, src, dst, fsutil.Options{Sync: true, KeepMtime: true, Progress: ProgressFrom(ctx)}); err != nil {
 		_ = os.RemoveAll(dst)
 		return fmt.Errorf("copy to the trash: %w", err)
 	}
@@ -178,75 +178,6 @@ func (s *Service) moveToTrash(ctx context.Context, src, itemDir, name string) er
 		// The trash holds a complete copy: keep it and report the leftovers.
 		s.cfg.Log.Warn("original not fully removed after copying to the trash; a scan will re-index what is left", "path", src, "err", err)
 	}
-	return nil
-}
-
-// copyTree copies a file or a folder recursively, streaming and fsyncing every
-// file. Entries that are neither regular files nor folders (after following
-// symlinks to files) are skipped.
-func copyTree(ctx context.Context, src, dst string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	fi, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if fi.IsDir() {
-		if err := os.Mkdir(dst, 0o750); err != nil {
-			return err
-		}
-		des, err := os.ReadDir(src)
-		if err != nil {
-			return err
-		}
-		for _, de := range des {
-			if err := copyTree(ctx, filepath.Join(src, de.Name()), filepath.Join(dst, de.Name())); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if !fi.Mode().IsRegular() {
-		return nil
-	}
-	return copyFile(ctx, src, dst, fi)
-}
-
-type ctxReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (c ctxReader) Read(p []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.r.Read(p)
-}
-
-func copyFile(ctx context.Context, src, dst string, fi fs.FileInfo) (err error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := out.Close(); err == nil {
-			err = cerr
-		}
-	}()
-	if _, err = io.Copy(out, ctxReader{ctx, in}); err != nil {
-		return err
-	}
-	if err = out.Sync(); err != nil {
-		return err
-	}
-	_ = os.Chtimes(dst, fi.ModTime(), fi.ModTime()) // best effort: keep the modification time
 	return nil
 }
 
@@ -498,6 +429,10 @@ func (s *Service) PurgeTrashItem(ctx context.Context, id, trashID string) error 
 // EmptyTrash permanently deletes every item of the trash of a space and
 // returns how many were purged.
 func (s *Service) EmptyTrash(ctx context.Context, id string) (int, error) {
+	return s.emptyTrash(ctx, id, BulkProgress{})
+}
+
+func (s *Service) emptyTrash(ctx context.Context, id string, p BulkProgress) (int, error) {
 	sp, ns, err := s.trashStore(ctx, id)
 	if err != nil {
 		return 0, err
@@ -508,12 +443,25 @@ func (s *Service) EmptyTrash(ctx context.Context, id string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if p.Total != nil {
+		var bytes int64
+		for _, it := range items {
+			bytes += it.Size
+		}
+		p.Total(len(items), bytes)
+	}
 	n := 0
 	for _, it := range items {
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
 		if err := s.purge(ctx, sp.ID, ns, it); err != nil {
 			return n, err
 		}
 		n++
+		if p.Item != nil {
+			p.Item(it.Size)
+		}
 	}
 	return n, nil
 }

@@ -9,6 +9,7 @@ import { installDuplicatesPolling, stopDuplicatesPolling } from './composables/u
 import { installInboxRefresh, refreshInboxCount } from './composables/useInbox'
 import { loadReceiving } from './composables/useReceiving'
 import { installInstanceStatus, stopInstanceStatus } from './composables/useInstanceStatus'
+import { installJobs, stopJobs } from './composables/useJobs'
 import { installNotifications, stopNotifications } from './composables/useNotifications'
 import { clearProfile, loadProfile } from './composables/useProfile'
 import { loadRemoteDisks } from './composables/useRemoteDisks'
@@ -73,9 +74,11 @@ watch(status, (s, old) => {
     installDuplicatesPolling()
     installInstanceStatus()
     installNotifications()
+    installJobs()
   } else {
     stopDuplicatesPolling()
     stopInstanceStatus()
+    stopJobs()
     stopNotifications()
     clearProfile()
   }

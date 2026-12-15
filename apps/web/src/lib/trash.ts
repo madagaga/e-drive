@@ -1,7 +1,10 @@
 // Pure logic of the unified trash view (selection, bulk results, labels).
 
 /** The server takes at most this many items per bulk request. */
-export const TRASH_BATCH = 1000
+export const TRASH_BATCH = 5000
+
+/** Up to this many items, a restore or a purge goes through the one-item routes and answers at once; above, it is a job. */
+export const SYNC_MAX = 10
 
 export interface TrashRef {
   space_id: string

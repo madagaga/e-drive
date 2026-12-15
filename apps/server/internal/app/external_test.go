@@ -29,6 +29,9 @@ func (e env) openWith(t testing.TB, opts ...Option) *Core {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
+	if err := core.Jobs.Start(context.Background()); err != nil {
+		t.Fatalf("start jobs: %v", err)
+	}
 	t.Cleanup(func() { core.Close() })
 	return core
 }
