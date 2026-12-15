@@ -1,0 +1,130 @@
+# Changelog
+
+All notable changes to e-drive are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-15
+
+First release. e-drive is a self-hosted alternative to Google Drive and Google Photos for one person, shipped as a
+Docker image (`ghcr.io/madagaga/e-drive`, linux/amd64 and linux/arm64) and as a single server binary.
+
+### Drive
+
+- Browse the folders you mount under `/data/<name>` as spaces; your files stay plain files and e-drive writes nothing in
+  them.
+- Resumable uploads, rename, move, trash, restore, file versions and favourites.
+- All spaces can be shown together in one combined Drive root.
+- Move files and folders from one space to another; they keep their identity (links, albums, favourites).
+- Archive and hide items; both lists live in a Settings tab.
+- Large folders stay fast: the grid and the list only render what is on screen, and archive, activity and notification
+  lists load as you scroll.
+- Storage usage is computed from the space indexes instead of the disk fill.
+
+### Photos and albums
+
+- Timeline by date with a lightbox, previews of HEIC and RAW pictures, Live Photos and videos.
+- Filters on the timeline (including by camera) and exclusions to keep chosen folders out of Photos.
+- Albums, and a virtual album can be applied as a real folder (and undone).
+- Archive from the selection bar and the lightbox.
+- Thumbnail cache usage and a cleanup action in Settings.
+
+### Duplicates
+
+- Finds exact copies and visually similar pictures, with a suggested copy to keep in each group.
+- Adjustable similarity threshold; similar groups are recomputed when it changes.
+- Nothing is deleted without confirmation, and large or similar-picture trash actions ask for an extra confirmation.
+- New duplicate groups are announced in the notification bell.
+
+### To sort (receiving folder)
+
+- Optional receiving folder that collects uploads (for example from a phone), with a first-run set-up screen.
+- A To sort inbox with a suggested destination for each item, accept-all, and undo for moves within a space.
+- Uploads can be routed to the receiving folder.
+
+### Sharing links
+
+- Public links to a file or a folder, with expiry, password and download limit, and view-only links.
+- Folder links are confined to the shared folder.
+- Activity log for public links.
+
+### Federation between e-drives
+
+- Share a folder or a disk with another e-drive instance; the shared disk appears like a space on the recipient's side.
+- The recipient can browse, view and download, and copy files into a local space.
+- Shares can be revoked at any time; ended shares can be removed from the history.
+- Requests between instances are signed; copy jobs survive a restart.
+- Sharing over plain http on a private network is possible with `EDRIVE_FEDERATION_ALLOW_HTTP`.
+
+### Import
+
+- Import wizard with a dry run first: from a public link, from the import folder, or from a USB drive plugged into the
+  server (see the deployment guide).
+- Google Takeout (Photos and Drive) keeps dates, places and albums; duplicates are skipped.
+- Folders are imported with their structure, with a preview of the folders that will be created.
+
+### Backup
+
+- Nightly consistent copies of all databases, with a "Copy now" button; the last 7 are kept by default.
+- Optional rsync backup in dated snapshots to another disk or machine, with a restore of a file or folder from the UI.
+- `edrive restore` command to bring a database back from a copy.
+
+### Search
+
+- Search by name and inside documents (PDF, Office, text) with full-text search.
+
+### Settings and admin
+
+- First-run setup wizard: account, spaces, basics and next steps.
+- Single account with mandatory two-factor authentication (TOTP) and recovery codes.
+- Notification bell for backup failures, available updates and new duplicate groups.
+- Audit log, session list and password change.
+- Sign-in works with password managers and one-time-code autofill.
+- Settings > System > About lists the third-party licences.
+
+### Updates
+
+- Settings > System > Updates reports the server binary, the Docker image and the mobile app channels.
+- One-click update of the server binary from GitHub releases (checksum verified), with an automatic fallback to the
+  image binary after three failed starts, and a button to go back to the image binary.
+- The daily update check can be turned off (`EDRIVE_UPDATE_CHECK=false` or the setting).
+- Each release publishes `edrive-linux-arm64`, `edrive-linux-amd64`, `release.json`, SPDX SBOMs and the third-party
+  notices.
+
+See [docs/upgrading.md](docs/upgrading.md).
+
+### Security
+
+- Hardened server: idle timeouts, safe access log flushing, reserved `.vault` folder protected from reads, Windows file
+  names handled.
+- Built with Go 1.26.12 for the `net/http` security fixes; the image upgrades Alpine packages (musl CVE fix).
+- Security checklist with the tests and manual steps for each control: [docs/security-checklist.md](docs/security-checklist.md).
+- Free software under AGPL-3.0 with all third-party licences listed.
+
+### Accessibility and languages
+
+- Web interface in English and French, switchable in the settings.
+- Many server messages (notifications, alerts, API errors, import reports) are translated through codes and parameters.
+- Audited against WCAG 2.2 AA with automated axe and contrast checks; see [docs/accessibility.md](docs/accessibility.md).
+
+### Performance
+
+- The embedded web UI is served with cache headers and ETag revalidation.
+- Thumbnails of duplicate groups are precomputed, stale lightbox requests are aborted and batch actions have bounded
+  concurrency.
+- Designed for small machines; tested under Docker with `--cpus=1 --memory=1g`.
+
+### API
+
+- The HTTP API is described by a hand-written OpenAPI file, `api/openapi.yaml`; the web types are generated from it and
+  checked in CI.
+
+### Known limitations
+
+- There is no mobile app yet; an Android app is planned.
+- e-drive has not been validated on real Raspberry Pi hardware; it was tested under Docker with
+  `--cpus=1 --memory=1g`.
+- Some server texts that include a low-level error message (for example a failed move or an archive that could not be
+  deleted) stay in English in the French interface.
+- When the two halves of a Live Photo are moved to different spaces, they lose their link.
