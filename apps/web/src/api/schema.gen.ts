@@ -2322,11 +2322,12 @@ export interface paths {
         put?: never;
         /**
          * Start an import, or a simulation
-         * @description Imports files from outside e-drive: archives (`.zip`, `.tgz`), folders and plain files of the import folder
+         * @description Imports files from outside e-drive: archives (`.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`/`.tbz2`), folders and plain files of the import folder
          *     (where the host mounts its drives), or files downloaded from public https addresses. A plain file, or a
          *     download whose name is not that of an archive, is imported as one file; a folder is imported with its
-         *     structure under the destination folder. One job runs at a time (`409`). Archives are read without being
-         *     extracted to disk; every file enters the space through the normal write path of the space. An archive or
+         *     structure under the destination folder. One job runs at a time (`409`). Archives are read as a stream
+         *     without being unpacked to disk (the format is recognized by the content, not the name; `.tar.xz` and
+         *     `.tar.zst` are not supported); every file enters the space through the normal write path of the space. An archive or
          *     a folder laid out like a Google Takeout (a top `Takeout/` folder, or `Google Photos/` or `Google Drive/`
          *     folders, or the Takeout index page) is recognized per archive and gets the Google treatment: Google Photos
          *     and Google Drive go to their own destination, the JSON sidecars are matched to their media and stored in the
@@ -2338,6 +2339,17 @@ export interface paths {
          *     Addresses are checked when the job connects (private, loopback and link-local addresses are refused, also
          *     after a redirection): such a job ends `failed`. The mode `drive` (Google Drive over OAuth) is not available
          *     yet and is refused with `400`.
+         *
+         *     Source `upload`: archives (zip, tar, tar.gz, tar.bz2) uploaded beforehand with `uploadImportArchive` (a
+         *     Google Takeout downloaded in the browser). The job reads each one directly, as a stream, exactly like an
+         *     archive of the import folder (same path checks, link and device refusal, entry, size and ratio limits):
+         *     nothing is unpacked to disk. Their contents are imported into the destination space; the archive itself is
+         *     not kept (to store an archive as a file, upload it as a file in a space). Uploaded archives are deleted when
+         *     the job finishes, fails or is canceled; after a simulation they stay (a real import needs them) until they
+         *     are imported, discarded or a week old. An interrupted job keeps them so that it can be resumed, a failed or
+         *     canceled one cannot be resumed (`404`: upload the archives again). An archive with too many entries or a
+         *     bomb is refused and the job ends `failed`; an entry with an unsafe path, a link or a device is skipped and
+         *     reported.
          */
         post: operations["startImport"];
         delete?: never;
@@ -2366,6 +2378,52 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload an archive to import
+         * @description Streams an archive (the request body, as it is: `application/octet-stream`) to a temporary folder of the
+         *     state folder. It is imported by an `upload` import, not stored as a file (to store an archive, upload it as a
+         *     file in a space). Supported: zip, tar, tar.gz, tar.bz2, recognized by their content (xz and zstd are
+         *     refused). `Content-Length` should be sent: the free space of the disk is checked before the body is read.
+         *     The archive is refused when it is larger than `max_upload` of `getImports`, when its name does not end in
+         *     `.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2` or `.tbz2`, or when it is not a readable archive. Use the returned `id` in `uploads` of an `upload` import source. Recorded
+         *     as `import.upload`. The transfer is not resumable: upload it again after an interruption.
+         */
+        post: operations["uploadImportArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/uploads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard an uploaded archive
+         * @description Removes an uploaded archive that was not imported. `409` while a job reads it.
+         */
+        delete: operations["deleteImportUpload"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4596,10 +4654,10 @@ export interface components {
         };
         ImportSource: {
             /**
-             * @description `folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `drive`: Google Drive over OAuth, not available yet (refused with 400).
+             * @description `folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `upload`: archives (zip, tar, tar.gz, tar.bz2) uploaded with `uploadImportArchive`. `drive`: Google Drive over OAuth, not available yet (refused with 400).
              * @enum {string}
              */
-            kind: "folder" | "url" | "drive";
+            kind: "folder" | "url" | "upload" | "drive";
             /**
              * @description Folder mode: the import folder, the only one that is read.
              * @enum {string}
@@ -4609,6 +4667,19 @@ export interface components {
             paths?: string[];
             /** @description URL mode: direct download links to a file or an archive (not a web page). https only unless `EDRIVE_IMPORT_ALLOW_HTTP` is set; a Dropbox share link (`dl=0`) is turned into its direct download. */
             urls?: string[];
+            /** @description Upload mode: ids returned by `uploadImportArchive`. */
+            uploads?: string[];
+        };
+        ImportUpload: {
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Bytes stored.
+             */
+            size: number;
+            /** Format: date-time */
+            created_at: string;
         };
         ImportRules: {
             /** @description Space id that receives Google Photos; empty means Google Photos is not imported. */
@@ -4752,7 +4823,7 @@ export interface components {
         ImportJob: {
             id: string;
             /** @enum {string} */
-            mode: "folder" | "url" | "drive";
+            mode: "folder" | "url" | "upload" | "drive";
             dry_run: boolean;
             status: components["schemas"]["ImportStatus"];
             /** Format: date-time */
@@ -4801,6 +4872,11 @@ export interface components {
                  * @description Largest file a download accepts, in bytes.
                  */
                 max_download: number;
+                /**
+                 * Format: int64
+                 * @description Largest zip archive an upload accepts, in bytes (the same limit as `max_download`).
+                 */
+                max_upload: number;
                 /** @description Google Drive over OAuth (mode A); false, it needs an OAuth client of your own and is not implemented yet. */
                 drive_available: boolean;
             };
@@ -8906,6 +8982,62 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    uploadImportArchive: {
+        parameters: {
+            query: {
+                /** @description File name of the archive (`.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`/`.tbz2`); any folder in it is dropped. */
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportUpload"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteImportUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     cancelImport: {

@@ -19,7 +19,14 @@ import { translateServer } from '../i18n/server'
 import { formatSize } from './format'
 
 /** The ways an import can start; "drive" (Google Drive over OAuth) is shown but not available. */
-export type SourceChoice = 'folder' | 'url' | 'drive'
+export type SourceChoice = 'folder' | 'url' | 'upload' | 'drive'
+
+/** An archive the browser sent to the server, waiting for the import (Schemas['ImportUpload']). */
+export interface UploadedArchive {
+  id: string
+  name: string
+  size: number
+}
 
 export interface ImportForm {
   mode: Exclude<SourceChoice, 'drive'>
@@ -27,6 +34,8 @@ export interface ImportForm {
   selected: string[]
   /** Addresses, one per line. */
   urls: string
+  /** Archives uploaded from this computer (upload mode). */
+  uploads: UploadedArchive[]
   /** Id of the destination space. */
   space: string
   /** Destination folder inside the space, without a leading slash; '' is the root of the space. */
@@ -39,6 +48,7 @@ export function defaultForm(): ImportForm {
     mode: 'folder',
     selected: [],
     urls: '',
+    uploads: [],
     space: '',
     folder: '',
     deleteArchives: false,
@@ -85,8 +95,12 @@ export function validateFolder(p: string): string | null {
 }
 
 /** The first problem of the source (step "Source"), null when it can be used. */
-export function validateImportSource(f: ImportForm, allowHttp: boolean): string | null {
-  if (f.mode === 'folder') {
+export function validateImportSource(f: ImportForm, allowHttp: boolean, uploading = false): string | null {
+  if (f.mode === 'upload') {
+    if (uploading) return t('imports.uploadPending')
+    if (f.uploads.length === 0) return t('imports.uploadNeeded')
+    if (f.uploads.length > MAX_SOURCES) return t('imports.maxUploads', { max: MAX_SOURCES })
+  } else if (f.mode === 'folder') {
     if (f.selected.length === 0) return t('imports.chooseItems')
     if (f.selected.length > MAX_SOURCES) return t('imports.maxItems', { max: MAX_SOURCES })
   } else {
@@ -110,9 +124,14 @@ export function validateImportDestination(f: ImportForm): string | null {
   return null
 }
 
-/** True for the path of an archive (zip, tgz): the only thing an import may delete. */
+/** The archive formats the server reads, by extension (it checks the content too): zip, tar, tar.gz, tar.bz2. */
+export const ARCHIVE_NAME = /\.(zip|tar|tgz|tar\.gz|tbz2|tar\.bz2)$/i
+/** The ccept of a file input for archives. */
+export const ARCHIVE_ACCEPT = '.zip,.tar,.tgz,.tar.gz,.tbz2,.tar.bz2'
+
+/** True for the path of an archive (zip, tar, tgz, tar.gz, tbz2, tar.bz2): the only thing an import may delete. */
 export function isArchivePath(p: string): boolean {
-  return /\.(zip|tgz|tar\.gz)$/i.test(p)
+  return ARCHIVE_NAME.test(p)
 }
 
 /** True when the import reads archives from the import folder. */
@@ -140,7 +159,9 @@ export function buildRequest(f: ImportForm, dryRun: boolean): ImportRequest {
     source:
       mode === 'folder'
         ? { kind: 'folder', root: 'import', paths: [...f.selected] }
-        : { kind: 'url', urls: parseUrls(f.urls) },
+        : mode === 'upload'
+          ? { kind: 'upload', uploads: f.uploads.map((u) => u.id) }
+          : { kind: 'url', urls: parseUrls(f.urls) },
     rules: {
       photos_space: f.space,
       photos_folder: folder,
@@ -388,4 +409,18 @@ export function durationLabel(seconds: number): string {
   if (s >= 3600) return t('imports.durationHours', { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) })
   if (s >= 60) return t('imports.durationMinutes', { m: Math.floor(s / 60), s: s % 60 })
   return t('imports.durationSeconds', { s })
+}
+// ---- Uploads ----------------------------------------------------------------------------------
+
+/** The first problem of a file picked for upload (not an archive, larger than the server accepts), null when it can be sent. */
+export function validateArchiveFile(file: Pick<File, 'name' | 'size'>, maxUpload: number): string | null {
+  if (!ARCHIVE_NAME.test(file.name)) return t('imports.notArchive', { name: file.name })
+  if (maxUpload > 0 && file.size > maxUpload) return t('imports.archiveTooLarge', { name: file.name, max: formatSize(maxUpload) })
+  return null
+}
+
+/** The share of an upload that is sent, 0-100 (0 while the size is unknown). */
+export function uploadPercent(sent: number, total: number): number {
+  if (total <= 0) return 0
+  return Math.min(100, Math.max(0, Math.floor((sent * 100) / total)))
 }

@@ -19,6 +19,8 @@ type SourceSpec struct {
 	Paths []string `json:"paths,omitempty"`
 	// URLs (url mode): public addresses of archives.
 	URLs []string `json:"urls,omitempty"`
+	// Uploads (upload mode): ids of archives uploaded with Service.SaveUpload.
+	Uploads []string `json:"uploads,omitempty"`
 }
 
 // maxSources bounds the archives of one job.

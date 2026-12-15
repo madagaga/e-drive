@@ -268,7 +268,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	core.Import = importer.New(importer.Config{
 		Store: st, Spaces: importSpaces{spaces: spaceSvc, store: st, nodes: nodes, drivers: o.space.Drivers}, Albums: core.Albums,
 		Audit: core.Audit, Notify: notifySvc.Notify, StateDir: cfg.StateDir, ImportDir: cfg.ImportDir, AllowHTTP: cfg.ImportAllowHTTP,
-		MaxDownload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
+		MaxDownload: cfg.ImportMaxDownload, MaxUpload: cfg.ImportMaxDownload, Log: log, Now: o.space.Now,
 	})
 	core.Federation = federation.New(federation.Config{
 		Store: st, Links: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Media: mediaSvc,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
-import { cancelImport, getImport, getImports, startImport, type ImportJob } from '../api/imports'
+import { cancelImport, deleteImportUpload, getImport, getImports, startImport, type ImportJob } from '../api/imports'
 import { listSpaces } from '../api/spaces'
 import Icon from '../components/Icon.vue'
 import ImportRemoteShare from '../components/ImportRemoteShare.vue'
@@ -46,7 +46,8 @@ const runJob = shallowRef<ImportJob | null>(null)
 
 const allowHttp = computed(() => data.value?.settings.allow_http ?? false)
 const running = computed(() => data.value?.running ?? null)
-const sourceProblem = computed(() => validateImportSource(form, allowHttp.value))
+const uploading = ref(false)
+const sourceProblem = computed(() => validateImportSource(form, allowHttp.value, uploading.value))
 const destinationProblem = computed(() => validateImportDestination(form))
 
 function resetForm(): void {
@@ -122,7 +123,15 @@ function openWizard(): void {
   wizard.value = true
 }
 
+/** Archives uploaded for an import that never started stay on the server disk: discard them. */
+function discardUploads(): void {
+  if (run.value !== null) return // the server removes them when the job ends
+  for (const u of form.uploads) void deleteImportUpload(u.id).catch(() => undefined)
+  form.uploads = []
+}
+
 function closeWizard(): void {
+  discardUploads()
   wizard.value = false
   check.value = checkJob.value = run.value = runJob.value = null
   actionError.value = null
@@ -275,7 +284,7 @@ const spaceList = computed(() => spaces.value ?? [])
 
           <!-- 2. Source -->
           <SettingsCard v-else-if="step === 2" :title="t('importView.s2Title')">
-            <ImportSourcePicker :form="form" :settings="data.settings" :disabled="false" />
+            <ImportSourcePicker :form="form" :settings="data.settings" :disabled="false" @uploading="uploading = $event" />
             <p v-if="sourceProblem" class="hint" role="status">{{ sourceProblem }}</p>
           </SettingsCard>
 

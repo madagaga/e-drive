@@ -29,6 +29,8 @@ import {
   validateImportForm,
   validateImportSource,
   validateUrl,
+  validateArchiveFile,
+  uploadPercent,
 } from './imports'
 
 function group(over: Partial<ArchiveGroup> = {}): ArchiveGroup {
@@ -115,8 +117,8 @@ describe('source and destination validation', () => {
 
 describe('deleting archives', () => {
   it('knows an archive by its name', () => {
-    for (const p of ['a.zip', 'dir/B.ZIP', 'x.tgz', 'x.tar.gz']) expect(isArchivePath(p)).toBe(true)
-    for (const p of ['a.zip.txt', 'x.tar', 'folder', 'photo.jpg']) expect(isArchivePath(p)).toBe(false)
+    for (const p of ['a.zip', 'dir/B.ZIP', 'x.tgz', 'x.tar.gz', 'x.tar', 'x.tbz2', 'x.TAR.BZ2']) expect(isArchivePath(p)).toBe(true)
+    for (const p of ['a.zip.txt', 'x.tar.xz', 'x.zst', 'folder', 'photo.jpg']) expect(isArchivePath(p)).toBe(false)
   })
 
   it('needs an archive among the chosen items of the import folder', () => {
@@ -152,6 +154,38 @@ describe('listing helpers', () => {
     expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: 100 * 1024 ** 3 })).toBe('256 GB, 100 GB free')
     expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: -1 })).toBe('256 GB')
     expect(driveSummary({ total_bytes: -1, free_bytes: -1 })).toBe('')
+  })
+})
+
+describe('upload source', () => {
+  const up = (over = {}) => ({ ...validForm(), mode: 'upload' as const, selected: [], uploads: [{ id: 'u1', name: 'takeout-001.zip', size: 10 }], ...over })
+
+  it('asks for an archive, and for the upload to be over', () => {
+    expect(validateImportSource(up({ uploads: [] }), false)).toMatch(/Upload at least one/)
+    expect(validateImportSource(up(), false, true)).toMatch(/Wait/)
+    expect(validateImportSource(up(), false)).toBeNull()
+    expect(validateImportSource(up({ uploads: Array.from({ length: 201 }, (_, i) => ({ id: `u${i}`, name: 'a.zip', size: 1 })) }), false)).toMatch(/at most 200/)
+  })
+
+  it('sends the ids of the uploads, and never deletes archives', () => {
+    const r = buildRequest(up({ deleteArchives: true, uploads: [{ id: 'u1', name: 'a.zip', size: 1 }, { id: 'u2', name: 'b.zip', size: 2 }] }), true)
+    expect(r.source).toEqual({ kind: 'upload', uploads: ['u1', 'u2'] })
+    expect(r.rules.delete_archives).toBe(false)
+  })
+
+  it('accepts the archive formats and refuses other files or too large ones', () => {
+    expect(validateArchiveFile({ name: 'a.ZIP', size: 5 }, 10)).toBeNull()
+    for (const n of ['a.tgz', 'a.tar', 'a.tar.gz', 'a.tar.bz2', 'a.tbz2']) expect(validateArchiveFile({ name: n, size: 5 }, 10)).toBeNull()
+    expect(validateArchiveFile({ name: 'a.tar.xz', size: 5 }, 10)).toMatch(/not a \.zip/)
+    expect(validateArchiveFile({ name: 'a.7z', size: 5 }, 10)).toMatch(/not a \.zip/)
+    expect(validateArchiveFile({ name: 'a.zip', size: 11 }, 10)).toMatch(/larger than/)
+    expect(validateArchiveFile({ name: 'a.zip', size: 1e12 }, 0)).toBeNull()
+  })
+
+  it('computes the share sent', () => {
+    expect(uploadPercent(0, 0)).toBe(0)
+    expect(uploadPercent(50, 200)).toBe(25)
+    expect(uploadPercent(300, 200)).toBe(100)
   })
 })
 

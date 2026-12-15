@@ -144,7 +144,7 @@ describe('notification bell', () => {
 describe('import wizard', () => {
   it('source step', async () => {
     vi.spyOn(importsApi, 'getImports').mockResolvedValue({
-      settings: { import_dir: '/import', writable: true, allow_http: false, max_download: 1 << 30, drive_available: false },
+      settings: { import_dir: '/import', writable: true, allow_http: false, max_download: 1 << 30, max_upload: 1 << 30, drive_available: false },
       running: null,
       jobs: [],
     })
