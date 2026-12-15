@@ -5,6 +5,7 @@ import {
   hasSearchableText,
   hitLocation,
   kindParam,
+  matchesText,
   normalizeQuery,
   queryParam,
   snippetParts,
@@ -119,5 +120,16 @@ describe('createDebouncer', () => {
     d.flush()
     vi.advanceTimersByTime(1000)
     expect(fn).not.toHaveBeenCalled()
+  })
+})
+
+describe('matchesText', () => {
+  it('needs every word, in any order, anywhere in the fields, without case or accents', () => {
+    expect(matchesText('', 'a')).toBe(true)
+    expect(matchesText('._-', 'a')).toBe(true)
+    expect(matchesText('resume FINAL', 'Résumé_final-v2.docx')).toBe(true)
+    expect(matchesText('final report', 'Résumé_final-v2.docx')).toBe(false)
+    expect(matchesText('alpha', 'x.txt', 'projects/alpha')).toBe(true)
+    expect(matchesText('pha', 'alpha.md')).toBe(true)
   })
 })

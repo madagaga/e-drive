@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { describeError } from '../api/client'
 import { listFavorites } from '../api/spaces'
 import type { SearchHit, SkippedSpace } from '../api/types'
@@ -7,8 +7,14 @@ import HitList from '../components/HitList.vue'
 import Icon from '../components/Icon.vue'
 import SkippedNotice from '../components/SkippedNotice.vue'
 import { t } from '../i18n/drive'
+import { hitLocation, matchesText, normalizeQuery, queryParam } from '../lib/search'
+import { useRoute } from '../router/useRoute'
 
-const items = shallowRef<SearchHit[]>([])
+const { search } = useRoute()
+const text = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? ''))
+const all = shallowRef<SearchHit[]>([])
+// The header search box filters the list by name (and place), in the browser: the list is already loaded.
+const items = computed(() => all.value.filter((h) => matchesText(text.value, h.node.name, hitLocation(h))))
 const skipped = shallowRef<SkippedSpace[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
@@ -22,12 +28,12 @@ async function load(): Promise<void> {
   try {
     const res = await listFavorites(mine.signal)
     if (mine.signal.aborted) return
-    items.value = res.items
+    all.value = res.items
     skipped.value = res.skipped_spaces
     error.value = null
   } catch (e) {
     if (mine.signal.aborted) return
-    items.value = []
+    all.value = []
     error.value = describeError(e)
   } finally {
     if (!mine.signal.aborted) loading.value = false
@@ -40,9 +46,9 @@ onBeforeUnmount(() => ctrl?.abort())
 // Removing a favourite takes it off this page at once.
 function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
   if (favorite) {
-    items.value = items.value.map((h) => (h === hit ? { ...h, node: { ...h.node, favorite } } : h))
+    all.value = all.value.map((h) => (h === hit ? { ...h, node: { ...h.node, favorite } } : h))
   } else {
-    items.value = items.value.filter((h) => h !== hit)
+    all.value = all.value.filter((h) => h !== hit)
   }
 }
 </script>
@@ -59,16 +65,16 @@ function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
       <p>{{ error }}</p>
       <button type="button" class="btn" @click="load">{{ t('common.tryAgain') }}</button>
     </div>
-    <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
+    <div v-else-if="loading && all.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
       <p>{{ t('common.loading') }}</p>
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="star" :size="40" />
-      <p class="big">{{ t('favorites.none') }}</p>
-      <p>{{ t('favorites.hint') }}</p>
+      <p class="big">{{ text !== '' ? t('search.noMatches', { query: text }) : t('favorites.none') }}</p>
+      <p v-if="text === ''">{{ t('favorites.hint') }}</p>
     </div>
-    <HitList v-else :items="items" :label="t('favorites.title')"@favorite-changed="onFavoriteChanged" />
+    <HitList v-else :items="items" :label="t('favorites.title')" @favorite-changed="onFavoriteChanged" />
   </section>
 </template>
 

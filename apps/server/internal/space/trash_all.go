@@ -116,9 +116,9 @@ func splitActive(all []domain.Space) (active []domain.Space, skipped []SkippedSp
 }
 
 // ListAllTrash returns one page of the trash of every active space (or of spaceID only), most recently trashed
-// first. limit <= 0 means DefaultTrashPage; it is capped to MaxTrashPage. Spaces that are not active or whose
+// first. A non-empty text keeps only the items whose name contains every word of it. limit <= 0 means DefaultTrashPage; it is capped to MaxTrashPage. Spaces that are not active or whose
 // database fails are reported in Skipped instead of failing the call.
-func (s *Service) ListAllTrash(ctx context.Context, spaceID, cursor string, limit int) (TrashPage, error) {
+func (s *Service) ListAllTrash(ctx context.Context, spaceID, cursor string, limit int, text string) (TrashPage, error) {
 	after, err := decodeTrashCursor(cursor)
 	if err != nil {
 		return TrashPage{}, err
@@ -145,7 +145,7 @@ func (s *Service) ListAllTrash(ctx context.Context, spaceID, cursor string, limi
 			ns, err := s.cfg.Nodes.For(ctx, sp)
 			if err == nil {
 				// One extra item tells whether another page follows.
-				outs[i].items, err = ns.ListTrashPage(ctx, after, limit+1)
+				outs[i].items, err = ns.ListTrashPage(ctx, after, limit+1, text)
 			}
 			outs[i].err = err
 		}()

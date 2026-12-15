@@ -1,31 +1,40 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/shell'
-import { SEARCH_DEBOUNCE_MS, createDebouncer, normalizeQuery, queryParam } from '../lib/search'
-import { parseRoute, searchUrl } from '../router/routes'
+import { SEARCH_DEBOUNCE_MS, createDebouncer, normalizeQuery } from '../lib/search'
+import { placeholderOf, queryOfLocation, scopeFromLocation, targetUrl } from '../lib/searchScope'
 import { navigate, useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
 
+// The box searches where the user is: the scope comes from the location (lib/searchScope), and the text lives in
+// the URL too (`q`), so back/forward and reload keep both.
+
 const { path, search } = useRoute()
+const { byId } = useSpaces()
 const input = ref<HTMLInputElement | null>(null)
 const value = ref('')
 
-const onSearchPage = computed(() => parseRoute(path.value).name === 'search')
-const routeQuery = computed(() => (onSearchPage.value ? (queryParam(search.value, 'q') ?? '') : ''))
+const scope = computed(() => scopeFromLocation(path.value, search.value))
+const routeQuery = computed(() => queryOfLocation(path.value, search.value))
+const placeholder = computed(() => {
+  const p = placeholderOf(scope.value, { spaceName: (id) => byId.value.get(id)?.name ?? '' })
+  return p.params ? t(p.key, p.params) : t(p.key)
+})
+/** Filters in place (the location already holds the text) or refines the results page: no history entry per pause. */
+const refines = computed(() => scope.value.kind !== 'folder' && scope.value.kind !== 'global' ? true : path.value === '/search')
 
 // The box follows the URL (back/forward, links), but never rewrites what is being typed.
 watch(
-  [routeQuery, onSearchPage],
-  ([q, onPage]) => {
-    if (!onPage) value.value = ''
-    else if (document.activeElement !== input.value || normalizeQuery(value.value) === '') value.value = q
+  routeQuery,
+  (q) => {
+    if (document.activeElement !== input.value || normalizeQuery(value.value) === '') value.value = q
   },
   { immediate: true },
 )
 
 const go = createDebouncer((q: string) => {
-  // Typing refines the current search: replace the history entry instead of piling up one per pause.
-  navigate(searchUrl(q), { replace: onSearchPage.value })
+  navigate(targetUrl(path.value, search.value, q), { replace: refines.value })
 }, SEARCH_DEBOUNCE_MS)
 
 function onInput(): void {
@@ -40,10 +49,9 @@ function onEnter(): void {
 function clear(): void {
   go.cancel()
   value.value = ''
-  if (onSearchPage.value) navigate(searchUrl(''), { replace: true })
+  if (routeQuery.value !== '') navigate(targetUrl(path.value, search.value, ''), { replace: true })
   input.value?.focus()
 }
-
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Enter') {
     e.preventDefault()
@@ -81,8 +89,8 @@ onBeforeUnmount(() => {
       type="search"
       class="field"
       name="q"
-      :placeholder="t('search.placeholder')"
-      :aria-label="t('search.label')"
+      :placeholder="placeholder"
+      :aria-label="placeholder"
       aria-keyshortcuts="/"
       autocomplete="off"
       spellcheck="false"

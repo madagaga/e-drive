@@ -7,7 +7,9 @@ import type { Album, FolderAlbum, SkippedSpace } from '../api/types'
 import { t } from '../i18n/photos'
 import { formatDate } from '../lib/format'
 import { folderAlbumUrl, virtualAlbumUrl, yearUrl, yearsOf } from '../lib/albums'
-import { navigate, onLinkClick } from '../router/useRoute'
+import { t as ts } from '../i18n/drive'
+import { matchesText, normalizeQuery, queryParam } from '../lib/search'
+import { navigate, onLinkClick, useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
 import NameDialog from './NameDialog.vue'
 import NodeThumb from './NodeThumb.vue'
@@ -22,6 +24,13 @@ const years = shallowRef<Array<{ year: number; count: number }>>([])
 const skipped = shallowRef<SkippedSpace[]>([])
 const error = ref<string | null>(null)
 const creating = ref(false)
+
+// The header search box filters the albums by name (the years and the albums are already loaded).
+const { search } = useRoute()
+const text = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? ''))
+const shownAlbums = computed(() => (albums.value ?? []).filter((a) => matchesText(text.value, a.name)))
+const shownFolders = computed(() => (folders.value ?? []).filter((f) => matchesText(text.value, f.name, f.space_name)))
+const shownYears = computed(() => years.value.filter((y) => matchesText(text.value, String(y.year))))
 
 async function load(): Promise<void> {
   error.value = null
@@ -67,10 +76,10 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
     <SkippedNotice :spaces="skipped" />
     <p v-if="folders === null" class="state" aria-busy="true"><Icon name="refresh" :size="24" class="spin" />{{ t('photos.loading') }}</p>
     <template v-else>
-      <section v-if="years.length > 0" aria-labelledby="by-year">
+      <section v-if="shownYears.length > 0" aria-labelledby="by-year">
         <h2 id="by-year">{{ t('albums.byYear') }}</h2>
         <div class="chips">
-          <a v-for="y in years" :key="y.year" class="year" :href="yearUrl(y.year)" @click="onLinkClick($event, yearUrl(y.year))">
+          <a v-for="y in shownYears" :key="y.year" class="year" :href="yearUrl(y.year)" @click="onLinkClick($event, yearUrl(y.year))">
             <strong>{{ y.year }}</strong><span>{{ items(y.count) }}</span>
           </a>
         </div>
@@ -82,8 +91,9 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
           <button type="button" class="btn" @click="creating = true"><Icon name="plus" :size="16" />{{ t('albums.new') }}</button>
         </div>
         <p v-if="albums && albums.length === 0" class="hint">{{ t('albums.mineHint') }}</p>
+        <p v-else-if="shownAlbums.length === 0" class="hint">{{ ts('search.noMatches', { query: text }) }}</p>
         <ul v-else class="grid">
-          <li v-for="a in albums" :key="a.id">
+          <li v-for="a in shownAlbums" :key="a.id">
             <a class="card" :href="virtualAlbumUrl(a.id)" @click="onLinkClick($event, virtualAlbumUrl(a.id))">
               <span class="cover">
                 <NodeThumb v-if="a.cover" :space-id="a.cover.space_id" :node-id="a.cover.id" :media="a.cover" />
@@ -99,8 +109,9 @@ const empty = computed(() => folders.value?.length === 0 && albums.value?.length
       <section aria-labelledby="folders">
         <h2 id="folders">{{ t('albums.folders') }}</h2>
         <p v-if="folders.length === 0" class="hint">{{ t('albums.foldersHint') }}</p>
+        <p v-else-if="shownFolders.length === 0" class="hint">{{ ts('search.noMatches', { query: text }) }}</p>
         <ul v-else class="grid">
-          <li v-for="f in folders" :key="`${f.space_id}:${f.path}`">
+          <li v-for="f in shownFolders" :key="`${f.space_id}:${f.path}`">
             <a class="card" :href="folderAlbumUrl(f.space_id, f.path)" @click="onLinkClick($event, folderAlbumUrl(f.space_id, f.path))">
               <span class="cover"><NodeThumb :space-id="f.cover.space_id" :node-id="f.cover.id" :media="f.cover" /></span>
               <span class="name">{{ f.name }}</span>

@@ -42,12 +42,14 @@ const (
 	KindFilterImages    = "images"
 	KindFilterVideos    = "videos"
 	KindFilterFolders   = "folders"
+	// KindFilterMedia is the pictures and the videos together (what Photos shows).
+	KindFilterMedia = "media"
 )
 
 // ValidSearchKind reports whether k is an accepted search kind ("" = any).
 func ValidSearchKind(k string) bool {
 	switch k {
-	case "", KindFilterDocuments, KindFilterImages, KindFilterVideos, KindFilterFolders:
+	case "", KindFilterDocuments, KindFilterImages, KindFilterVideos, KindFilterFolders, KindFilterMedia:
 		return true
 	}
 	return false
@@ -57,8 +59,11 @@ func ValidSearchKind(k string) bool {
 type SearchQuery struct {
 	Text string
 	// Kind restricts the type of the nodes (see the KindFilter constants), "" = any.
-	Kind  string
-	Limit int
+	Kind string
+	// Folder, when not nil, restricts the search to that folder (logical path, "" or "/" for the root) and its
+	// subfolders. ErrNotFound when the folder does not exist.
+	Folder *string
+	Limit  int
 	// Content also searches the extracted text of the documents; name hits come first.
 	Content bool
 }

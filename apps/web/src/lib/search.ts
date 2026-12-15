@@ -18,6 +18,27 @@ export function hasSearchableText(q: string): boolean {
   return /[\p{L}\p{N}]/u.test(q)
 }
 
+/** Lower case without diacritics, to compare names the way the server does. */
+function fold(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+}
+
+/** The words of a query: runs of letters and digits, folded (case and diacritics). */
+export function queryWords(q: string): string[] {
+  return fold(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '')
+}
+
+/**
+ * True when every word of the query is part of one of the fields (the filter of the lists that are already loaded,
+ * like the server's name search but on substrings). A query without any word keeps everything.
+ */
+export function matchesText(q: string, ...fields: string[]): boolean {
+  const words = queryWords(q)
+  if (words.length === 0) return true
+  const hay = fold(fields.join(' '))
+  return words.every((w) => hay.includes(w))
+}
+
 /** Reads one parameter of a location search string ("?q=a&select=b"). */
 export function queryParam(search: string, key: string): string | null {
   return new URLSearchParams(search).get(key)

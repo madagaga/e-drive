@@ -76,7 +76,7 @@ func folderParams(q url.Values) (space string, folder *string, err error) {
 // narrowParams reads the optional filters of the timeline: favorite=1, kind=image|video, camera, album (id), and the
 // period from/to (RFC 3339; from is inclusive, to exclusive).
 func narrowParams(q url.Values) (photos.Narrow, error) {
-	n := photos.Narrow{Favorite: q.Get("favorite") == "1", Kind: q.Get("kind"), Camera: q.Get("camera"), Album: q.Get("album")}
+	n := photos.Narrow{Favorite: q.Get("favorite") == "1", Kind: q.Get("kind"), Camera: q.Get("camera"), Text: q.Get("q"), Album: q.Get("album")}
 	for _, p := range []struct {
 		name string
 		dst  **time.Time

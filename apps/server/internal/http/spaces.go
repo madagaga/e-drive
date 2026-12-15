@@ -45,7 +45,7 @@ type SpaceService interface {
 	PurgeTrashItem(ctx context.Context, id, trashID string) error
 	EmptyTrash(ctx context.Context, id string) (int, error)
 	// The unified trash: every space at once.
-	ListAllTrash(ctx context.Context, spaceID, cursor string, limit int) (space.TrashPage, error)
+	ListAllTrash(ctx context.Context, spaceID, cursor string, limit int, text string) (space.TrashPage, error)
 	RestoreTrashItems(ctx context.Context, refs []space.TrashRef) ([]space.TrashFailure, error)
 	PurgeTrashItems(ctx context.Context, refs []space.TrashRef) ([]space.TrashFailure, error)
 	EmptyAllTrash(ctx context.Context, spaceID string) (space.EmptyAllResult, error)

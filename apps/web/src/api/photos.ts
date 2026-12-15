@@ -12,6 +12,8 @@ export interface PhotosFilter {
   kind?: 'image' | 'video'
   /** Keep only the media of that camera (a name from `listPhotoCameras`). */
   camera?: string
+  /** A search: only the media whose name or camera matches every word. */
+  q?: string
   /** Keep only the members of that virtual album. */
   album?: string
   /** RFC 3339 instants: captured at or after `from`, strictly before `to`. */
@@ -35,6 +37,7 @@ function filterParams(params: URLSearchParams, f: PhotosFilter): void {
   if (f.kind) params.set('kind', f.kind)
   if (f.camera) params.set('camera', f.camera)
   if (f.album) params.set('album', f.album)
+  if (f.q) params.set('q', f.q)
   if (f.from) params.set('from', f.from)
   if (f.to) params.set('to', f.to)
 }

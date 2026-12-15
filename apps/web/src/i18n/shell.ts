@@ -65,7 +65,13 @@ export const t = defineMessages(
 
     // Search box
     'search.placeholder': 'Search in e-drive',
-    'search.label': 'Search files and folders',
+    'search.inFolder': 'Search in {name}',
+    'search.inPhotos': 'Search in Photos',
+    'search.inTrash': 'Search in Trash',
+    'search.inFavorites': 'Search in Favourites',
+    'search.inLinks': 'Search in Shared links',
+    'search.inDuplicates': 'Search in Duplicates',
+    'search.inAlbums': 'Search in Albums',
     'search.clear': 'Clear search',
 
     // Toasts
@@ -177,7 +183,13 @@ export const t = defineMessages(
     'nav.version': 'Version {version}',
 
     'search.placeholder': 'Rechercher dans e-drive',
-    'search.label': 'Rechercher des fichiers et des dossiers',
+    'search.inFolder': 'Rechercher dans {name}',
+    'search.inPhotos': 'Rechercher dans Photos',
+    'search.inTrash': 'Rechercher dans la corbeille',
+    'search.inFavorites': 'Rechercher dans les favoris',
+    'search.inLinks': 'Rechercher dans les liens partagés',
+    'search.inDuplicates': 'Rechercher dans les doublons',
+    'search.inAlbums': 'Rechercher dans les albums',
     'search.clear': 'Effacer la recherche',
 
     'toast.dismiss': 'Fermer',

@@ -61,7 +61,7 @@ func (d Deps) listAllTrash(w nethttp.ResponseWriter, r *nethttp.Request) {
 		}
 		limit = n
 	}
-	page, err := d.Spaces.ListAllTrash(r.Context(), q.Get("space"), q.Get("cursor"), limit)
+	page, err := d.Spaces.ListAllTrash(r.Context(), q.Get("space"), q.Get("cursor"), limit, q.Get("q"))
 	if err != nil {
 		d.fail(w, r, err)
 		return

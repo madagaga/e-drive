@@ -93,7 +93,12 @@ func (d Deps) searchNodes(w nethttp.ResponseWriter, r *nethttp.Request) {
 		}
 		noContent = !b
 	}
-	res, err := d.Search.Search(r.Context(), search.Request{Query: q.Get("q"), SpaceID: q.Get("space"), Limit: limit, Kind: q.Get("kind"), NoContent: noContent})
+	var folder *string
+	if q.Has("path") {
+		p := q.Get("path")
+		folder = &p
+	}
+	res, err := d.Search.Search(r.Context(), search.Request{Query: q.Get("q"), SpaceID: q.Get("space"), Folder: folder, Limit: limit, Kind: q.Get("kind"), NoContent: noContent})
 	if err != nil {
 		d.fail(w, r, err)
 		return

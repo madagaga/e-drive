@@ -2,6 +2,7 @@
 // oneself and survives a reload. Pure helpers: parsing, building the URL, mapping to the API query.
 
 import type { PhotosFilter } from '../api/photos'
+import { normalizeQuery } from './search'
 
 export type PhotoKind = '' | 'image' | 'video'
 
@@ -12,6 +13,8 @@ export interface PhotoFilters {
   kind: PhotoKind
   /** Camera name, as listed by the server ("Canon EOS R"). */
   camera: string
+  /** Free text: the media whose name or camera matches every word (the header search box). */
+  q: string
   /** Id of a virtual album. */
   album: string
   /** First and last day of the period, "YYYY-MM-DD" (local days, both included). */
@@ -23,7 +26,7 @@ export interface PhotoFilters {
   folder: string | null
 }
 
-export const noFilters: PhotoFilters = Object.freeze({ favorite: false, kind: '', camera: '', album: '', from: '', to: '', space: '', folder: null })
+export const noFilters: PhotoFilters = Object.freeze({ favorite: false, kind: '', camera: '', q: '', album: '', from: '', to: '', space: '', folder: null })
 
 /** "YYYY-MM-DD" that is a real calendar day, else "". */
 function validDay(v: string | null): string {
@@ -49,6 +52,7 @@ export function parsePhotoFilters(search: string): PhotoFilters {
     favorite: p.get('fav') === '1',
     kind: kind === 'image' || kind === 'video' ? kind : '',
     camera: p.get('camera') ?? '',
+    q: normalizeQuery(p.get('q') ?? ''),
     album: p.get('inalbum') ?? '',
     from,
     to,
@@ -57,14 +61,14 @@ export function parsePhotoFilters(search: string): PhotoFilters {
   }
 }
 
-/** How many filters are on (the space and its folder count as one each). */
+/** How many filters are on (the space and its folder count as one each). The search text is not one: the header box owns it. */
 export function activeFilterCount(f: PhotoFilters): number {
   return [f.favorite, f.kind !== '', f.camera !== '', f.album !== '', f.from !== '' || f.to !== '', f.space !== '', f.folder !== null].filter(Boolean).length
 }
 
 /** Identity of a set of filters, to tell when the list must be loaded again. */
 export function filtersKey(f: PhotoFilters): string {
-  return JSON.stringify([f.favorite, f.kind, f.camera, f.album, f.from, f.to, f.space, f.folder])
+  return JSON.stringify([f.favorite, f.kind, f.camera, f.q, f.album, f.from, f.to, f.space, f.folder])
 }
 
 /** The URL of the timeline with these filters ("/photos" when there are none). */
@@ -73,6 +77,7 @@ export function photosUrl(f: PhotoFilters): string {
   if (f.favorite) p.set('fav', '1')
   if (f.kind) p.set('kind', f.kind)
   if (f.camera) p.set('camera', f.camera)
+  if (f.q) p.set('q', f.q)
   if (f.album) p.set('inalbum', f.album)
   if (f.from) p.set('from', f.from)
   if (f.to) p.set('to', f.to)
@@ -100,6 +105,7 @@ export function toApiFilter(f: PhotoFilters): PhotosFilter {
   if (f.favorite) q.favorite = true
   if (f.kind) q.kind = f.kind
   if (f.camera) q.camera = f.camera
+  if (f.q) q.q = f.q
   if (f.album) q.album = f.album
   if (f.from) q.from = dayStart(f.from, 0)
   if (f.to) q.to = dayStart(f.to, 1)

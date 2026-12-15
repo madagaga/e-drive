@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { describeError } from '../api/client'
 import { listLinks, revokeLink, rotateLink } from '../api/links'
 import type { ShareLink } from '../api/types'
@@ -11,13 +11,19 @@ import PeerGrantsList from '../components/PeerGrantsList.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { pushToast } from '../composables/useToasts'
 import { t as tf } from '../i18n/federation'
+import { t as ts } from '../i18n/drive'
 import { t } from '../i18n/links'
+import { matchesText, normalizeQuery, queryParam } from '../lib/search'
 import { formatDate, formatDateTime } from '../lib/format'
 import { downloadsLabel, isEditable, statusLabels } from '../lib/links'
 import { driveUrl } from '../router/routes'
-import { onLinkClick } from '../router/useRoute'
+import { onLinkClick, useRoute } from '../router/useRoute'
 
 const links = shallowRef<ShareLink[]>([])
+// The header search box filters the list by name and place (in the browser: the list is already loaded).
+const { search } = useRoute()
+const text = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? ''))
+const shown = computed(() => links.value.filter((l) => matchesText(text.value, l.name, l.path ?? '')))
 const loading = ref(true)
 const error = ref<string | null>(null)
 const editing = ref<ShareLink | null>(null)
@@ -95,8 +101,12 @@ function folderOf(l: ShareLink): string {
       <p class="big">{{ t('links.emptyTitle') }}</p>
       <p>{{ t('links.emptyHint') }}</p>
     </div>
+    <div v-else-if="shown.length === 0" class="state">
+      <Icon name="search" :size="40" />
+      <p class="big">{{ ts('search.noMatches', { query: text }) }}</p>
+    </div>
     <ul v-else class="list" :aria-label="t('links.title')">
-      <li v-for="l in links" :key="l.id" class="row" :class="`st-${l.status}`">
+      <li v-for="l in shown" :key="l.id" class="row" :class="`st-${l.status}`">
         <FileIcon :name="l.name" :folder="l.kind === 'folder'" size="sm" />
         <div class="info">
           <span class="name" :title="l.name">{{ l.name }}</span>

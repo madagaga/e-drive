@@ -53,7 +53,7 @@ export type ScanStatus = Schemas['ScanStatus']
 export type SearchHit = Schemas['SearchHit']
 
 /** Filter on the type of the results of a search. */
-export type SearchKind = 'documents' | 'images' | 'videos' | 'folders'
+export type SearchKind = 'documents' | 'images' | 'videos' | 'folders' | 'media'
 
 /** A space that was not queried (offline, suspended) or could not be read (error). */
 export type SkippedSpace = Schemas['SkippedSpace']

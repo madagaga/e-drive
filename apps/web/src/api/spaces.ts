@@ -159,6 +159,8 @@ export function getScanStatus(spaceId: string, signal?: AbortSignal): Promise<Sc
 export interface SearchOptions {
   /** Restrict the search to one space. */
   space?: string
+  /** Restrict the search to this folder of `space` and its subfolders (needs `space`). */
+  path?: string
   limit?: number
   /** Restrict the type of the results. */
   kind?: SearchKind
@@ -166,7 +168,10 @@ export interface SearchOptions {
 
 export function searchNodes(q: string, opts: SearchOptions = {}, signal?: AbortSignal): Promise<SearchResult> {
   const params = new URLSearchParams({ q })
-  if (opts.space) params.set('space', opts.space)
+  if (opts.space) {
+    params.set('space', opts.space)
+    if (opts.path !== undefined) params.set('path', opts.path)
+  }
   if (opts.kind) params.set('kind', opts.kind)
   if (opts.limit) params.set('limit', String(opts.limit))
   return request<SearchResult>(`/api/search?${params.toString()}`, sig(signal))

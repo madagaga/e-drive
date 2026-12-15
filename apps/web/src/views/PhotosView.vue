@@ -63,7 +63,7 @@ const zoomLabel = (z: PhotoZoom): string => (z === 'small' ? t('photos.zoomSmall
 const { search } = useRoute()
 const source = computed(() => parsePhotosSource(search.value))
 const filters = computed(() => parsePhotoFilters(search.value))
-const filtersOn = computed(() => activeFilterCount(filters.value) > 0)
+const filtersOn = computed(() => activeFilterCount(filters.value) > 0 || filters.value.q !== '')
 // The filters apply to the timeline and to a folder album, not to a virtual album (its content is the album).
 const sKey = computed(() => (source.value.kind === 'album' ? sourceKey(source.value) : `${sourceKey(source.value)}|${filtersKey(filters.value)}`))
 const showsAlbums = computed(() => source.value.kind === 'albums')

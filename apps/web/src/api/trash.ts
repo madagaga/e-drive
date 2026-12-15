@@ -12,6 +12,8 @@ export type SkippedSpace = Schemas['SkippedSpace']
 export interface TrashQuery {
   /** Only the trash of this space. */
   space?: string
+  /** Only the items whose name contains every word of this text. */
+  q?: string
   cursor?: string
   limit?: number
 }
@@ -20,6 +22,7 @@ export interface TrashQuery {
 export function listAllTrash(q: TrashQuery = {}, signal?: AbortSignal): Promise<TrashPage> {
   const params = new URLSearchParams()
   if (q.space) params.set('space', q.space)
+  if (q.q) params.set('q', q.q)
   if (q.cursor) params.set('cursor', q.cursor)
   if (q.limit) params.set('limit', String(q.limit))
   const qs = params.toString()

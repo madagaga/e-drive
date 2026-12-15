@@ -6,7 +6,9 @@ import type { SearchHit, SkippedSpace } from '../api/types'
 import HitList from '../components/HitList.vue'
 import Icon from '../components/Icon.vue'
 import SkippedNotice from '../components/SkippedNotice.vue'
+import { useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/drive'
+import { baseName } from '../lib/paths'
 import { hasSearchableText, kindParam, normalizeQuery, queryParam, SEARCH_KINDS, searchKindLabel } from '../lib/search'
 import { searchUrl } from '../router/routes'
 import { navigate, useRoute } from '../router/useRoute'
@@ -18,8 +20,20 @@ const query = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? '')
 const kind = computed(() => kindParam(search.value))
 const searchable = computed(() => hasSearchableText(query.value))
 
+// The search is scoped to a space or a folder (and its subfolders) when the URL says so; the chip widens it.
+const { byId } = useSpaces()
+const scope = computed(() => {
+  const space = queryParam(search.value, 'space')
+  return space ? { spaceId: space, path: queryParam(search.value, 'path') || '/' } : null
+})
+const scopeName = computed(() => (scope.value ? baseName(scope.value.path.replace(/\/+$/, '')) || (byId.value.get(scope.value.spaceId)?.name ?? '') : ''))
+
 function pickKind(id: string): void {
-  navigate(searchUrl(query.value, id), { replace: true })
+  navigate(searchUrl(query.value, id, scope.value ?? undefined), { replace: true })
+}
+
+function widen(): void {
+  navigate(searchUrl(query.value, kind.value), { replace: true })
 }
 
 const items = shallowRef<SearchHit[]>([])
@@ -41,7 +55,8 @@ async function run(): Promise<void> {
   ctrl = mine
   loading.value = true
   try {
-    const res = await searchNodes(query.value, { limit: LIMIT, ...(kind.value ? { kind: kind.value } : {}) }, mine.signal)
+    const where = scope.value ? { space: scope.value.spaceId, path: scope.value.path } : {}
+    const res = await searchNodes(query.value, { limit: LIMIT, ...where, ...(kind.value ? { kind: kind.value } : {}) }, mine.signal)
     if (mine.signal.aborted) return
     items.value = res.items
     skipped.value = res.skipped_spaces
@@ -53,7 +68,7 @@ async function run(): Promise<void> {
   }
 }
 
-watch([query, kind], () => void run(), { immediate: true })
+watch([query, kind, () => search.value], () => void run(), { immediate: true })
 onBeforeUnmount(() => ctrl?.abort())
 
 function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
@@ -71,6 +86,10 @@ function onFavoriteChanged(hit: SearchHit, favorite: boolean): void {
         </template>
         <template v-else>{{ t('search.quoted', { query }) }}</template>
       </p>
+    </div>
+    <div v-if="scope" class="kinds" role="group" :aria-label="t('search.scopeGroup')">
+      <button type="button" class="chip on" aria-pressed="true" disabled>{{ t('search.scopeIn', { name: scopeName }) }}</button>
+      <button type="button" class="chip" aria-pressed="false" @click="widen">{{ t('search.scopeAll') }}</button>
     </div>
     <div v-if="searchable" class="kinds" role="group" :aria-label="t('search.kindGroup')">
       <button

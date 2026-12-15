@@ -149,6 +149,14 @@ func TestPhotosFiltersAndExclusionsEndpoints(t *testing.T) {
 		{"?from=" + url.QueryEscape(t2.Format(time.RFC3339)), 1},
 		{"?to=" + url.QueryEscape(t2.Format(time.RFC3339)), 2},
 		{"?favorite=1", 0},
+		// Free text: words of the name (prefix) and of the camera, all of them.
+		{"?q=jpg", 3},
+		{"?q=" + url.QueryEscape("canon"), 1},
+		{"?q=" + url.QueryEscape("jpg eos"), 1},
+		{"?q=" + url.QueryEscape("a"), 1},
+		{"?q=" + url.QueryEscape("canon b"), 0},
+		{"?q=zzz", 0},
+		{"?q=" + url.QueryEscape("._-"), 3}, // no word: no filter
 	}
 	for _, c := range cases {
 		if got := paths(c.q); len(got) != c.want {
