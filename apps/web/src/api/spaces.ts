@@ -141,6 +141,11 @@ export function updateSpaceScanInterval(spaceId: string, interval: string): Prom
   return request<Space>(base(spaceId), { method: 'PATCH', json: { scan_interval: interval } })
 }
 
+/** Forgets an offline space (its index, favourites, album entries, links); no file is deleted. 409 `space_online` otherwise. */
+export function removeSpace(spaceId: string): Promise<void> {
+  return request<void>(base(spaceId), { method: 'DELETE' })
+}
+
 export function scanSpace(spaceId: string, path = '/', recursive = true): Promise<ScanStats> {
   return request<ScanStats>(`${base(spaceId)}/scan`, { method: 'POST', json: { path, recursive } })
 }

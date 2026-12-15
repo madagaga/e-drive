@@ -562,3 +562,20 @@ func (r *SpaceDBs) Close() error {
 	}
 	return errors.Join(errs...)
 }
+
+// Release closes the cached database at path (if open) and deletes its files. A missing file is not an error.
+func (r *SpaceDBs) Release(path string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var errs []error
+	if db, ok := r.dbs[path]; ok {
+		errs = append(errs, db.Close())
+		delete(r.dbs, path)
+	}
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

@@ -1053,7 +1053,19 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Remove an offline space
+         * @description Forgets a space whose storage is gone (its mount or folder no longer exists). Only e-drive's own
+         *     data about the space is deleted: its index, file versions, trash records, favourites, album items
+         *     (an album cover that pointed into it is cleared), public links and peer grants, duplicate reviews,
+         *     applied albums, move and copy jobs, and its notifications. When the space was the receiving folder,
+         *     that setting is cleared. No file in the space is ever touched. The thumbnail cache is reclaimed by
+         *     its next cleanup.
+         *
+         *     409 `space_online` when the space is reachable (or suspended); nothing is changed then.
+         *     409 `scan_running` while a scan or another change of the space is running.
+         */
+        delete: operations["removeSpace"];
         options?: never;
         head?: never;
         /** Change the settings of a space */
@@ -6943,6 +6955,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MoveJob"];
                 };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    removeSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The space is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];

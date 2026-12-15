@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { describeError } from '../../api/client'
 import { listSpaceDiagnostics, type SpaceDiagnostic } from '../../api/settings'
-import { scanSpace, updateSpaceScanInterval } from '../../api/spaces'
+import { removeSpace, scanSpace, updateSpaceScanInterval } from '../../api/spaces'
 import type { Space } from '../../api/types'
 import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
 import { useLoader } from '../../composables/useLoader'
@@ -12,9 +12,10 @@ import { formatNumber } from '../../i18n'
 import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
 import { relativeTime } from '../../lib/inbox'
-import { parseGoDuration, SCAN_INTERVALS } from '../../lib/settings'
+import { isSpaceRemovable, parseGoDuration, SCAN_INTERVALS } from '../../lib/settings'
 import { driveUrl } from '../../router/routes'
 import { useRoute } from '../../router/useRoute'
+import ConfirmDialog from '../ConfirmDialog.vue'
 import CreateSpaceDialog from '../CreateSpaceDialog.vue'
 import Icon from '../Icon.vue'
 import PhotosExclusionsCard from './PhotosExclusionsCard.vue'
@@ -26,6 +27,7 @@ const { onLinkClick } = useRoute()
 
 const adding = ref(false)
 const scanning = ref<Set<string>>(new Set())
+const removing = ref<SpaceDiagnostic | null>(null)
 
 // What changes the diagnostics also changes the sidebar (status, last scan) and the alerts.
 async function refreshAll(): Promise<void> {
@@ -65,6 +67,16 @@ async function changeInterval(s: SpaceDiagnostic, value: string): Promise<void> 
     pushToast(describeError(e), { kind: 'error' })
   }
   await reload()
+}
+
+// The dialog shows a failure itself; the list is refreshed either way (the space may be gone or back online).
+async function remove(s: SpaceDiagnostic): Promise<void> {
+  try {
+    await removeSpace(s.space_id)
+  } finally {
+    await refreshAll()
+  }
+  pushToast(t('spaces.removed', { name: s.name }), { kind: 'success' })
 }
 
 function onCreated(space: Space): void {
@@ -142,6 +154,10 @@ const items = computed(() => data.value ?? [])
         <Icon name="refresh" :size="16" :class="{ spin: scanning.has(s.space_id) || s.scan.running }" />
         {{ scanning.has(s.space_id) || s.scan.running ? t('spaces.scanning') : t('spaces.scanNow') }}
       </button>
+      <button v-if="isSpaceRemovable(s)" type="button" class="btn btn-danger" @click="removing = s">
+        <Icon name="trash" :size="16" />
+        {{ t('spaces.remove') }}
+      </button>
     </footer>
   </article>
 
@@ -149,6 +165,15 @@ const items = computed(() => data.value ?? [])
   <PhotosExclusionsCard />
 
   <CreateSpaceDialog v-if="adding" @close="adding = false" @created="onCreated" />
+  <ConfirmDialog
+    v-if="removing"
+    :title="t('spaces.removeAsk', { name: removing.name })"
+    :confirm="t('spaces.removeConfirm')"
+    :action="() => remove(removing as SpaceDiagnostic)"
+    @close="removing = null"
+  >
+    <p>{{ t('spaces.removeMsg') }}</p>
+  </ConfirmDialog>
 </template>
 
 <style scoped>

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -158,4 +159,70 @@ func (s *Store) RelocateSpaceDBs(ctx context.Context, stateDir string) (int, err
 		n++
 	}
 	return n, nil
+}
+
+var _ domain.SpaceRemover = (*Store)(nil)
+
+// RemoveSpaceData implements domain.SpaceRemover. Everything is deleted in one transaction on the write connection.
+func (s *Store) RemoveSpaceData(ctx context.Context, id string) error {
+	tx, err := s.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM spaces WHERE id = ?`, id).Scan(&n); err != nil {
+		return fmt.Errorf("find space: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("space %s: %w", id, domain.ErrNotFound)
+	}
+	// The receiving folder setting is dropped when it points into the space.
+	var raw sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, domain.SettingReceivingFolder).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("read receiving setting: %w", err)
+	}
+	if raw.Valid {
+		var cfg struct {
+			SpaceID string `json:"space_id"`
+		}
+		if json.Unmarshal([]byte(raw.String), &cfg) == nil && cfg.SpaceID == id {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, domain.SettingReceivingFolder); err != nil {
+				return fmt.Errorf("clear receiving setting: %w", err)
+			}
+		}
+	}
+	steps := []struct{ name, query string }{
+		{"album covers", `UPDATE albums SET cover_space_id = NULL, cover_node_uuid = NULL WHERE cover_space_id = ?`},
+		{"album items", `DELETE FROM album_items WHERE space_id = ?`},
+		{"applied albums", `DELETE FROM album_applies WHERE space_id = ?`},
+		{"links", `DELETE FROM links WHERE space_id = ?`},
+		{"peer grants", `DELETE FROM peer_grants WHERE space_id = ?`},
+		{"duplicate review members", `DELETE FROM duplicate_review_members WHERE space_id = ?`},
+		{"duplicate reviews", `DELETE FROM duplicate_reviews WHERE id NOT IN (SELECT review_id FROM duplicate_review_members)`},
+		{"move jobs", `DELETE FROM move_jobs WHERE src_space_id = ? OR dest_space_id = ?`},
+		{"copy jobs", `DELETE FROM copy_jobs WHERE space_id = ?`},
+		{"notifications", `DELETE FROM notifications WHERE dedup_key LIKE ?`},
+		{"space", `DELETE FROM spaces WHERE id = ?`},
+	}
+	for _, st := range steps {
+		var args []any
+		switch st.name {
+		case "duplicate reviews":
+		case "move jobs":
+			args = []any{id, id}
+		case "notifications":
+			args = []any{"space.status." + id}
+		default:
+			args = []any{id}
+		}
+		if _, err := tx.ExecContext(ctx, st.query, args...); err != nil {
+			return fmt.Errorf("remove %s: %w", st.name, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
 }
