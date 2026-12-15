@@ -44,7 +44,8 @@ security controls.
 ## Documentation
 
 All the documents are indexed in [docs/index.md](docs/index.md): the deployment guide, design decisions (ADRs), the
-security checklist, accessibility and third-party notices.
+security checklist, accessibility and third-party notices. See also the [changelog](CHANGELOG.md) and the
+[upgrade guide](docs/upgrading.md) (backing up, upgrading, rolling back).
 
 ## Development
 
