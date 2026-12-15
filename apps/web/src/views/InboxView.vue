@@ -3,21 +3,24 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
 import { acceptInboxItem, dismissInboxItem, listInbox, undoInboxItem } from '../api/spaces'
 import type { InboxItem, InboxResult } from '../api/types'
+import ConflictDialog from '../components/ConflictDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import MoveToSpaceDialog from '../components/MoveToSpaceDialog.vue'
 import ReceivingFolderSetup from '../components/ReceivingFolderSetup.vue'
+import { useDriveUpload } from '../composables/drive/useDriveUpload'
 import { refreshInboxCount, setInboxCount } from '../composables/useInbox'
 import { moveFinishedTick, trackMoveJob } from '../composables/useMoveJobs'
 import { loadReceiving, useReceiving } from '../composables/useReceiving'
 import { pushToast } from '../composables/useToasts'
-import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, relativeToFolder } from '../lib/inbox'
+import { onUploadDone } from '../composables/useUploads'
+import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, landsInReceiving, relativeToFolder } from '../lib/inbox'
 import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { suggestionReason } from '../lib/serverReasons'
 import { t } from '../i18n/inbox'
 import { formatSize } from '../lib/format'
 
-const { enabled } = useReceiving()
+const { enabled, receiving } = useReceiving()
 
 /** What was done with an entry during this visit: where it went, and whether it is still on its way. */
 interface Decision {
@@ -221,19 +224,51 @@ async function undo(it: InboxItem): Promise<void> {
 }
 
 const dec = (it: InboxItem): Decision | undefined => decided.value.get(inboxKey(it))
+
+// Uploads go to the receiving folder by its space and path (explicit, so that folders can be created in it).
+const uploadProblem = computed(() => receiving.value?.problem ?? problem.value)
+const canUpload = computed(() => enabled.value && receiving.value !== null && uploadProblem.value === null)
+const uploadBlockedReason = computed(() => {
+  if (uploadProblem.value === 'offline') return t('receiving.problemOffline')
+  if (uploadProblem.value === 'read_only') return t('receiving.problemReadOnly')
+  return ''
+})
+const upload = useDriveUpload({
+  spaceId: () => receiving.value?.space_id ?? '',
+  path: () => receiving.value?.path ?? '/',
+  nodes: () => items.value.map((i) => i.node),
+  canWrite: () => canUpload.value,
+  reload: () => void load(),
+})
+const { fileInput, folderInput, dragging, conflict } = upload
+
+// New uploads show up as items to sort once they are finished: refresh a moment after the last one landed.
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+const stopUploadWatch = onUploadDone((u) => {
+  if (!receiving.value || !landsInReceiving(u, receiving.value)) return
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(() => void load(), 600)
+})
+onBeforeUnmount(() => {
+  stopUploadWatch()
+  clearTimeout(refreshTimer)
+})
 </script>
 
 <template>
-  <section class="view">
+  <section class="view" v-on="upload.zoneHandlers">
     <div class="head">
       <div class="titles">
         <h1>{{ t('inbox.title') }}</h1>
         <p v-if="enabled" class="sub">{{ inboxSubtitle(waiting.length) }}</p>
       </div>
-      <button v-if="enabled && suggested.length > 0" type="button" class="btn btn-primary" :disabled="suggested.length === 0 || acceptingAll" @click="acceptAll">
-        <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : t('inbox.acceptAll') }}
-      </button>
-    </div>
+      <div v-if="enabled" class="head-actions">
+        <button type="button" class="btn" :disabled="!canUpload" :title="uploadBlockedReason" @click="fileInput?.click()"><Icon name="upload" :size="16" />{{ t('inbox.upload') }}</button>
+        <button type="button" class="btn" :disabled="!canUpload" :title="uploadBlockedReason" @click="folderInput?.click()"><Icon name="upload" :size="16" />{{ t('inbox.uploadFolder') }}</button>
+        <button v-if="suggested.length > 0" type="button" class="btn btn-primary" :disabled="acceptingAll" @click="acceptAll">
+          <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : t('inbox.acceptAll') }}
+        </button>
+      </div>    </div>
 
     <div v-if="!enabled" class="setup">
       <ReceivingFolderSetup />
@@ -359,8 +394,16 @@ const dec = (it: InboxItem): Decision | undefined => decided.value.get(inboxKey(
       </aside>
     </div>
 
-    <MoveToSpaceDialog
-      v-if="picking"
+    <div v-if="dragging" class="drop" aria-hidden="true">
+      <Icon name="upload" :size="36" />
+      <span>{{ t('inbox.dropToUpload') }}</span>
+    </div>
+
+    <input ref="fileInput" class="visually-hidden" type="file" multiple tabindex="-1" aria-hidden="true" @change="upload.onFilesPicked" />
+    <input ref="folderInput" class="visually-hidden" type="file" webkitdirectory tabindex="-1" aria-hidden="true" @change="upload.onFolderPicked" />
+    <ConflictDialog v-if="conflict" :name="conflict.name" :remaining="conflict.remaining" @answer="(choice, all) => conflict?.resolve({ choice, all })" />
+
+    <MoveToSpaceDialog      v-if="picking"
       :space-id="picking.space_id"
       :items="[picking.node]"
       include-current
@@ -384,7 +427,30 @@ const dec = (it: InboxItem): Decision | undefined => decided.value.get(inboxKey(
 .loadingrow td {
   color: var(--color-text-muted);
   font-size: 13px;
-}.view {
+}.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px dashed var(--color-accent);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--color-accent-softer) 92%, transparent);
+  color: var(--color-accent-text);
+  font-size: 16px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.view {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
