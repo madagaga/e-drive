@@ -31,6 +31,8 @@ type SpaceService interface {
 	ScanPath(ctx context.Context, id string, req domain.ScanRequest) (domain.ScanStats, error)
 	ScanStatus(ctx context.Context, id string) (domain.ScanStatus, error)
 	SetScanInterval(ctx context.Context, id string, d time.Duration) (domain.Space, error)
+	// Remove forgets an offline space (index, favourites, links, ...) without touching any file; ErrSpaceOnline otherwise.
+	Remove(ctx context.Context, id string) error
 	Mkdir(ctx context.Context, id, parent, name string, allowCaseCollision bool) (domain.Node, error)
 	OpenFile(ctx context.Context, id, p string) (domain.FileContent, error)
 	// Move renames and/or moves an item inside its space.
@@ -156,6 +158,7 @@ func (d Deps) registerSpaces(mux *nethttp.ServeMux) {
 	mux.HandleFunc("GET /api/mounts", d.listMounts)
 	mux.HandleFunc("GET /api/spaces/{id}/nodes", d.listNodes)
 	mux.HandleFunc("PATCH /api/spaces/{id}", d.patchSpace)
+	mux.HandleFunc("DELETE /api/spaces/{id}", d.removeSpace)
 	mux.HandleFunc("POST /api/spaces/{id}/scan", d.scanSpace)
 	mux.HandleFunc("GET /api/spaces/{id}/scan/status", d.scanStatus)
 	mux.HandleFunc("POST /api/spaces/{id}/folders", d.createFolder)
@@ -464,6 +467,16 @@ func (d Deps) patchSpace(w nethttp.ResponseWriter, r *nethttp.Request) {
 	writeJSON(w, nethttp.StatusOK, toSpaceJSON(sp))
 }
 
+func (d Deps) removeSpace(w nethttp.ResponseWriter, r *nethttp.Request) {
+	id := r.PathValue("id")
+	if err := d.Spaces.Remove(r.Context(), id); err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	d.record(r, audit.Event{Action: "space.remove", SpaceID: id})
+	w.WriteHeader(nethttp.StatusNoContent)
+}
+
 func (d Deps) scanSpace(w nethttp.ResponseWriter, r *nethttp.Request) {
 	var body struct {
 		Path      string `json:"path"`
@@ -619,6 +632,8 @@ func errorCode(err error) string {
 		return "offline"
 	case errors.Is(err, domain.ErrSuspended):
 		return "suspended"
+	case errors.Is(err, domain.ErrSpaceOnline):
+		return "space_online"
 	case errors.Is(err, domain.ErrScanRunning):
 		return "scan_running"
 	case errors.Is(err, domain.ErrNameTaken):

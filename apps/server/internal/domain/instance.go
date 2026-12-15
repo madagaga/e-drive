@@ -24,6 +24,8 @@ var (
 	ErrOffline = fmt.Errorf("space offline: %w", ErrConflict)
 	// ErrScanRunning indicates that a scan of the same space is already running.
 	ErrScanRunning = fmt.Errorf("scan already running: %w", ErrConflict)
+	// ErrSpaceOnline indicates that a space cannot be removed because its storage is reachable (only an offline space can be).
+	ErrSpaceOnline = fmt.Errorf("space is online: %w", ErrConflict)
 	// ErrCaseCollision indicates that a new name differs only by case (or by
 	// Unicode normalization) from an existing sibling.
 	ErrCaseCollision = fmt.Errorf("case collision: %w", ErrConflict)

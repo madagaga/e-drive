@@ -1889,6 +1889,34 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: removeSpace
+      summary: Remove an offline space
+      description: |
+        Forgets a space whose storage is gone (its mount or folder no longer exists). Only e-drive's own
+        data about the space is deleted: its index, file versions, trash records, favourites, album items
+        (an album cover that pointed into it is cleared), public links and peer grants, duplicate reviews,
+        applied albums, move and copy jobs, and its notifications. When the space was the receiving folder,
+        that setting is cleared. No file in the space is ever touched. The thumbnail cache is reclaimed by
+        its next cleanup.
+
+        409 `space_online` when the space is reachable (or suspended); nothing is changed then.
+        409 `scan_running` while a scan or another change of the space is running.
+      parameters:
+        - $ref: "#/components/parameters/SpaceId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "204":
+          description: The space is removed.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/spaces/{id}/scan:
     post:
       operationId: scanSpace

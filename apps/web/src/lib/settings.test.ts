@@ -10,6 +10,7 @@ import {
   gaugePercent,
   isMobileUserAgent,
   isSettingsTab,
+  isSpaceRemovable,
   joinValue,
   parseGoDuration,
   securitySummary,
@@ -24,6 +25,16 @@ describe('tabs', () => {
     expect(INSTANCE_TABS.map((t) => t.id)).toEqual(['spaces', 'storage', 'backup', 'system', 'parameters', 'activity'])
     expect(isSettingsTab('storage')).toBe(true)
     expect(isSettingsTab('admin')).toBe(false)
+  })
+})
+
+describe('isSpaceRemovable', () => {
+  it('only offers the removal of a space that is offline', () => {
+    expect(isSpaceRemovable({ status: 'offline', mounted: false })).toBe(true)
+    expect(isSpaceRemovable({ status: 'active', mounted: false })).toBe(true)
+    expect(isSpaceRemovable({ status: 'active', mounted: true })).toBe(false)
+    expect(isSpaceRemovable({ status: 'suspended', mounted: false })).toBe(false)
+    expect(isSpaceRemovable({ status: 'offline', mounted: true })).toBe(true)
   })
 })
 

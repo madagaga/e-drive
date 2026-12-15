@@ -23,7 +23,7 @@ import (
 // location, so that turning it on again is one click, and touches nothing on disk: the folder is an ordinary
 // folder again.
 
-const receivingKey = "receiving_folder"
+const receivingKey = domain.SettingReceivingFolder
 
 // ReceivingConfig is the stored setting.
 type ReceivingConfig struct {

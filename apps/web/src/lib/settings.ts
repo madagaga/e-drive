@@ -128,6 +128,14 @@ function formatSeconds(n: number): string {
   return `${n} s`
 }
 
+/**
+ * Whether a space can be removed from e-drive: it is offline, either flagged so or active in the index while its
+ * folder is gone. An online or suspended space cannot (the server refuses it too).
+ */
+export function isSpaceRemovable(s: { status: string; mounted: boolean }): boolean {
+  return s.status === 'offline' || (s.status === 'active' && !s.mounted)
+}
+
 /** Human form of a value: "20.0 GB", "24 h", "90 days", "On". */
 export function formatValue(kind: Setting['kind'], value: string): string {
   const n = Number(value)

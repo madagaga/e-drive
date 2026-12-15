@@ -69,6 +69,8 @@ type Config struct {
 	Rehome domain.Rehomer
 	// Settings stores the setting of the receiving folder (see receiving.go); without it the feature is unavailable.
 	Settings domain.SettingsStore
+	// Remover deletes the system database rows of a removed space (see remove.go); without it removal is unavailable.
+	Remover domain.SpaceRemover
 }
 
 // LiveSettings are the scan settings that can change while the server runs.

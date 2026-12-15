@@ -341,3 +341,16 @@ type FileContent struct {
 	ModTime time.Time
 	Content io.ReadSeekCloser
 }
+
+// SettingReceivingFolder is the key of the receiving folder setting (a JSON value with a "space_id" member).
+const SettingReceivingFolder = "receiving_folder"
+
+// SpaceRemover deletes everything the system database holds about a space, in one transaction. It never touches
+// the files of the space or its per-space database file.
+type SpaceRemover interface {
+	// RemoveSpaceData deletes the space row and what refers to it: album items (an album cover that pointed at one
+	// is cleared), public links and peer grants, duplicate review members (and the reviews left empty), applied
+	// albums, move and copy jobs that involve it, its status notifications, and the receiving folder setting when
+	// it points into the space. ErrNotFound when the space is unknown.
+	RemoveSpaceData(ctx context.Context, id string) error
+}

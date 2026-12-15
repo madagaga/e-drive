@@ -81,6 +81,7 @@ const en = {
 
   // API errors (the `code` of an error answer)
   'apiError.name_taken': 'An item with that name already exists.',
+  'apiError.space_online': 'This space is online. Only an offline space can be removed.',
   'apiError.read_only': 'The space is read-only: nothing can be changed in it.',
   'apiError.receiving_disabled': 'The To sort folder is not turned on.',
   'apiError.receiving_offline': 'The space of the To sort folder is offline. Try again when it is back.',
@@ -216,6 +217,7 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'importSkip.skip.product': '{product} n’est pas importé',
 
   'apiError.name_taken': 'Un élément portant ce nom existe déjà.',
+  'apiError.space_online': 'Cet espace est en ligne. Seul un espace hors ligne peut être retiré.',
   'apiError.remote_gone': 'Ce partage n’est plus disponible.',
   'apiError.remote_unavailable': 'L’autre e-drive est injoignable. Réessayez plus tard.',
   'apiError.link_unavailable': 'Ce lien n’est pas disponible ou ne peut pas être ajouté à un e-drive.',
