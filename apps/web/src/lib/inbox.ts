@@ -55,3 +55,11 @@ export function relativeToFolder(nodePath: string, folder: string): string {
 export function acceptable(items: readonly InboxItem[], decided: ReadonlySet<string>): InboxItem[] {
   return items.filter((i) => i.suggestion !== null && !i.read_only && !decided.has(inboxKey(i)))
 }
+
+/** Whether an upload into `parentPath` of `spaceId` lands in the receiving folder or one of its subfolders. */
+export function landsInReceiving(upload: { spaceId: string; parentPath: string }, folder: { space_id: string; path: string }): boolean {
+  if (upload.spaceId !== folder.space_id) return false
+  const root = folder.path.replace(/\/+$/, '')
+  const p = upload.parentPath.replace(/\/+$/, '')
+  return root === '' || p === root || p.startsWith(`${root}/`)
+}
