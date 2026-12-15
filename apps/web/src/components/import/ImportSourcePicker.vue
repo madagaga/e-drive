@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { listImportArchives, type ImportFolder, type ImportListing, type ImportOverview } from '../../api/imports'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { deleteImportUpload, listImportArchives, uploadImportArchive, UploadAbortError, type ImportFolder, type ImportListing, type ImportOverview } from '../../api/imports'
 import { describeError } from '../../api/client'
 import { t } from '../../i18n/import'
 import { formatSize } from '../../lib/format'
@@ -12,12 +12,15 @@ import {
   missingWarning,
   parentFolder,
   toggleGroup,
+  uploadPercent,
+  validateZipFile,
   type ImportForm,
   type SourceChoice,
 } from '../../lib/imports'
 import Icon from '../Icon.vue'
 
 const props = defineProps<{ form: ImportForm; settings: ImportOverview['settings']; disabled: boolean }>()
+const emit = defineEmits<{ uploading: [busy: boolean] }>()
 
 const path = ref('')
 const listing = ref<ImportListing | null>(null)
@@ -29,14 +32,73 @@ const hasImportDir = computed(() => props.settings.import_dir !== null)
 const choices = computed<{ id: SourceChoice; label: string; hint: string }[]>(() => [
   { id: 'folder', label: t('importSource.folder'), hint: t('importSource.folderHint') },
   { id: 'url', label: t('importSource.url'), hint: t('importSource.urlChoiceHint') },
+  { id: 'upload', label: t('importSource.upload'), hint: t('importSource.uploadChoiceHint') },
   { id: 'drive', label: t('importSource.drive'), hint: t('importSource.driveHint') },
 ])
 
 function choose(id: SourceChoice): void {
   if (id === 'drive' || props.disabled) return
   props.form.mode = id
-  if (id === 'url') props.form.deleteArchives = false
+  if (id !== 'folder') props.form.deleteArchives = false
 }
+
+// ---- Upload of zip archives ---------------------------------------------------------------------
+
+/** A file on its way to the server (or that the server refused). */
+interface Transfer {
+  key: number
+  name: string
+  percent: number
+  error: string | null
+}
+
+const transfers = ref<Transfer[]>([])
+const sending = computed(() => transfers.value.some((x) => x.error === null))
+watch(sending, (on) => emit('uploading', on), { immediate: true })
+let nextKey = 0
+const abort = new AbortController()
+let queue: Promise<void> = Promise.resolve()
+
+function pick(e: Event): void {
+  const input = e.target as HTMLInputElement
+  const files = [...(input.files ?? [])]
+  input.value = '' // the same file can be picked again
+  for (const file of files) {
+    const key = nextKey++
+    const tr: Transfer = { key, name: file.name, percent: 0, error: validateZipFile(file, props.settings.max_upload) }
+    transfers.value.push(tr)
+    // One archive at a time: the disk and the link of a small server are better used that way.
+    if (tr.error === null) queue = queue.then(() => send(file, key))
+  }
+}
+
+async function send(file: File, key: number): Promise<void> {
+  const tr = (): Transfer | undefined => transfers.value.find((x) => x.key === key)
+  try {
+    const u = await uploadImportArchive(file, (sent, total) => { const x = tr(); if (x) x.percent = uploadPercent(sent, total) }, abort.signal)
+    props.form.uploads = [...props.form.uploads, { id: u.id, name: u.name, size: u.size }]
+    transfers.value = transfers.value.filter((x) => x.key !== key)
+  } catch (e) {
+    if (e instanceof UploadAbortError) return
+    const x = tr()
+    if (x) x.error = describeError(e)
+  }
+}
+
+function dismiss(key: number): void {
+  transfers.value = transfers.value.filter((x) => x.key !== key)
+}
+
+async function removeUpload(id: string): Promise<void> {
+  props.form.uploads = props.form.uploads.filter((u) => u.id !== id)
+  try {
+    await deleteImportUpload(id)
+  } catch {
+    // already gone, or the server removes it by itself within a week
+  }
+}
+
+onBeforeUnmount(() => abort.abort())
 
 let seq = 0
 async function load(): Promise<void> {
@@ -203,6 +265,34 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
         {{ t('importSource.urlHintEnd', { max: formatSize(settings.max_download) }) }}
       </p>
     </template>
+
+    <template v-else>
+      <div class="upload">
+        <label class="btn" :class="{ off: disabled }">
+          <Icon name="upload" :size="16" />{{ t('importSource.uploadPick') }}
+          <input class="file" type="file" accept=".zip,application/zip" multiple :disabled="disabled" @change="pick" />
+        </label>
+        <p class="hint">{{ t('importSource.uploadHint', { max: formatSize(settings.max_upload) }) }}</p>
+        <ul v-if="form.uploads.length" class="list" :aria-label="t('importSource.uploadedList')">
+          <li v-for="u in form.uploads" :key="u.id" class="item">
+            <span class="check"><Icon name="archive" :size="16" /><span class="name">{{ u.name }}</span><small>{{ formatSize(u.size) }}</small></span>
+            <button type="button" class="btn btn-quiet" :disabled="disabled" :aria-label="t('importSource.uploadRemove', { name: u.name })" @click="removeUpload(u.id)"><Icon name="x" :size="16" /></button>
+          </li>
+        </ul>
+        <ul v-if="transfers.length" class="list">
+          <li v-for="x in transfers" :key="x.key" class="item">
+            <template v-if="x.error">
+              <span class="err" role="alert">{{ t('importSource.uploadFailed', { name: x.name, error: x.error }) }}</span>
+              <button type="button" class="btn btn-quiet" :aria-label="t('importSource.uploadRemove', { name: x.name })" @click="dismiss(x.key)"><Icon name="x" :size="16" /></button>
+            </template>
+            <template v-else>
+              <span class="check" role="status">{{ t('importSource.uploadProgress', { name: x.name, percent: x.percent }) }}</span>
+              <progress class="bar" max="100" :value="x.percent" />
+            </template>
+          </li>
+        </ul>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -368,6 +458,35 @@ small {
   color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.5;
+}
+.upload {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.upload .list {
+  align-self: stretch;
+}
+.upload .btn {
+  position: relative;
+  cursor: pointer;
+}
+.upload .btn.off {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.file {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.bar {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--color-accent);
 }
 .err {
   margin: 0;

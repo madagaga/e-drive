@@ -1,4 +1,4 @@
-import { request } from './client'
+import { ApiError, CSRF_HEADER, CSRF_VALUE, NetworkError, notifyUnauthenticated, request } from './client'
 import type { Schemas } from './schema'
 
 // Import endpoints: files, folders and archives of the import folder, or public links; simulation, progress,
@@ -101,4 +101,71 @@ export function deleteImport(id: string): Promise<void> {
 /** The address of the JSON report of a job (a download). */
 export function importReportUrl(id: string): string {
   return `/api/imports/${encodeURIComponent(id)}/report`
+}
+
+export type ImportUpload = Schemas['ImportUpload']
+
+/** An upload that was canceled through its `signal`. */
+export class UploadAbortError extends Error {
+  constructor() {
+    super('Upload aborted')
+    this.name = 'UploadAbortError'
+  }
+}
+
+/**
+ * Sends a zip archive to the server as the raw request body (streamed to disk there, never held in memory), telling
+ * `onProgress` how many bytes are on their way. It uses XMLHttpRequest: fetch cannot report the progress of an upload.
+ */
+export function uploadImportArchive(file: File, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<ImportUpload> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadAbortError())
+      return
+    }
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/imports/uploads?${new URLSearchParams({ name: file.name }).toString()}`)
+    xhr.withCredentials = true
+    xhr.responseType = 'text'
+    xhr.setRequestHeader(CSRF_HEADER, CSRF_VALUE)
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('Content-Type', 'application/zip')
+    const abort = () => xhr.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    const done = () => signal?.removeEventListener('abort', abort)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(e.loaded, e.total)
+    }
+    xhr.onload = () => {
+      done()
+      let body: unknown
+      try {
+        body = JSON.parse(xhr.responseText)
+      } catch {
+        body = undefined
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body as ImportUpload)
+        return
+      }
+      const rec = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : undefined
+      const err = new ApiError(xhr.status, typeof rec?.error === 'string' ? rec.error : `HTTP ${xhr.status}`, body)
+      if (xhr.status === 401 && err.error === 'unauthenticated') notifyUnauthenticated()
+      reject(err)
+    }
+    xhr.onerror = () => {
+      done()
+      reject(new NetworkError('Server unreachable'))
+    }
+    xhr.onabort = () => {
+      done()
+      reject(new UploadAbortError())
+    }
+    xhr.send(file)
+  })
+}
+
+/** Discards an uploaded archive that was not imported. */
+export function deleteImportUpload(id: string): Promise<void> {
+  return request<void>(`/api/imports/uploads/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }

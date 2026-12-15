@@ -121,6 +121,7 @@ const en = {
   // Why an import failed, or why an archive could not be read
   'importFailure.import.tooManyErrors': 'Too many consecutive errors: the destination may be unavailable.',
   'importFailure.import.notEnoughRoom': 'Not enough room in "{space}": {needed} are needed and {free} are free (simulate to see how much is new).',
+  'importFailure.import.extractNoRoom': 'Not enough room on the server disk to extract the archive: {needed} are needed and {free} are free.',
   'importReason.archive.notRead': 'The archive was not read: {error}',
   'importReason.archive.stopped': 'The archive stopped being readable: {error}',
 
@@ -253,6 +254,7 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
 
   'importFailure.import.tooManyErrors': 'Trop d’erreurs consécutives : la destination est peut-être indisponible.',
   'importFailure.import.notEnoughRoom': 'Pas assez de place dans « {space} » : {needed} nécessaires, {free} libres (lancez une simulation pour voir ce qui est nouveau).',
+  'importFailure.import.extractNoRoom': 'Pas assez de place sur le disque du serveur pour extraire l’archive : {needed} nécessaires, {free} libres.',
   'importReason.archive.notRead': 'L’archive n’a pas été lue : {error}',
   'importReason.archive.stopped': 'L’archive est devenue illisible : {error}',
 

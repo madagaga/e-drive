@@ -88,6 +88,8 @@ type Config struct {
 	AllowHTTP bool
 	// MaxDownload bounds one downloaded archive (DefaultMaxDownload when zero).
 	MaxDownload int64
+	// MaxUpload bounds one uploaded zip archive (DefaultMaxUpload when zero).
+	MaxUpload int64
 	// Limits bound the content of an archive (DefaultLimits when zero).
 	Limits Limits
 	// Resolver and Policy decide which addresses a download may reach (the system resolver and PublicOnly when nil);
@@ -119,6 +121,8 @@ type activity struct {
 	cancel   context.CancelFunc
 	canceled bool
 	p        Progress
+	// uses is the set of uploaded archives the job reads.
+	uses map[string]bool
 }
 
 // New builds a Service. It marks the jobs a stopped server left running as interrupted.
@@ -131,6 +135,9 @@ func New(cfg Config) *Service {
 	}
 	if cfg.MaxDownload <= 0 {
 		cfg.MaxDownload = DefaultMaxDownload
+	}
+	if cfg.MaxUpload <= 0 {
+		cfg.MaxUpload = DefaultMaxUpload
 	}
 	if cfg.Limits == (Limits{}) {
 		cfg.Limits = DefaultLimits
@@ -156,6 +163,8 @@ func New(cfg Config) *Service {
 		client: newClient(cfg.Resolver, cfg.Policy, cfg.AllowHTTP), dir: filepath.Join(cfg.StateDir, "tmp", "import", "downloads"),
 		maxBytes: cfg.MaxDownload, allowHTTP: cfg.AllowHTTP, free: cfg.Free, stall: cfg.Stall,
 	}
+	s.sweepExtracted()
+	s.pruneUploads()
 	if n, err := cfg.Store.InterruptImportJobs(context.Background()); err != nil {
 		cfg.Log.Warn("cannot mark the interrupted imports", "err", err)
 	} else if n > 0 {
@@ -187,6 +196,8 @@ type Settings struct {
 	Writable    bool
 	AllowHTTP   bool
 	MaxDownload int64
+	// MaxUpload is the largest zip archive that may be uploaded.
+	MaxUpload int64
 	// DriveAvailable is false: the Google Drive connector is not implemented.
 	DriveAvailable bool
 }
@@ -195,7 +206,7 @@ type Settings struct {
 func (s *Service) Settings() Settings {
 	return Settings{
 		ImportDir: s.cfg.ImportDir, Writable: s.cfg.ImportDir != "" && dirWritable(s.cfg.ImportDir),
-		AllowHTTP: s.cfg.AllowHTTP, MaxDownload: s.cfg.MaxDownload,
+		AllowHTTP: s.cfg.AllowHTTP, MaxDownload: s.cfg.MaxDownload, MaxUpload: s.cfg.MaxUpload,
 	}
 }
 
@@ -349,7 +360,7 @@ func (s *Service) validate(ctx context.Context, req *Request) error {
 				}
 			}
 		}
-		src.URLs = nil
+		src.URLs, src.Uploads = nil, nil
 	case domain.ImportModeURL:
 		if len(src.URLs) == 0 || len(src.URLs) > maxSources {
 			return fmt.Errorf("give between 1 and %d addresses: %w", maxSources, domain.ErrInvalid)
@@ -362,9 +373,26 @@ func (s *Service) validate(ctx context.Context, req *Request) error {
 		if req.Rules.DeleteArchives {
 			return fmt.Errorf("downloaded files are removed by e-drive itself: %w", domain.ErrInvalid)
 		}
-		src.Root, src.Paths = "", nil
+		src.Root, src.Paths, src.Uploads = "", nil, nil
+	case domain.ImportModeUpload:
+		if len(src.Uploads) == 0 || len(src.Uploads) > maxSources {
+			return fmt.Errorf("choose between 1 and %d uploaded archives: %w", maxSources, domain.ErrInvalid)
+		}
+		for _, id := range src.Uploads {
+			dir, err := s.uploadPath(id)
+			if err != nil {
+				return err
+			}
+			if _, err := readUploadMeta(dir); err != nil {
+				return fmt.Errorf("an uploaded archive is gone (upload it again): %w", domain.ErrNotFound)
+			}
+		}
+		if req.Rules.DeleteArchives {
+			return fmt.Errorf("uploaded archives are removed by e-drive itself: %w", domain.ErrInvalid)
+		}
+		src.Root, src.Paths, src.URLs = "", nil, nil
 	default:
-		return fmt.Errorf("mode must be %q or %q: %w", domain.ImportModeFolder, domain.ImportModeURL, domain.ErrInvalid)
+		return fmt.Errorf("mode must be %q, %q or %q: %w", domain.ImportModeFolder, domain.ImportModeURL, domain.ImportModeUpload, domain.ErrInvalid)
 	}
 	return nil
 }
@@ -435,7 +463,13 @@ func (s *Service) begin(j domain.ImportJob) (context.Context, *activity, error) 
 		return nil, nil, ErrBusy
 	}
 	ctx, cancel := context.WithCancel(s.base)
-	a := &activity{cancel: cancel, p: Progress{JobID: j.ID, DryRun: j.DryRun, Phase: "Starting", StartedAt: s.cfg.Now()}}
+	a := &activity{cancel: cancel, uses: map[string]bool{}, p: Progress{JobID: j.ID, DryRun: j.DryRun, Phase: "Starting", StartedAt: s.cfg.Now()}}
+	var src SourceSpec
+	if json.Unmarshal([]byte(j.Source), &src) == nil {
+		for _, id := range src.Uploads {
+			a.uses[id] = true
+		}
+	}
 	s.cur = a
 	return ctx, a, nil
 }

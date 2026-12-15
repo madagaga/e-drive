@@ -3720,6 +3720,15 @@ paths:
         Addresses are checked when the job connects (private, loopback and link-local addresses are refused, also
         after a redirection): such a job ends `failed`. The mode `drive` (Google Drive over OAuth) is not available
         yet and is refused with `400`.
+
+        Source `upload`: zip archives uploaded beforehand with `uploadImportArchive` (a Google Takeout downloaded in
+        the browser). Each archive is extracted to a temporary folder of the state folder (never inside a space)
+        before the job reads it: entry by entry as a stream, after checking its paths, its sizes and the free space
+        of the disk. Extracted files and uploaded archives are deleted when the job finishes, fails or is canceled;
+        after a simulation the uploaded archives stay (a real import needs them) until they are imported, discarded
+        or a week old. An interrupted job keeps them so that it can be resumed, a failed or canceled one cannot be
+        resumed (`404`: upload the archives again). An archive that holds an unsafe path, a link, a device or a
+        zip bomb is refused and the job ends `failed`.
       requestBody:
         required: true
         content:
@@ -3783,6 +3792,73 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/imports/uploads:
+    post:
+      operationId: uploadImportArchive
+      summary: Upload a zip archive to import
+      description: |
+        Streams a `.zip` archive (the request body, as it is: `application/zip` or `application/octet-stream`) to a
+        temporary folder of the state folder. `Content-Length` should be sent: the free space of the disk is
+        checked before the body is read. The archive is refused when it is larger than `max_upload` of `getImports`
+        or is not a readable zip archive. Use the returned `id` in `uploads` of an `upload` import source. Recorded
+        as `import.upload`. The transfer is not resumable: upload it again after an interruption.
+      parameters:
+        - name: name
+          in: query
+          required: true
+          description: File name of the archive, ending in `.zip` (any folder in it is dropped).
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportUpload"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/imports/uploads/{id}:
+    delete:
+      operationId: deleteImportUpload
+      summary: Discard an uploaded archive
+      description: Removes an uploaded archive that was not imported. `409` while a job reads it.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Removed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /api/imports/cancel:
     post:
       operationId: cancelImport
@@ -7285,8 +7361,8 @@ components:
       properties:
         kind:
           type: string
-          enum: [folder, url, drive]
-          description: "`folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
+          enum: [folder, url, upload, drive]
+          description: "`folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `upload`: zip archives uploaded with `uploadImportArchive`. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
         root:
           type: string
           enum: [import]
@@ -7303,6 +7379,27 @@ components:
           items:
             type: string
           description: "URL mode: direct download links to a file or an archive (not a web page). https only unless `EDRIVE_IMPORT_ALLOW_HTTP` is set; a Dropbox share link (`dl=0`) is turned into its direct download."
+        uploads:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+          description: "Upload mode: ids returned by `uploadImportArchive`."
+    ImportUpload:
+      type: object
+      required: [id, name, size, created_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          description: Bytes stored.
+        created_at:
+          type: string
+          format: date-time
     ImportRules:
       type: object
       additionalProperties: false
@@ -7534,7 +7631,7 @@ components:
           type: string
         mode:
           type: string
-          enum: [folder, url, drive]
+          enum: [folder, url, upload, drive]
         dry_run:
           type: boolean
         status:
@@ -7599,7 +7696,7 @@ components:
       properties:
         settings:
           type: object
-          required: [import_dir, writable, allow_http, max_download, drive_available]
+          required: [import_dir, writable, allow_http, max_download, max_upload, drive_available]
           properties:
             import_dir:
               type: [string, "null"]
@@ -7613,6 +7710,10 @@ components:
               type: integer
               format: int64
               description: Largest file a download accepts, in bytes.
+            max_upload:
+              type: integer
+              format: int64
+              description: Largest zip archive an upload accepts, in bytes (the same limit as `max_download`).
             drive_available:
               type: boolean
               description: Google Drive over OAuth (mode A); false, it needs an OAuth client of your own and is not implemented yet.

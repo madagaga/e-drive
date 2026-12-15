@@ -9,6 +9,7 @@ import (
 const (
 	ImportModeFolder = "folder" // archives or an extracted tree in a folder of the server
 	ImportModeURL    = "url"    // archives downloaded from a public https address
+	ImportModeUpload = "upload" // zip archives uploaded to the server, extracted for the job
 	ImportModeDrive  = "drive"  // Google Drive over OAuth: not available yet
 )
 

@@ -229,6 +229,8 @@ func (s *Service) runJob(ctx context.Context, a *activity, j domain.ImportJob, r
 		r.src = folderSource{roots: s.rootDir}
 	case domain.ImportModeURL:
 		r.src = urlSource{dl: s.dl}
+	case domain.ImportModeUpload:
+		r.src = uploadSource{s: s, job: j.ID}
 	}
 	err := r.execute(ctx)
 	_ = os.RemoveAll(r.workDir)
@@ -247,6 +249,11 @@ func (s *Service) runJob(ctx context.Context, a *activity, j domain.ImportJob, r
 	default:
 		j.Status, j.Error = domain.ImportFailed, err.Error()
 		r.failure = failureOf(err)
+	}
+	if us, ok := r.src.(uploadSource); ok {
+		// The extracted files go whatever happened. The uploaded archives go too, except after a simulation (the real
+		// import needs them) and after a stop that can be resumed.
+		us.cleanup(req.Source, r.dry || j.Status == domain.ImportInterrupted)
 	}
 	if j.Status == domain.ImportDone && !r.dry {
 		r.deleteArchives(end)
@@ -301,7 +308,11 @@ func (r *run) execute(ctx context.Context) error {
 	}
 	r.prog(func(p *Progress) { p.Phase = "Preparing" })
 	archives, err := r.src.Acquire(ctx, r.req.Source, func(item string, done, total int64) {
-		r.prog(func(p *Progress) { p.Phase, p.Item, p.Bytes, p.Total = "Downloading", item, done, 0 })
+		phase := "Downloading"
+		if r.req.Source.Kind == domain.ImportModeUpload {
+			phase = "Extracting"
+		}
+		r.prog(func(p *Progress) { p.Phase, p.Item, p.Bytes, p.Total = phase, item, done, 0 })
 	})
 	if err != nil {
 		return err

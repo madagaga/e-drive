@@ -29,6 +29,8 @@ import {
   validateImportForm,
   validateImportSource,
   validateUrl,
+  validateZipFile,
+  uploadPercent,
 } from './imports'
 
 function group(over: Partial<ArchiveGroup> = {}): ArchiveGroup {
@@ -152,6 +154,36 @@ describe('listing helpers', () => {
     expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: 100 * 1024 ** 3 })).toBe('256 GB, 100 GB free')
     expect(driveSummary({ total_bytes: 256 * 1024 ** 3, free_bytes: -1 })).toBe('256 GB')
     expect(driveSummary({ total_bytes: -1, free_bytes: -1 })).toBe('')
+  })
+})
+
+describe('upload source', () => {
+  const up = (over = {}) => ({ ...validForm(), mode: 'upload' as const, selected: [], uploads: [{ id: 'u1', name: 'takeout-001.zip', size: 10 }], ...over })
+
+  it('asks for an archive, and for the upload to be over', () => {
+    expect(validateImportSource(up({ uploads: [] }), false)).toMatch(/Upload at least one/)
+    expect(validateImportSource(up(), false, true)).toMatch(/Wait/)
+    expect(validateImportSource(up(), false)).toBeNull()
+    expect(validateImportSource(up({ uploads: Array.from({ length: 201 }, (_, i) => ({ id: `u${i}`, name: 'a.zip', size: 1 })) }), false)).toMatch(/at most 200/)
+  })
+
+  it('sends the ids of the uploads, and never deletes archives', () => {
+    const r = buildRequest(up({ deleteArchives: true, uploads: [{ id: 'u1', name: 'a.zip', size: 1 }, { id: 'u2', name: 'b.zip', size: 2 }] }), true)
+    expect(r.source).toEqual({ kind: 'upload', uploads: ['u1', 'u2'] })
+    expect(r.rules.delete_archives).toBe(false)
+  })
+
+  it('refuses a file that is not a zip or is too large', () => {
+    expect(validateZipFile({ name: 'a.ZIP', size: 5 }, 10)).toBeNull()
+    expect(validateZipFile({ name: 'a.tgz', size: 5 }, 10)).toMatch(/not a \.zip/)
+    expect(validateZipFile({ name: 'a.zip', size: 11 }, 10)).toMatch(/larger than/)
+    expect(validateZipFile({ name: 'a.zip', size: 1e12 }, 0)).toBeNull()
+  })
+
+  it('computes the share sent', () => {
+    expect(uploadPercent(0, 0)).toBe(0)
+    expect(uploadPercent(50, 200)).toBe(25)
+    expect(uploadPercent(300, 200)).toBe(100)
   })
 })
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	nethttp "net/http"
 	"time"
 
@@ -22,6 +23,8 @@ type ImportService interface {
 	Start(ctx context.Context, req importer.Request) (domain.ImportJob, error)
 	Resume(ctx context.Context, id string) (domain.ImportJob, error)
 	Cancel() bool
+	SaveUpload(ctx context.Context, name string, size int64, body io.Reader) (importer.UploadInfo, error)
+	DeleteUpload(id string) error
 	Delete(ctx context.Context, id string) error
 }
 
@@ -30,6 +33,8 @@ func (d Deps) registerImports(mux *nethttp.ServeMux) {
 	mux.HandleFunc("POST /api/imports", d.startImport)
 	mux.HandleFunc("GET /api/imports/archives", d.listImportArchives)
 	mux.HandleFunc("POST /api/imports/cancel", d.cancelImport)
+	mux.HandleFunc("POST /api/imports/uploads", d.uploadImportArchive)
+	mux.HandleFunc("DELETE /api/imports/uploads/{id}", d.deleteImportUpload)
 	mux.HandleFunc("GET /api/imports/{id}", d.getImport)
 	mux.HandleFunc("DELETE /api/imports/{id}", d.deleteImport)
 	mux.HandleFunc("POST /api/imports/{id}/resume", d.resumeImport)
@@ -104,7 +109,7 @@ func (d Deps) getImports(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	writeJSON(w, nethttp.StatusOK, map[string]any{
 		"settings": map[string]any{
-			"import_dir": dir, "writable": st.Writable, "allow_http": st.AllowHTTP, "max_download": st.MaxDownload, "drive_available": st.DriveAvailable,
+			"import_dir": dir, "writable": st.Writable, "allow_http": st.AllowHTTP, "max_download": st.MaxDownload, "max_upload": st.MaxUpload, "drive_available": st.DriveAvailable,
 		},
 		"running": running,
 		"jobs":    out,
@@ -185,8 +190,11 @@ func (d Deps) startImport(w nethttp.ResponseWriter, r *nethttp.Request) {
 
 func importDetails(j domain.ImportJob, req importer.Request) map[string]any {
 	n := len(req.Source.Paths)
-	if req.Source.Kind == domain.ImportModeURL {
+	switch req.Source.Kind {
+	case domain.ImportModeURL:
 		n = len(req.Source.URLs)
+	case domain.ImportModeUpload:
+		n = len(req.Source.Uploads)
 	}
 	return map[string]any{
 		"job": j.ID, "mode": j.Mode, "dry_run": j.DryRun, "sources": n, "photos_space": req.Rules.PhotosSpace,
@@ -252,4 +260,24 @@ func (d Deps) importReport(w nethttp.ResponseWriter, r *nethttp.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", `attachment; filename="import-report-`+id+`.json"`)
 	_, _ = w.Write(append(b, '\n'))
+}
+
+// uploadImportArchive receives a zip archive (the body, streamed to the disk) for an import with source kind "upload".
+func (d Deps) uploadImportArchive(w nethttp.ResponseWriter, r *nethttp.Request) {
+	name := r.URL.Query().Get("name")
+	u, err := d.Import.SaveUpload(r.Context(), name, r.ContentLength, r.Body)
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	d.record(r, audit.Event{Action: "import.upload", Details: map[string]any{"upload": u.ID, "name": u.Name, "bytes": u.Size}})
+	writeJSON(w, nethttp.StatusCreated, map[string]any{"id": u.ID, "name": u.Name, "size": u.Size, "created_at": u.CreatedAt.UTC().Format(time.RFC3339)})
+}
+
+func (d Deps) deleteImportUpload(w nethttp.ResponseWriter, r *nethttp.Request) {
+	if err := d.Import.DeleteUpload(r.PathValue("id")); err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(nethttp.StatusNoContent)
 }
