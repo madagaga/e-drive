@@ -254,7 +254,9 @@ again, the file `bin/reverted` is left, and the page and the alerts say so. The 
 a new update.
 
 **Going back by hand.** "Back to the image's binary" removes `bin/edrive*` and restarts. Without the page:
-`docker compose exec app sh -c 'rm -f /var/lib/edrive/bin/edrive*'` then `docker compose restart app`.
+`docker compose run --rm --no-deps --user 1000:1000 --entrypoint sh app -c 'rm -f /var/lib/edrive/bin/edrive*'`
+(your `PUID:PGID` if you changed them) then `docker compose restart app`. This works even when the app container keeps
+restarting.
 
 **Turning the check off.** Set `EDRIVE_UPDATE_CHECK=false` in `.env` (it locks the setting), or switch off "Check for
 updates" in Settings > Parameters. The server then never contacts GitHub by itself; "Check now" still works when you

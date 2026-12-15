@@ -99,24 +99,23 @@ write_identity() {
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$STATE_DIR"
   write_identity "$PUID" "$PGID"
-  # State only: /data (the user's disks) is never modified.
+  # State only: /data (the user's disks) is never modified. Not recursive: root keeps only CHOWN, SETUID and SETGID
+  # (no DAC_OVERRIDE), so it cannot even read the folders the server created with mode 0750, such as bin/.
   chown "$PUID:$PGID" "$STATE_DIR"
-  choose_binary "$@"
-  # The server (PUID) replaces and removes the files of bin/: it must own them.
-  if [ -d "$BIN_DIR" ]; then chown -R "$PUID:$PGID" "$BIN_DIR"; fi
-  if [ -n "$OVERRIDE_BIN" ]; then
-    shift
-    set -- "$OVERRIDE_BIN" "$@"
-    export EDRIVE_BINARY_OVERRIDE=1
-  fi
   umask "$UMASK"
   export HOME="$STATE_DIR"
-  # su-exec accepts numeric uid:gid without an /etc/passwd entry (read-only rootfs).
-  exec su-exec "$PUID:$PGID" "$@"
+  # The rest (choosing the binary, counting its starts) reads and writes bin/, which belongs to PUID: run it as PUID
+  # by starting this script again without root. su-exec accepts numeric uid:gid without an /etc/passwd entry.
+  export EDRIVE_ENTRYPOINT_DROPPED=1
+  exec su-exec "$PUID:$PGID" "$0" "$@"
 fi
 
-# Already non-root (e.g. `user:` in Compose): run directly. /tmp is world-writable, so the entry can still be written.
-write_identity "$(id -u)" "$(id -g)" || echo "entrypoint: cannot write the passwd entry: ssh backups may fail" >&2
+# Non-root: either started again above, or already non-root (e.g. `user:` in Compose). In the second case write the
+# passwd entry now; /tmp is world-writable, so it can still be written.
+if [ "${EDRIVE_ENTRYPOINT_DROPPED:-}" != "1" ]; then
+  write_identity "$(id -u)" "$(id -g)" || echo "entrypoint: cannot write the passwd entry: ssh backups may fail" >&2
+fi
+unset EDRIVE_ENTRYPOINT_DROPPED
 choose_binary "$@"
 if [ -n "$OVERRIDE_BIN" ]; then
   shift

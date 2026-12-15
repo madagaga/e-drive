@@ -73,9 +73,12 @@ You can also go back yourself at any time with the **Back to the image's binary*
 restarts), or without the web UI:
 
 ```sh
-docker compose exec app sh -c 'rm -f /var/lib/edrive/bin/edrive*'
+docker compose run --rm --no-deps --user 1000:1000 --entrypoint sh app -c 'rm -f /var/lib/edrive/bin/edrive*'
 docker compose restart app
 ```
+
+Use your `PUID:PGID` instead of `1000:1000` if you changed them. This works even when the app container keeps
+restarting.
 
 This automatic fallback and button change the **binary** only. They do not undo database changes (see below).
 

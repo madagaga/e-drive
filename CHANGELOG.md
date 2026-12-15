@@ -5,6 +5,28 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-15
+
+**Pull the new image** (`docker compose pull && docker compose up -d`): this release fixes the image itself, so it is
+not offered as a binary-only update.
+
+### Fixed
+
+- Binary updates from Settings left the container restarting in a loop (`chown: /var/lib/edrive/bin: Permission
+  denied`) with the hardened Compose file. If your instance is stuck that way, run once
+  `docker compose run --rm --no-deps --user 1000:1000 --entrypoint sh app -c 'rm -f /var/lib/edrive/bin/edrive*'`
+  (your `PUID:PGID` if you changed them), then pull this image.
+
+### Trash
+
+- One Trash for all spaces: items from every space are listed together, with the space they come from and a space
+  filter. Select several items to restore or delete them forever, and empty the trash of every space or of one.
+- Undo after sending files to the trash (Duplicates, Drive, Photos) restores them in one request.
+
+### Duplicates
+
+- Uncheck every copy of a group to send the whole group to the trash; a confirmation always says that no copy is kept.
+
 ## [0.2.0] - 2026-12-15
 
 Can be installed from Settings > System as a binary-only update: the Docker image of 0.1.0 is still enough.
