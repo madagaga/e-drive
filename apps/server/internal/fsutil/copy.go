@@ -31,7 +31,9 @@ var bufPool = sync.Pool{New: func() any {
 func Copy(ctx context.Context, dst io.Writer, src io.Reader, progress func(n int64)) (int64, error) {
 	var total int64
 	if sf, ok := src.(*os.File); ok {
-		if df, ok := dst.(*os.File); ok {
+		// copy_file_range only works within one filesystem: across two (the state on an SD card, the space on a
+		// disk) Go would fall back to its own 32 KiB buffer. Use the pooled buffer below instead.
+		if df, ok := dst.(*os.File); ok && sameDevice(sf, df) {
 			for {
 				if err := ctx.Err(); err != nil {
 					return total, err
@@ -58,7 +60,10 @@ func Copy(ctx context.Context, dst io.Writer, src io.Reader, progress func(n int
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		nr, rerr := src.Read(buf)
+		nr, rerr := io.ReadFull(src, buf) // fill the buffer: one large write instead of many small ones
+		if errors.Is(rerr, io.ErrUnexpectedEOF) {
+			rerr = io.EOF
+		}
 		if nr > 0 {
 			nw, werr := dst.Write(buf[:nr])
 			total += int64(nw)
