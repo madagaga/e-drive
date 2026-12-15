@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
+  cancelAll,
   cancelUpload,
   clearFinished,
   pauseUpload,
@@ -46,6 +47,7 @@ function statusText(it: UploadItem): string {
   <section v-if="items.length > 0" class="upload-panel" :aria-label="t('uploads.title')">
     <header class="head">
       <h2 class="title">{{ title }}</h2>
+      <button v-if="active > 1" type="button" class="btn btn-quiet small" @click="cancelAll">{{ t('uploads.cancelAll') }}</button>
       <button v-if="finished > 0" type="button" class="btn btn-quiet small" @click="clearFinished">{{ t('uploads.clear') }}</button>
       <button
         type="button"

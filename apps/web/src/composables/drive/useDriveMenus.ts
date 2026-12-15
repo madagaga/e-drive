@@ -23,6 +23,7 @@ export interface MenuActions {
   rescan: () => void
   setDialog: (d: DialogState) => void
   pickFiles: () => void
+  pickFolder: () => void
 }
 
 /** The context menu (items and background), the "New" menu and the sort menu of the Drive view. */
@@ -96,6 +97,7 @@ export function useDriveMenus(
     return [
       { id: 'newFolder', label: t('menu.newFolder'), icon: 'folderPlus', disabled: writeDisabled() },
       { id: 'upload', label: t('menu.upload'), icon: 'upload', disabled: writeDisabled() },
+      { id: 'uploadFolder', label: t('menu.uploadFolder'), icon: 'upload', disabled: writeDisabled() },
       { id: 'rescan', label: t('menu.rescan'), icon: 'refresh', separator: true },
       photosEntry(ctx.path(), true),
     ]
@@ -136,6 +138,9 @@ export function useDriveMenus(
         break
       case 'upload':
         actions.pickFiles()
+        break
+      case 'uploadFolder':
+        actions.pickFolder()
         break
       case 'rescan':
         actions.rescan()
@@ -182,6 +187,7 @@ export function useDriveMenus(
       [
         { id: 'newFolder', label: t('menu.newFolder'), icon: 'folderPlus' },
         { id: 'upload', label: t('menu.upload'), icon: 'upload' },
+        { id: 'uploadFolder', label: t('menu.uploadFolder'), icon: 'upload' },
       ],
       runAction,
     )

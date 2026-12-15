@@ -199,8 +199,8 @@ const { dialog, scanning } = ops
 // A move to another space ends in the background: reload the folder then.
 watch(moveFinishedTick, () => void load(true))
 
-const upload = useDriveUpload({ spaceId: () => props.spaceId, path: () => props.path, nodes: () => nodes.value, canWrite: () => canWrite.value })
-const { fileInput, dragging, conflict } = upload
+const upload = useDriveUpload({ spaceId: () => props.spaceId, path: () => props.path, nodes: () => nodes.value, canWrite: () => canWrite.value, reload: () => void load(true) })
+const { fileInput, folderInput, dragging, conflict } = upload
 
 const menus = useDriveMenus(
   ctx,
@@ -214,6 +214,7 @@ const menus = useDriveMenus(
     rescan: () => void ops.rescan(),
     setDialog: (d) => (dialog.value = d),
     pickFiles: () => fileInput.value?.click(),
+    pickFolder: () => folderInput.value?.click(),
   },
   { spaceName: () => space.value?.name ?? '', itemsEl, elementOf: (id) => document.getElementById(`item-${id}`) },
 )
@@ -270,6 +271,7 @@ onMounted(() => {
       <p v-if="canWrite">{{ t('drive.emptyHint') }}</p>
       <div v-if="canWrite" class="state-actions">
         <button type="button" class="btn btn-primary" @click="fileInput?.click()"><Icon name="upload" :size="16" />{{ t('drive.uploadFiles') }}</button>
+        <button type="button" class="btn" @click="folderInput?.click()"><Icon name="upload" :size="16" />{{ t('drive.uploadFolder') }}</button>
         <button type="button" class="btn" @click="dialog = { kind: 'newFolder' }"><Icon name="folderPlus" :size="16" />{{ t('drive.newFolder') }}</button>
       </div>
     </div>
@@ -312,6 +314,7 @@ onMounted(() => {
     </div>
 
     <input ref="fileInput" class="visually-hidden" type="file" multiple tabindex="-1" aria-hidden="true" @change="upload.onFilesPicked" />
+    <input ref="folderInput" class="visually-hidden" type="file" webkitdirectory tabindex="-1" aria-hidden="true" @change="upload.onFolderPicked" />
 
     <ContextMenu v-if="menus.menu.value" :menu="menus.menu.value" @close="menus.closeMenu" />
 
