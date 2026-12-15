@@ -16,6 +16,7 @@ import (
 	"e-drive/internal/photos"
 	"e-drive/internal/search"
 	"e-drive/internal/settings"
+	"e-drive/internal/space"
 	"e-drive/internal/storage"
 	"e-drive/internal/storage/local"
 )
@@ -301,6 +302,59 @@ func TestDedupHashIsVerifiedBeforeTrashing(t *testing.T) {
 	}
 }
 
+func TestDedupTrashAllMovesEveryCopyAndVerifiesEach(t *testing.T) {
+	d := newDedupEnv(t)
+	sp := d.space("a", map[string]string{"x.dat": blob(1, 5000), "y.dat": blob(1, 5000), "z.dat": blob(1, 5000)})
+	d.refresh()
+	g := d.groups(domain.DupExact)[0]
+	root := d.e.data + "/a"
+
+	// An empty keep list is still refused: trashing a whole group needs the explicit TrashAll.
+	if _, err := d.core.Dedup.Keep(d.ctx, g.ID, nil); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("empty keep: %v", err)
+	}
+	if _, err := d.core.Dedup.TrashAll(d.ctx, "e-unknown"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown group: %v", err)
+	}
+
+	// A copy that changed since the scan is not trashed; the others are.
+	writeFile(t, root, "z.dat", blob(2, 5000))
+	res, err := d.core.Dedup.TrashAll(d.ctx, g.ID)
+	if err != nil || len(res.Trashed) != 2 || len(res.Failed) != 1 || res.FreedBytes != 10_000 {
+		t.Fatalf("TrashAll = %+v, %v", res, err)
+	}
+	if exists(root, "x.dat") || exists(root, "y.dat") || !exists(root, "z.dat") {
+		t.Fatal("wrong files removed from the disk")
+	}
+	if items, err := d.core.Spaces.ListTrash(d.ctx, sp.ID); err != nil || len(items) != 2 {
+		t.Fatalf("trash = %+v, %v", items, err)
+	}
+}
+
+func TestDedupTrashAllTakesTheWholeGroup(t *testing.T) {
+	d := newDedupEnv(t)
+	d.space("a", map[string]string{"x.dat": blob(1, 5000), "y.dat": blob(1, 5000)})
+	d.refresh()
+	g := d.groups(domain.DupExact)[0]
+	res, err := d.core.Dedup.TrashAll(d.ctx, g.ID)
+	if err != nil || len(res.Trashed) != 2 || len(res.Failed) != 0 {
+		t.Fatalf("TrashAll = %+v, %v", res, err)
+	}
+	if exists(d.e.data+"/a", "x.dat") || exists(d.e.data+"/a", "y.dat") {
+		t.Fatal("a copy is still on the disk")
+	}
+	if got := d.groups(domain.DupExact); len(got) != 0 {
+		t.Fatalf("the group is still listed: %+v", got)
+	}
+	var refs []space.TrashRef
+	for _, tr := range res.Trashed {
+		refs = append(refs, space.TrashRef{SpaceID: tr.SpaceID, TrashID: tr.TrashID})
+	}
+	failed, err := d.core.Spaces.RestoreTrashItems(d.ctx, refs)
+	if err != nil || len(failed) != 0 || !exists(d.e.data+"/a", "x.dat") || !exists(d.e.data+"/a", "y.dat") {
+		t.Fatalf("undo: %+v, %v", failed, err)
+	}
+}
 func TestDedupDismissUntilANewCopyJoins(t *testing.T) {
 	d := newDedupEnv(t)
 	sp := d.space("a", map[string]string{"x.dat": blob(1, 5000), "y.dat": blob(1, 5000)})

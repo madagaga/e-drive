@@ -1,7 +1,8 @@
 import { ref, type ComputedRef, type Ref, type ShallowRef } from 'vue'
 import { ApiError, describeError } from '../../api/client'
 import { maskNodes, unmaskNodes } from '../../api/duplicates'
-import { addFavorite, createFolder, moveNode, removeFavorite, restoreTrashItem, scanSpace, trashNode } from '../../api/spaces'
+import { addFavorite, createFolder, moveNode, removeFavorite, scanSpace, trashNode } from '../../api/spaces'
+import { restoreTrashItems } from '../../api/trash'
 import type { FsNode, TrashItem } from '../../api/types'
 import { t } from '../../i18n/drive'
 import { canFlagHidden, hideAction } from '../../lib/hidden'
@@ -175,19 +176,11 @@ export function useDriveOperations(ctx: DriveContext) {
   }
 
   async function undoTrash(spaceId: string, items: TrashItem[]): Promise<void> {
-    let restored = 0
-    let firstError: unknown = null
-    for (const trashedItem of items) {
-      try {
-        await restoreTrashItem(spaceId, trashedItem.id)
-        restored++
-      } catch (e) {
-        firstError ??= e
-      }
-    }
+    // One bulk request per 1000 items instead of one per item.
+    const res = await restoreTrashItems(items.map((i) => ({ space_id: spaceId, trash_id: i.id })))
     if (ctx.spaceId() === spaceId) await ctx.load(true)
-    if (firstError !== null) pushToast(t('drive.restoreFailed', { error: describeError(firstError) }), { kind: 'error' })
-    else pushToast(t('drive.restored', { count: restored }), { kind: 'success' })
+    if (res.failed.length > 0) pushToast(t('drive.restoreFailed', { error: res.failed[0]?.error ?? '' }), { kind: 'error' })
+    else pushToast(t('drive.restored', { count: res.done }), { kind: 'success' })
   }
 
   async function rescan(): Promise<void> {

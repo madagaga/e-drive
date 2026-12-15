@@ -49,6 +49,11 @@ export function keepDuplicates(groupId: string, keep: FileRef[]): Promise<KeepRe
   return request<KeepResult>(`/api/duplicates/${encodeURIComponent(groupId)}/keep`, { method: 'POST', json: { keep } })
 }
 
+/** Moves every copy of a group to the trash, keeping none (the explicit route: keepDuplicates refuses an empty list). */
+export function trashDuplicateGroup(groupId: string): Promise<KeepResult> {
+  return request<KeepResult>(`/api/duplicates/${encodeURIComponent(groupId)}/trash`, { method: 'POST' })
+}
+
 /** "Keep all, don't remind me": the group stays hidden until a new identical file joins it. */
 export function dismissDuplicates(groupId: string): Promise<void> {
   return request<void>(`/api/duplicates/${encodeURIComponent(groupId)}/dismiss`, { method: 'POST' })

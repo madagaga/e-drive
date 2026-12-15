@@ -5,6 +5,8 @@ import {
   canArchive,
   choiceOf,
   choiceSummary,
+  trashButtonLabel,
+  trashesAll,
   dimensionsText,
   groupMeta,
   groupName,
@@ -40,12 +42,13 @@ describe('selection', () => {
     expect([...initialKeep(none)]).toEqual(['s1/a'])
   })
 
-  it('never lets the last kept file be deselected', () => {
+  it('allows deselecting the last kept file: nothing is kept then', () => {
     const one = new Set(['s1/b'])
-    expect([...toggleKeep(one, 's1/b')]).toEqual(['s1/b'])
+    expect([...toggleKeep(one, 's1/b')]).toEqual([])
     const two = toggleKeep(one, 's1/a')
     expect([...two].sort()).toEqual(['s1/a', 's1/b'])
     expect([...toggleKeep(two, 's1/b')]).toEqual(['s1/a'])
+    expect([...toggleKeep(new Set(), 's1/a')]).toEqual(['s1/a'])
   })
 
   it('does not mutate the selection it is given', () => {
@@ -144,3 +147,29 @@ describe('needsTrashConfirmation', () => {
   })
 })
 
+describe('trashing every copy', () => {
+  it('is a choice that keeps nothing', () => {
+    const g = group()
+    const none = choiceOf(g, new Set())
+    expect(none.kept).toHaveLength(0)
+    expect(none.discarded).toHaveLength(3)
+    expect(trashesAll(none)).toBe(true)
+    expect(trashesAll(choiceOf(g, initialKeep(g)))).toBe(false)
+    expect(trashesAll(choiceOf(g, new Set(g.members.map(memberKey))))).toBe(false)
+  })
+
+  it('has its own summary and button labels', () => {
+    const g = group()
+    const none = choiceOf(g, new Set())
+    expect(choiceSummary(none)).toBe('No copy kept · 3 copies to the trash · 3.0 MB can be freed')
+    expect(trashButtonLabel(none)).toBe('Move all 3 copies to the trash')
+    expect(trashButtonLabel(choiceOf(g, initialKeep(g)))).toBe('Send 2 to the trash')
+    expect(trashButtonLabel(choiceOf(g, new Set(g.members.map(memberKey))))).toBe('Nothing to trash')
+  })
+
+  it('always asks for a confirmation', () => {
+    expect(needsTrashConfirmation({ kind: 'exact' }, 2, 0)).toBe(true)
+    expect(needsTrashConfirmation({ kind: 'exact' }, 2, 1)).toBe(false)
+    expect(needsTrashConfirmation({ kind: 'exact' }, 0, 0)).toBe(false)
+  })
+})

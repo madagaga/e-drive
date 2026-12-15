@@ -17,6 +17,8 @@ type DuplicatesService interface {
 	List(ctx context.Context, req dedup.ListRequest) (dedup.Page, error)
 	Summary() dedup.Summary
 	Keep(ctx context.Context, groupID string, keep []domain.NodeRef) (dedup.KeepResult, error)
+	// TrashAll moves every copy of a group to the trash (none kept).
+	TrashAll(ctx context.Context, groupID string) (dedup.KeepResult, error)
 	Dismiss(ctx context.Context, groupID string) error
 	ApplySuggestions(ctx context.Context, req dedup.BatchRequest) (dedup.BatchResult, error)
 	// Forget removes files from the current groups right away (they were hidden).
@@ -29,6 +31,7 @@ func (d Deps) registerDuplicates(mux *nethttp.ServeMux) {
 	mux.HandleFunc("GET /api/duplicates/summary", d.duplicatesSummary)
 	mux.HandleFunc("POST /api/duplicates/apply-suggestions", d.applySuggestions)
 	mux.HandleFunc("POST /api/duplicates/{groupId}/keep", d.keepDuplicate)
+	mux.HandleFunc("POST /api/duplicates/{groupId}/trash", d.trashDuplicateGroup)
 	mux.HandleFunc("POST /api/duplicates/{groupId}/dismiss", d.dismissDuplicate)
 	mux.HandleFunc("GET /api/hidden", d.listHidden)
 	if d.Spaces != nil {
@@ -199,6 +202,17 @@ func (d Deps) keepDuplicate(w nethttp.ResponseWriter, r *nethttp.Request) {
 		keep = append(keep, domain.NodeRef{SpaceID: k.SpaceID, NodeUUID: k.NodeID})
 	}
 	res, err := d.Duplicates.Keep(r.Context(), r.PathValue("groupId"), keep)
+	d.writeKeepResult(w, r, res, err)
+}
+
+// trashDuplicateGroup moves every copy of a group to the trash. It is a separate, explicit route so that an empty
+// "keep" list of keepDuplicate can never trash a whole group by accident.
+func (d Deps) trashDuplicateGroup(w nethttp.ResponseWriter, r *nethttp.Request) {
+	res, err := d.Duplicates.TrashAll(r.Context(), r.PathValue("groupId"))
+	d.writeKeepResult(w, r, res, err)
+}
+
+func (d Deps) writeKeepResult(w nethttp.ResponseWriter, r *nethttp.Request, res dedup.KeepResult, err error) {
 	if err != nil {
 		d.fail(w, r, err)
 		return

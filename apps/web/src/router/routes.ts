@@ -16,7 +16,8 @@
 //   /links                shared (public) links
 //   /activity             redirects to /settings/activity
 //   /s/:spaceId/*path     folder of a space (path "/" at the root)
-//   /s/:spaceId/trash     trash of a space
+//   /trash                trash of every space (/trash?space=ID: of one space)
+//   /s/:spaceId/trash     legacy trash URL of a space, redirects to /trash?space=ID
 //   /r/:diskId/*path      folder of a remote disk (a share received from another e-drive)
 //
 // A root folder literally named "trash" is addressed as /s/:spaceId/%74rash so that it
@@ -42,7 +43,8 @@ export type Route =
   | { name: 'links' }
   | { name: 'activity' }
   | { name: 'drive'; spaceId: string; path: string }
-  | { name: 'trash'; spaceId: string }
+  | { name: 'trash' }
+  | { name: 'spacetrash'; spaceId: string }
   | { name: 'remote'; diskId: string; path: string }
   | { name: 'notfound' }
 
@@ -71,6 +73,7 @@ export function parseRoute(pathname: string): Route {
     if (head === 'archive') return { name: 'archive' }
     if (head === 'hidden') return { name: 'hidden' }
     if (head === 'settings') return { name: 'settings', tab: 'account' }
+    if (head === 'trash') return { name: 'trash' }
     if (head === 'links') return { name: 'links' }
     if (head === 'activity') return { name: 'activity' }
     return { name: 'notfound' }
@@ -94,7 +97,7 @@ export function parseRoute(pathname: string): Route {
 
   const spaceId = decodeSegment(raw[1] ?? '')
   if (spaceId === null || spaceId === '') return { name: 'notfound' }
-  if (raw.length === 3 && raw[2] === 'trash') return { name: 'trash', spaceId }
+  if (raw.length === 3 && raw[2] === 'trash') return { name: 'spacetrash', spaceId }
 
   const segs: string[] = []
   for (const r of raw.slice(2)) {
@@ -127,8 +130,9 @@ export function remoteUrl(diskId: string, path = ''): string {
   return `/r/${encodeURIComponent(diskId)}${tail ? `/${tail}` : ''}`
 }
 
-export function trashUrl(spaceId: string): string {
-  return `/s/${encodeURIComponent(spaceId)}/trash`
+/** The unified trash, optionally filtered on one space. */
+export function trashUrl(spaceId?: string): string {
+  return spaceId ? `/trash?space=${encodeURIComponent(spaceId)}` : '/trash'
 }
 
 /** Search results page; an empty query gives the bare /search page. */

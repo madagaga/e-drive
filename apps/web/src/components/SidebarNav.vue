@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useSpaces } from '../composables/useSpaces'
 import { t } from '../i18n/shell'
 import { useDuplicates } from '../composables/useDuplicates'
 import { useInbox } from '../composables/useInbox'
@@ -19,18 +18,12 @@ import { useRoute } from '../router/useRoute'
 import Icon from './Icon.vue'
 
 const { path, onLinkClick } = useRoute()
-const { spaces } = useSpaces()
 const { summary: dupSummary } = useDuplicates()
 const { enabled: receivingOn } = useReceiving()
 const { count: inboxCount } = useInbox()
 
 const route = computed(() => parseRoute(path.value))
-const currentSpaceId = computed(() => {
-  const r = route.value
-  return r.name === 'drive' || r.name === 'trash' ? r.spaceId : null
-})
-const trashTarget = computed(() => currentSpaceId.value ?? spaces.value[0]?.id ?? null)
-const onTrash = computed(() => route.value.name === 'trash')
+const onTrash = computed(() => route.value.name === 'trash' || route.value.name === 'spacetrash')
 const onSpace = computed(() => route.value.name === 'drive')
 </script>
 
@@ -62,11 +55,10 @@ const onSpace = computed(() => route.value.name === 'drive')
       <span>{{ t('nav.favorites') }}</span>
     </a>
     <a
-      v-if="trashTarget"
-      :href="trashUrl(trashTarget)"
+      :href="trashUrl()"
       class="item"
       :aria-current="onTrash ? 'page' : undefined"
-      @click="onLinkClick($event, trashUrl(trashTarget))"
+      @click="onLinkClick($event, trashUrl())"
     >
       <Icon name="trash" />
       <span>{{ t('nav.trash') }}</span>

@@ -14,7 +14,7 @@ import { clearProfile, loadProfile } from './composables/useProfile'
 import { loadRemoteDisks } from './composables/useRemoteDisks'
 import { loadSpaces } from './composables/useSpaces'
 import { pushToast } from './composables/useToasts'
-import { parseRoute, settingsUrl } from './router/routes'
+import { parseRoute, settingsUrl, trashUrl } from './router/routes'
 import { navigate, useRoute } from './router/useRoute'
 import { t } from './i18n/shell'
 import { queryParam } from './lib/search'
@@ -50,6 +50,8 @@ watch(
     else if (s === 'authenticated' && (r.name === 'login' || r.name === 'setup')) navigate('/', { replace: true })
     // The activity log moved into the Settings page.
     else if (r.name === 'activity') navigate(settingsUrl('activity'), { replace: true })
+    // The trash of a space is the unified trash filtered on that space.
+    else if (r.name === 'spacetrash') navigate(trashUrl(r.spaceId), { replace: true })
     // The archive and the hidden items moved into the Settings page.
     else if (r.name === 'archive' || r.name === 'hidden') navigate(settingsUrl('archive'), { replace: true })
   },
@@ -88,6 +90,7 @@ const pageTitle = computed(() => {
     case 'remote':
       return t('title.drive')
     case 'trash':
+    case 'spacetrash':
       return t('title.trash')
     case 'home':
       return t('title.home')
@@ -129,7 +132,7 @@ watch(pageTitle, (title) => (document.title = `${title} · e-drive`), { immediat
   <template v-else>
   <AppShell>
     <DriveView v-if="route.name === 'drive'" :space-id="route.spaceId" :path="route.path" :select="queryParam(search, 'select') ?? undefined" />
-    <TrashView v-else-if="route.name === 'trash'" :space-id="route.spaceId" />
+    <TrashView v-else-if="route.name === 'trash' || route.name === 'spacetrash'" />
     <RemoteDiskView v-else-if="route.name === 'remote'" :key="route.diskId" :disk-id="route.diskId" :path="route.path" />
     <AllSpacesView v-else-if="route.name === 'allspaces'" />
     <HomeView v-else-if="route.name === 'home'" />

@@ -1,115 +1,164 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
-import { emptyTrash, listTrash, purgeTrashItem, restoreTrashItem } from '../api/spaces'
-import type { TrashItem } from '../api/types'
+import { emptyAllTrash, listAllTrash, purgeTrashItems, restoreTrashItems, type SkippedSpace, type TrashEntry } from '../api/trash'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
+import InfiniteLoader from '../components/InfiniteLoader.vue'
+import VirtualGrid from '../components/VirtualGrid.vue'
 import { pushToast } from '../composables/useToasts'
 import { useSpaces } from '../composables/useSpaces'
 import { daysUntil, formatDateTime, formatSize } from '../lib/format'
+import { queryParam } from '../lib/search'
+import { afterBatch, appendUnique, pruneSelection, skippedNames, toggleAll, toggleSelected, toRefs, trashKey } from '../lib/trash'
 import { t } from '../i18n/drive'
-import { allSpacesUrl, driveUrl } from '../router/routes'
-import { onLinkClick } from '../router/useRoute'
+import { trashUrl } from '../router/routes'
+import { useRoute } from '../router/useRoute'
 
-const props = defineProps<{ spaceId: string }>()
+// The trash of every space in one list (each space keeps its own trash on the server), optionally filtered on one
+// space with ?space=ID. Pages of 200 are loaded while scrolling; only the visible rows are rendered.
 
+const PAGE = 200
+const ROW = 60
+
+const { search, navigate } = useRoute()
 const { byId, spaces } = useSpaces()
-const space = computed(() => byId.value.get(props.spaceId))
 
-const items = shallowRef<TrashItem[]>([])
+const filter = computed(() => queryParam(search.value, 'space') ?? '')
+const filterName = computed(() => byId.value.get(filter.value)?.name ?? '')
+
+const scrollEl = ref<HTMLElement | null>(null)
+const items = shallowRef<TrashEntry[]>([])
+const cursor = ref<string | null>(null)
+const skipped = ref<SkippedSpace[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
-const busyId = ref<string | null>(null)
-const confirming = ref<{ kind: 'purge'; item: TrashItem } | { kind: 'empty' } | null>(null)
+const busy = ref(false)
+const selected = shallowRef<ReadonlySet<string>>(new Set())
+const confirming = ref<'purge' | 'empty' | null>(null)
 let ctrl: AbortController | null = null
 
-async function load(): Promise<void> {
+async function load(reset: boolean): Promise<void> {
+  if (!reset && ctrl && loading.value) return
   ctrl?.abort()
   const mine = new AbortController()
   ctrl = mine
   loading.value = true
+  if (reset) {
+    items.value = []
+    cursor.value = null
+    selected.value = new Set()
+  }
   try {
-    const list = await listTrash(props.spaceId, mine.signal)
+    const page = await listAllTrash({ space: filter.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: PAGE }, mine.signal)
     if (mine.signal.aborted) return
-    items.value = list
+    items.value = reset ? page.items : appendUnique(items.value, page.items)
+    cursor.value = page.next_cursor || null
+    skipped.value = page.skipped_spaces
     error.value = null
   } catch (e) {
     if (mine.signal.aborted) return
-    items.value = []
     error.value = describeError(e)
   } finally {
     if (!mine.signal.aborted) loading.value = false
   }
 }
 
-watch(
-  () => props.spaceId,
-  () => {
-    void load()
-  },
-  { immediate: true },
-)
+watch(filter, () => void load(true), { immediate: true })
 onBeforeUnmount(() => ctrl?.abort())
 
-function purgeLabel(it: TrashItem): string {
+function setFilter(id: string): void {
+  navigate(trashUrl(id || undefined), { replace: true })
+}
+
+function purgeLabel(it: TrashEntry): string {
   const d = daysUntil(it.purge_after)
   if (d <= 0) return t('trash.purgeSoon')
   return d === 1 ? t('trash.purgeTomorrow') : t('trash.purgeIn', { count: d })
 }
 
-async function restore(it: TrashItem): Promise<void> {
-  busyId.value = it.id
+const chosen = computed(() => items.value.filter((e) => selected.value.has(trashKey(e))))
+const allChosen = computed(() => items.value.length > 0 && chosen.value.length === items.value.length)
+
+function toggle(e: TrashEntry): void {
+  selected.value = toggleSelected(selected.value, trashKey(e))
+}
+
+function toggleEvery(): void {
+  selected.value = toggleAll(items.value, selected.value)
+}
+
+// Runs a bulk operation on `targets`: what succeeded leaves the list, what failed stays and is reported.
+async function bulk(targets: TrashEntry[], op: typeof restoreTrashItems, doneKey: 'trash.restoredCount' | 'trash.purgedCount'): Promise<void> {
+  if (busy.value || targets.length === 0) return
+  busy.value = true
   try {
-    const node = await restoreTrashItem(props.spaceId, it.id)
-    items.value = items.value.filter((x) => x.id !== it.id)
-    pushToast(t('trash.restoredTo', { path: node.path }), { kind: 'success' })
-  } catch (e) {
-    pushToast(describeError(e), { kind: 'error' })
+    const res = await op(toRefs(targets))
+    items.value = afterBatch(items.value, targets, res.failed)
+    selected.value = pruneSelection(items.value, selected.value)
+    if (res.done > 0) pushToast(t(doneKey, { count: res.done }), { kind: 'success' })
+    if (res.failed.length > 0) pushToast(t('trash.someFailed', { count: res.failed.length, error: res.failed[0]?.error ?? '' }).trimEnd(), { kind: 'error' })
+    // The list shrank: fetch more if the end is now in view.
+    if (cursor.value === null && items.value.length === 0) void load(true)
   } finally {
-    busyId.value = null
+    busy.value = false
   }
 }
 
-async function purge(it: TrashItem): Promise<void> {
-  await purgeTrashItem(props.spaceId, it.id)
-  items.value = items.value.filter((x) => x.id !== it.id)
-  pushToast(t('trash.purged', { name: it.name }))
+const restoreMany = (targets: TrashEntry[]) => bulk(targets, restoreTrashItems, 'trash.restoredCount')
+
+async function purgeChosen(): Promise<void> {
+  await bulk(chosen.value, purgeTrashItems, 'trash.purgedCount')
 }
 
 async function empty(): Promise<void> {
-  const res = await emptyTrash(props.spaceId)
-  items.value = []
+  const res = await emptyAllTrash(filter.value || undefined)
   pushToast(t('trash.emptied', { count: res.purged }))
+  if (res.failed.length > 0) pushToast(t('trash.emptyFailed', { count: res.failed.length }), { kind: 'error' })
+  await load(true)
 }
 </script>
 
 <template>
-  <section class="view">
+  <section ref="scrollEl" class="view">
     <div class="head">
       <div class="titles">
-        <nav :aria-label="t('drive.breadcrumb')" class="crumbs">
-          <template v-if="spaces.length > 1">
-            <a :href="allSpacesUrl()" @click="onLinkClick($event, allSpacesUrl())">{{ t('drive.allSpaces') }}</a>
-            <Icon name="chevronRight" :size="14" />
-          </template>
-          <a :href="driveUrl(spaceId)" @click="onLinkClick($event, driveUrl(spaceId))">{{ space?.name ?? t('drive.space') }}</a>
-          <Icon name="chevronRight" :size="14" />
-          <span aria-current="page">{{ t('trash.title') }}</span>
-        </nav>
         <h1>{{ t('trash.title') }}</h1>
       </div>
-      <button type="button" class="btn btn-danger" :disabled="items.length === 0" @click="confirming = { kind: 'empty' }">
-        <Icon name="trash" :size="16" />{{ t('trash.empty') }}
-      </button>
+      <div class="tools">
+        <label class="visually-hidden" for="trash-space">{{ t('trash.space') }}</label>
+        <select v-if="spaces.length > 1" id="trash-space" class="chip" :value="filter" @change="setFilter(($event.target as HTMLSelectElement).value)">
+          <option value="">{{ t('trash.allSpaces') }}</option>
+          <option v-for="s in spaces" :key="s.id" :value="s.id">{{ s.name }}</option>
+        </select>
+        <button type="button" class="btn btn-danger" :disabled="items.length === 0 || busy" @click="confirming = 'empty'">
+          <Icon name="trash" :size="16" />{{ t('trash.empty') }}
+        </button>
+      </div>
     </div>
     <p class="note">{{ t('trash.note') }}</p>
+    <p v-if="skipped.length > 0" class="note warn" role="status">{{ t('trash.skipped', { names: skippedNames(skipped) }) }}</p>
+
+    <div v-if="items.length > 0" class="bar">
+      <label class="all">
+        <input type="checkbox" :checked="allChosen" :aria-label="t('trash.selectAll')" @change="toggleEvery" />
+      </label>
+      <template v-if="chosen.length > 0">
+        <span class="count">{{ t('trash.selected', { count: chosen.length }) }}</span>
+        <button type="button" class="btn" :disabled="busy" @click="restoreMany(chosen)">
+          <Icon name="restore" :size="16" />{{ t('trash.restoreSelected') }}
+        </button>
+        <button type="button" class="btn btn-danger" :disabled="busy" @click="confirming = 'purge'">
+          <Icon name="trash" :size="16" />{{ t('trash.deleteSelected') }}
+        </button>
+      </template>
+    </div>
 
     <div v-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
-      <button type="button" class="btn" @click="load">{{ t('common.tryAgain') }}</button>
+      <button type="button" class="btn" @click="load(true)">{{ t('common.tryAgain') }}</button>
     </div>
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
@@ -119,60 +168,54 @@ async function empty(): Promise<void> {
       <Icon name="trash" :size="40" />
       <p class="big">{{ t('trash.isEmpty') }}</p>
     </div>
-    <ul v-else class="list" :aria-label="t('trash.items')">
-      <li v-for="it in items" :key="it.id" class="row">
-        <FileIcon :name="it.name" :folder="it.is_dir" size="sm" />
-        <div class="info">
-          <span class="name" :title="it.name">{{ it.name }}</span>
-          <span class="meta" :title="it.original_path">{{ t('trash.from', { path: it.original_path }) }}</span>
-        </div>
-        <span class="size">{{ it.is_dir ? '' : formatSize(it.size) }}</span>
-        <div class="dates">
-          <span>{{ t('trash.deleted', { when: formatDateTime(it.trashed_at) }) }}</span>
-          <span class="purge" :title="formatDateTime(it.purge_after)">{{ purgeLabel(it) }}</span>
-        </div>
-        <div class="actions">
-          <button type="button" class="btn" :disabled="busyId === it.id" @click="restore(it)">
-            <Icon name="restore" :size="16" />{{ t('trash.restore') }}
-          </button>
-          <button
-            type="button"
-            class="icon-btn danger"
-            :aria-label="t('trash.deleteAria', { name: it.name })"
-            :title="t('trash.deleteTitle')"
-            @click="confirming = { kind: 'purge', item: it }"
-          >
-            <Icon name="trash" :size="18" />
-          </button>
-        </div>
-      </li>
-    </ul>
+    <template v-else>
+      <VirtualGrid class="list" :items="items" :item-key="trashKey" :scroller="scrollEl" :row-height="ROW" :columns="1">
+        <template #item="{ item: it }">
+          <div class="row" :class="{ on: selected.has(trashKey(it)) }">
+            <input type="checkbox" :checked="selected.has(trashKey(it))" :aria-label="t('trash.selectItem', { name: it.name })" @change="toggle(it)" />
+            <FileIcon :name="it.name" :folder="it.is_dir" size="sm" />
+            <div class="info">
+              <span class="name" :title="it.name">{{ it.name }}</span>
+              <span class="meta" :title="it.original_path">
+                <span class="space">{{ it.space_name }}</span> · {{ t('trash.from', { path: it.original_path }) }}
+              </span>
+            </div>
+            <span class="size">{{ it.is_dir ? '' : formatSize(it.size) }}</span>
+            <div class="dates">
+              <span>{{ t('trash.deleted', { when: formatDateTime(it.trashed_at) }) }}</span>
+              <span class="purge" :title="formatDateTime(it.purge_after)">{{ purgeLabel(it) }}</span>
+            </div>
+            <div class="actions">
+              <button type="button" class="btn" :disabled="busy" @click="restoreMany([it])">
+                <Icon name="restore" :size="16" />{{ t('trash.restore') }}
+              </button>
+            </div>
+          </div>
+        </template>
+      </VirtualGrid>
+      <InfiniteLoader :load="() => load(false)" :done="cursor === null || error !== null" :label="t('trash.loadMore')" :loading-label="t('common.loading')" />
+    </template>
 
     <ConfirmDialog
-      v-if="confirming?.kind === 'purge'"
-      :title="t('trash.purgeAsk')"
+      v-if="confirming === 'purge'"
+      :title="t('trash.purgeManyAsk', { count: chosen.length })"
       :confirm="t('trash.purgeConfirm')"
-      :action="() => purge((confirming as { item: TrashItem }).item)"
+      :action="purgeChosen"
       @close="confirming = null"
     >
-      <p class="msg">
-        {{ t('trash.purgeMsg', { name: confirming.item.name }) }}
-      </p>
+      <p class="msg">{{ t('trash.purgeManyMsg', { count: chosen.length }) }}</p>
     </ConfirmDialog>
     <ConfirmDialog
-      v-else-if="confirming?.kind === 'empty'"
+      v-else-if="confirming === 'empty'"
       :title="t('trash.emptyAsk')"
       :confirm="t('trash.emptyConfirm')"
       :action="empty"
       @close="confirming = null"
     >
-      <p class="msg">
-        {{ t('trash.emptyMsg', { count: items.length }) }}
-      </p>
+      <p class="msg">{{ filter ? t('trash.emptySpaceMsg', { space: filterName }) : t('trash.emptyAllMsg') }}</p>
     </ConfirmDialog>
   </section>
 </template>
-
 <style scoped>
 .view {
   display: flex;
@@ -193,21 +236,6 @@ async function empty(): Promise<void> {
   flex-direction: column;
   gap: 4px;
 }
-.crumbs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--color-text-muted);
-  font-size: 13px;
-}
-.crumbs a {
-  color: var(--color-text-muted);
-  text-decoration: none;
-}
-.crumbs a:hover {
-  color: var(--color-text);
-  text-decoration: underline;
-}
 h1 {
   font-family: var(--font-display);
   font-size: 26px;
@@ -219,6 +247,32 @@ h1 {
   color: var(--color-text-muted);
   font-size: 13px;
 }
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.note.warn {
+  color: var(--color-warn-text);
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 32px;
+}
+.count {
+  font-size: 13px;
+  font-weight: 600;
+}
+.space {
+  font-weight: 600;
+}
+.row.on {
+  background: var(--color-surface-hover, transparent);
+}
 .list {
   margin: 0;
   padding: 0 24px 24px;
@@ -226,7 +280,7 @@ h1 {
 }
 .row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 80px minmax(0, 220px) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) 80px minmax(0, 220px) auto;
   align-items: center;
   gap: 16px;
   min-height: 60px;
@@ -299,7 +353,7 @@ h1 {
 
 @media (max-width: 900px) {
   .row {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
   }
   .size,
   .dates {

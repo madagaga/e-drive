@@ -44,6 +44,11 @@ type SpaceService interface {
 	Restore(ctx context.Context, id, trashID string) (space.RestoreResult, error)
 	PurgeTrashItem(ctx context.Context, id, trashID string) error
 	EmptyTrash(ctx context.Context, id string) (int, error)
+	// The unified trash: every space at once.
+	ListAllTrash(ctx context.Context, spaceID, cursor string, limit int) (space.TrashPage, error)
+	RestoreTrashItems(ctx context.Context, refs []space.TrashRef) ([]space.TrashFailure, error)
+	PurgeTrashItems(ctx context.Context, refs []space.TrashRef) ([]space.TrashFailure, error)
+	EmptyAllTrash(ctx context.Context, spaceID string) (space.EmptyAllResult, error)
 	SetFavorite(ctx context.Context, id, nodeID string) error
 	UnsetFavorite(ctx context.Context, id, nodeID string) error
 	// SetMasked hides or shows a file in the e-drive views; SetArchived archives or unarchives a picture.
@@ -172,6 +177,7 @@ func (d Deps) registerSpaces(mux *nethttp.ServeMux) {
 	mux.HandleFunc("DELETE /api/spaces/{id}/trash", d.emptyTrash)
 	mux.HandleFunc("POST /api/spaces/{id}/trash/{trashId}/restore", d.restoreTrash)
 	mux.HandleFunc("DELETE /api/spaces/{id}/trash/{trashId}", d.purgeTrash)
+	d.registerUnifiedTrash(mux)
 	mux.HandleFunc("PUT /api/spaces/{id}/favorites/{nodeId}", d.setFavorite)
 	mux.HandleFunc("DELETE /api/spaces/{id}/favorites/{nodeId}", d.unsetFavorite)
 	mux.HandleFunc("GET /api/spaces/{id}/nodes/{nodeId}/versions", d.listVersions)
