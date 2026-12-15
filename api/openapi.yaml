@@ -172,6 +172,15 @@ paths:
             type: string
             default: /
             examples: ["/Documents"]
+        - name: include_hidden
+          in: query
+          description: |
+            Also list the hidden children: the ones flagged with `maskNodes`, and those whose name starts with a dot
+            (always treated as hidden here, whatever the flag). They come back with `hidden: true`. Without it
+            they are left out. Photos and the search never include them.
+          schema:
+            type: boolean
+            default: false
       responses:
         "401":
           $ref: "#/components/responses/Unauthenticated"
@@ -2713,11 +2722,13 @@ paths:
   /api/nodes/mask:
     post:
       operationId: maskNodes
-      summary: Hide files from the e-drive views
+      summary: Hide files and folders from the e-drive views
       description: |
-        Sets `masked_at` on the files: they leave the drive listing, the photo timeline, the search, the favourites and
-        the duplicate groups, but stay on the disk (and visible through SMB). It is index metadata, so it works on
-        read-only and offline spaces. A scan never changes it; trashing the file drops it. Only files can be hidden.
+        Sets `masked_at` on the nodes: they leave the drive listing (unless it asks for `include_hidden`), the photo
+        timeline, the search, the favourites and the duplicate groups, but stay on the disk (and visible through SMB),
+        and nothing is written to it. Hiding a folder hides everything below it as well: only the folder carries the
+        flag, the views look for a hidden ancestor. It is index metadata, so it works on read-only and offline spaces.
+        A scan never changes it; trashing the node drops it. Share links and albums keep their hidden items.
       requestBody:
         $ref: "#/components/requestBodies/FileRefs"
       responses:
@@ -2734,7 +2745,7 @@ paths:
   /api/nodes/unmask:
     post:
       operationId: unmaskNodes
-      summary: Show hidden files again
+      summary: Show hidden files and folders again
       requestBody:
         $ref: "#/components/requestBodies/FileRefs"
       responses:
@@ -6011,6 +6022,11 @@ components:
             Whether the node is a favourite. Accurate in folder listings, search results and
             the favourites list; the responses of mutations (create folder, move, restore)
             always report `false`.
+        hidden:
+          type: boolean
+          description: |
+            True on a node flagged as hidden or named with a leading dot. Only reported by `listNodes` with
+            `include_hidden=true`; absent (false) everywhere else.
         media:
           description: |
             Media metadata and thumbnail state of an image or a video. Set only in folder
@@ -7038,7 +7054,7 @@ components:
             $ref: "#/components/schemas/TrashedCopy"
     HiddenItem:
       type: object
-      required: [space_id, space_name, id, name, path, size, masked_at, media]
+      required: [space_id, space_name, id, name, kind, path, size, masked_at, media]
       properties:
         space_id:
           type: string
@@ -7048,6 +7064,9 @@ components:
           type: string
         name:
           type: string
+        kind:
+          type: string
+          enum: [file, folder]
         path:
           type: string
         size:

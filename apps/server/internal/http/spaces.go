@@ -28,6 +28,7 @@ type SpaceService interface {
 	Mounts(ctx context.Context) ([]space.Mount, error)
 	// Browse lists a folder, reconciling it with the disk first when the mini-scan is enabled.
 	Browse(ctx context.Context, id, p string) (domain.Listing, error)
+	BrowseWith(ctx context.Context, id, p string, opts domain.BrowseOptions) (domain.Listing, error)
 	ScanPath(ctx context.Context, id string, req domain.ScanRequest) (domain.ScanStats, error)
 	ScanStatus(ctx context.Context, id string) (domain.ScanStatus, error)
 	SetScanInterval(ctx context.Context, id string, d time.Duration) (domain.Space, error)
@@ -111,6 +112,8 @@ type nodeJSON struct {
 	// Favorite is accurate in listings, search results and favourites; the responses of
 	// mutations (create, move, restore) always report false.
 	Favorite bool `json:"favorite"`
+	// Hidden is set (listings with include_hidden only) on a node flagged as hidden or named with a leading dot.
+	Hidden bool `json:"hidden,omitempty"`
 	// Media is set for the images and videos of a folder listing (null otherwise).
 	Media *mediaJSON `json:"media"`
 }
@@ -417,7 +420,7 @@ func (d Deps) listMounts(w nethttp.ResponseWriter, r *nethttp.Request) {
 
 func (d Deps) listNodes(w nethttp.ResponseWriter, r *nethttp.Request) {
 	p := r.URL.Query().Get("path")
-	l, err := d.Spaces.Browse(r.Context(), r.PathValue("id"), p)
+	l, err := d.Spaces.BrowseWith(r.Context(), r.PathValue("id"), p, domain.BrowseOptions{IncludeHidden: r.URL.Query().Get("include_hidden") == "true"})
 	if err != nil {
 		d.fail(w, r, err)
 		return
@@ -427,7 +430,7 @@ func (d Deps) listNodes(w nethttp.ResponseWriter, r *nethttp.Request) {
 	for _, n := range l.Nodes {
 		j := nodeJSON{
 			ID: n.UUID, Name: n.Name, Path: path.Join(dir, n.Name), Kind: n.Kind, Size: n.Size,
-			Mtime: n.Mtime.UTC().Format(time.RFC3339Nano), Favorite: l.Favorites[n.UUID],
+			Mtime: n.Mtime.UTC().Format(time.RFC3339Nano), Favorite: l.Favorites[n.UUID], Hidden: l.Hidden[n.UUID],
 		}
 		if m, ok := l.Media[n.UUID]; ok {
 			j.Media = toMediaJSON(m)

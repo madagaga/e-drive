@@ -332,7 +332,20 @@ type Listing struct {
 	Favorites map[string]bool
 	// Media holds the media rows of the files of the listing, by node uuid.
 	Media map[string]MediaInfo
+	// Hidden holds the uuids of the nodes of the listing that are hidden: flagged by the user, or named with a
+	// leading dot. Only filled when the listing includes the hidden nodes.
+	Hidden map[string]bool
 }
+
+// BrowseOptions tunes a folder listing.
+type BrowseOptions struct {
+	// IncludeHidden lists the hidden nodes too (flagged by the user, or whose name starts with a dot); they are
+	// reported in Listing.Hidden.
+	IncludeHidden bool
+}
+
+// IsDotName reports whether a node name starts with a dot: such nodes count as hidden in the drive listing.
+func IsDotName(name string) bool { return len(name) > 0 && name[0] == '.' }
 
 // FileContent is an open file ready to be served (supports Seek for HTTP Range).
 type FileContent struct {

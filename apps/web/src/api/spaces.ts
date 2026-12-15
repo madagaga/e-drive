@@ -45,8 +45,10 @@ export function createSpace(body: CreateSpaceRequest): Promise<Space> {
   return request<Space>('/api/spaces', { method: 'POST', json: body })
 }
 
-export function listNodes(spaceId: string, path: string, signal?: AbortSignal): Promise<ListNodesResponse> {
-  return request<ListNodesResponse>(`${base(spaceId)}/nodes?path=${encodeURIComponent(path)}`, sig(signal))
+/** Lists a folder; with `includeHidden` the hidden nodes (flagged, or dotfiles) come back too, marked `hidden`. */
+export function listNodes(spaceId: string, path: string, signal?: AbortSignal, includeHidden = false): Promise<ListNodesResponse> {
+  const hidden = includeHidden ? '&include_hidden=true' : ''
+  return request<ListNodesResponse>(`${base(spaceId)}/nodes?path=${encodeURIComponent(path)}${hidden}`, sig(signal))
 }
 
 export function moveNode(spaceId: string, body: MoveNodeRequest): Promise<FsNode> {

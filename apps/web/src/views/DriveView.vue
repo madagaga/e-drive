@@ -15,7 +15,7 @@ import { useFolderListing } from '../composables/drive/useFolderListing'
 import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
 import { moveFinishedTick } from '../composables/useMoveJobs'
 import { loadPhotoExclusions } from '../composables/usePhotoExclusions'
-import { sortDir, sortKey, viewMode } from '../composables/usePrefs'
+import { showHidden, sortDir, sortKey, viewMode } from '../composables/usePrefs'
 import { useSpaces } from '../composables/useSpaces'
 import { itemFromNode, type LightboxItem } from '../lib/lightbox'
 import { downloadNode as downloadFile, openNode as openFile } from '../lib/openNode'
@@ -47,6 +47,7 @@ const { nodes, listedStatus, loading, loadError, load } = useFolderListing(
     sel.value = prune(sel.value, new Set(items.map((n) => n.id)))
     applyPendingSelect()
   },
+  () => showHidden.value,
 )
 
 const status = computed(() => listedStatus.value ?? space.value?.status ?? 'active')
@@ -80,6 +81,9 @@ watch(
   },
   { immediate: true },
 )
+
+// The "Show hidden items" toggle changes what the server lists.
+watch(showHidden, () => void load(true))
 
 // ?select= changing on its own (a new reveal into the folder already shown) selects without reloading.
 // Going back to undefined is our own URL cleanup in applyPendingSelect(): it must not reset or reload anything.
@@ -208,6 +212,7 @@ const menus = useDriveMenus(
     openNode,
     downloadNode,
     toggleFavorite: () => void ops.toggleFavorite(),
+    toggleHidden: () => void ops.toggleHidden(),
     startRename: ops.startRename,
     startMove: ops.startMove,
     trashSelected: () => void ops.trashSelected(),
@@ -248,6 +253,7 @@ onMounted(() => {
       @new="menus.openNewMenu"
       @rescan="ops.rescan"
       @sort="menus.openSortMenu"
+      @toggle-hidden="showHidden = !showHidden"
     />
 
     <div v-if="loadError" class="state" role="alert">

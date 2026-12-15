@@ -12,9 +12,10 @@ interface Prefs {
   sortDir: SortDir
   photoZoom: PhotoZoom
   importSkipPrepare: boolean
+  showHidden: boolean
 }
 
-const defaults: Prefs = { view: 'grid', sortKey: 'name', sortDir: 'asc', photoZoom: 'medium', importSkipPrepare: false }
+const defaults: Prefs = { view: 'grid', sortKey: 'name', sortDir: 'asc', photoZoom: 'medium', importSkipPrepare: false, showHidden: false }
 
 function load(): Prefs {
   try {
@@ -27,6 +28,7 @@ function load(): Prefs {
         sortDir: p.sortDir === 'desc' ? 'desc' : 'asc',
         photoZoom: PHOTO_ZOOMS.find((z) => z === p.photoZoom) ?? 'medium',
         importSkipPrepare: p.importSkipPrepare === true,
+        showHidden: p.showHidden === true,
       }
     }
   } catch {
@@ -43,10 +45,12 @@ export const sortDir = ref<SortDir>(initial.sortDir)
 export const photoZoom = ref<PhotoZoom>(initial.photoZoom)
 /** The import wizard opens past its first step (the Takeout how-to). */
 export const importSkipPrepare = ref<boolean>(initial.importSkipPrepare)
+/** The Drive lists the hidden items (flagged or dotfiles), dimmed. Off by default. */
+export const showHidden = ref<boolean>(initial.showHidden)
 
-watch([viewMode, sortKey, sortDir, photoZoom, importSkipPrepare], () => {
+watch([viewMode, sortKey, sortDir, photoZoom, importSkipPrepare, showHidden], () => {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ view: viewMode.value, sortKey: sortKey.value, sortDir: sortDir.value, photoZoom: photoZoom.value, importSkipPrepare: importSkipPrepare.value }))
+    localStorage.setItem(KEY, JSON.stringify({ view: viewMode.value, sortKey: sortKey.value, sortDir: sortDir.value, photoZoom: photoZoom.value, importSkipPrepare: importSkipPrepare.value, showHidden: showHidden.value }))
   } catch {
     // ignored
   }

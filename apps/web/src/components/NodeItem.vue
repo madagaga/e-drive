@@ -34,7 +34,7 @@ const emit = defineEmits<{
     :aria-posinset="posinset"
     :aria-setsize="setsize"
     class="node"
-    :class="[`m-${mode}`, node.kind, { selected, focused }]"
+    :class="[`m-${mode}`, node.kind, { selected, focused, dimmed: node.hidden }]"
     @click="emit('select', node, $event)"
     @dblclick="emit('open', node)"
     @contextmenu.prevent="emit('menu', node, $event)"
@@ -44,6 +44,7 @@ const emit = defineEmits<{
         <FileIcon :name="node.name" :folder="node.kind === 'folder'" size="sm" />
         <span class="name" :title="node.name">{{ node.name }}</span>
         <span v-if="node.favorite" class="fav" :title="t('common.favourite')"><Icon name="star" :size="14" filled /><span class="visually-hidden">{{ t('common.favourite') }}</span></span>
+        <span v-if="node.hidden" class="badge">{{ t('common.hidden') }}</span>
       </span>
       <span class="c-size">{{ node.kind === 'folder' ? '—' : formatSize(node.size) }}</span>
       <span class="c-date">{{ formatDateTime(node.mtime) }}</span>
@@ -55,6 +56,7 @@ const emit = defineEmits<{
         <span class="name" :title="node.name">{{ node.name }}</span>
         <span class="meta">{{ formatDate(node.mtime) }}</span>
       </span>
+      <span v-if="node.hidden" class="badge">{{ t('common.hidden') }}</span>
       <span v-if="node.favorite" class="fav" :title="t('common.favourite')"><Icon name="star" :size="14" filled /><span class="visually-hidden">{{ t('common.favourite') }}</span></span>
     </template>
 
@@ -68,6 +70,7 @@ const emit = defineEmits<{
         <span class="name" :title="node.name">{{ node.name }}</span>
         <span class="meta">{{ formatSize(node.size) }} · {{ formatDate(node.mtime) }}</span>
       </span>
+      <span v-if="node.hidden" class="badge badge-corner">{{ t('common.hidden') }}</span>
     </template>
 
     <span v-if="selected && mode === 'grid'" class="check"><Icon name="check" :size="14" /></span>
@@ -149,6 +152,35 @@ const emit = defineEmits<{
   border-radius: 50%;
   background: var(--color-accent);
   color: #ffffff;
+}
+/* Hidden items (flagged, or dotfiles) are dimmed and tagged; the badge itself stays legible. */
+.dimmed > :not(.badge) {
+  opacity: 0.55;
+}
+.badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.m-grid.folder .badge {
+  margin-left: auto;
+}
+.m-grid.folder.selected .badge {
+  margin-right: 24px;
+}
+.badge-corner {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  border: 1px solid var(--color-border);
+}
+.m-grid.file.selected .badge-corner {
+  left: 38px;
 }
 .fav {
   display: inline-grid;

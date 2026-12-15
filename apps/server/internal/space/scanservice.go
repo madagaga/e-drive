@@ -271,6 +271,11 @@ func (s *Service) ScanPath(ctx context.Context, id string, req domain.ScanReques
 // a mutation holds the lock: the mini-scan is skipped, never queued, so that it
 // cannot delay a mutation), the index is returned as it is and Listing says so.
 func (s *Service) Browse(ctx context.Context, id, p string) (domain.Listing, error) {
+	return s.BrowseWith(ctx, id, p, domain.BrowseOptions{})
+}
+
+// BrowseWith is Browse with options: the hidden nodes (flagged, or dotfiles) are left out unless asked for.
+func (s *Service) BrowseWith(ctx context.Context, id, p string, opts domain.BrowseOptions) (domain.Listing, error) {
 	logical, err := NormalizePath(p)
 	if err != nil {
 		return domain.Listing{}, err
@@ -304,7 +309,7 @@ func (s *Service) Browse(ctx context.Context, id, p string) (domain.Listing, err
 	}
 	var ns domain.NodeStore
 	var cur domain.Node
-	if out.Nodes, ns, cur, err = s.listNodes(ctx, id, p); err != nil {
+	if out.Nodes, out.Hidden, ns, cur, err = s.listNodes(ctx, id, p, opts.IncludeHidden, opts.IncludeHidden); err != nil {
 		return domain.Listing{}, err
 	}
 	if out.Favorites, err = ns.FavoritesIn(ctx, cur.ID); err != nil {

@@ -9,7 +9,7 @@ import { onUploadDone } from '../useUploads'
  * The listing of one folder: loads it (cancelling a stale request), and reloads it, debounced, when an upload
  * into the folder being displayed completes. `onLoaded` runs after each successful load.
  */
-export function useFolderListing(spaceId: () => string, path: () => string, onLoaded: (items: FsNode[]) => void) {
+export function useFolderListing(spaceId: () => string, path: () => string, onLoaded: (items: FsNode[]) => void, includeHidden: () => boolean = () => false) {
   const nodes = shallowRef<FsNode[]>([])
   const listedStatus = ref<SpaceStatus | null>(null)
   const loading = ref(true)
@@ -22,7 +22,7 @@ export function useFolderListing(spaceId: () => string, path: () => string, onLo
     loadCtrl = mine
     if (!silent) loading.value = true
     try {
-      const res = await listNodes(spaceId(), path(), mine.signal)
+      const res = await listNodes(spaceId(), path(), mine.signal, includeHidden())
       if (mine.signal.aborted) return
       nodes.value = res.items
       listedStatus.value = res.space_status

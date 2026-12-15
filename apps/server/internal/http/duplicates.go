@@ -301,6 +301,7 @@ func (d Deps) listHidden(w nethttp.ResponseWriter, r *nethttp.Request) {
 		SpaceName string     `json:"space_name"`
 		ID        string     `json:"id"`
 		Name      string     `json:"name"`
+		Kind      string     `json:"kind"`
 		Path      string     `json:"path"`
 		Size      int64      `json:"size"`
 		MaskedAt  string     `json:"masked_at"`
@@ -310,7 +311,7 @@ func (d Deps) listHidden(w nethttp.ResponseWriter, r *nethttp.Request) {
 		Items []hiddenJSON `json:"items"`
 	}{Items: make([]hiddenJSON, 0, len(items))}
 	for _, h := range items {
-		j := hiddenJSON{SpaceID: h.SpaceID, SpaceName: h.SpaceName, ID: h.Node.UUID, Name: h.Node.Name, Path: "/" + h.Path,
+		j := hiddenJSON{SpaceID: h.SpaceID, SpaceName: h.SpaceName, ID: h.Node.UUID, Name: h.Node.Name, Kind: h.Node.Kind, Path: "/" + h.Path,
 			Size: h.Node.Size, MaskedAt: h.MaskedAt.UTC().Format(time.RFC3339)}
 		if h.Media != nil {
 			j.Media = toMediaJSON(*h.Media)

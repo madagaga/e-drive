@@ -15,11 +15,11 @@ import (
 )
 
 // photoHidden lists the folders that keep their content out of the timeline: tombstoned folders and
-// hidden ones (name starting with "."), with everything below them. A node below a tombstoned folder
+// hidden ones (name starting with "." or flagged by the user, see FlagStore), with everything below them. A node below a tombstoned folder
 // is not tombstoned itself, hence the recursion. The set is small (folders only) and computed once
 // per statement.
 const photoHidden = `WITH RECURSIVE hidden(id) AS (
-	SELECT id FROM nodes WHERE kind = 'folder' AND parent_id IS NOT NULL AND (missing_since IS NOT NULL OR name LIKE '.%')
+	SELECT id FROM nodes WHERE kind = 'folder' AND parent_id IS NOT NULL AND (missing_since IS NOT NULL OR masked_at IS NOT NULL OR name LIKE '.%')
 	UNION
 	SELECT n.id FROM nodes n JOIN hidden h ON n.parent_id = h.id WHERE n.kind = 'folder')`
 
@@ -29,7 +29,7 @@ const photoHidden = `WITH RECURSIVE hidden(id) AS (
 // root of the space is one of them when the whole space is excluded).
 var photoTimelineHidden = `WITH RECURSIVE hidden(id) AS (
 	SELECT id FROM nodes WHERE kind = 'folder' AND (
-	  (parent_id IS NOT NULL AND (missing_since IS NOT NULL OR name LIKE '.%' OR name COLLATE NOCASE IN (` + quotedNames(domain.DefaultPhotoExcludedFolders) + `)))
+	  (parent_id IS NOT NULL AND (missing_since IS NOT NULL OR masked_at IS NOT NULL OR name LIKE '.%' OR name COLLATE NOCASE IN (` + quotedNames(domain.DefaultPhotoExcludedFolders) + `)))
 	  OR uuid IN (SELECT node_uuid FROM photo_exclusions))
 	UNION
 	SELECT n.id FROM nodes n JOIN hidden h ON n.parent_id = h.id WHERE n.kind = 'folder')`

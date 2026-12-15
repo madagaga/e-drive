@@ -1571,10 +1571,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Hide files from the e-drive views
-         * @description Sets `masked_at` on the files: they leave the drive listing, the photo timeline, the search, the favourites and
-         *     the duplicate groups, but stay on the disk (and visible through SMB). It is index metadata, so it works on
-         *     read-only and offline spaces. A scan never changes it; trashing the file drops it. Only files can be hidden.
+         * Hide files and folders from the e-drive views
+         * @description Sets `masked_at` on the nodes: they leave the drive listing (unless it asks for `include_hidden`), the photo
+         *     timeline, the search, the favourites and the duplicate groups, but stay on the disk (and visible through SMB),
+         *     and nothing is written to it. Hiding a folder hides everything below it as well: only the folder carries the
+         *     flag, the views look for a hidden ancestor. It is index metadata, so it works on read-only and offline spaces.
+         *     A scan never changes it; trashing the node drops it. Share links and albums keep their hidden items.
          */
         post: operations["maskNodes"];
         delete?: never;
@@ -1592,7 +1594,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Show hidden files again */
+        /** Show hidden files and folders again */
         post: operations["unmaskNodes"];
         delete?: never;
         options?: never;
@@ -3786,6 +3788,11 @@ export interface components {
              */
             favorite: boolean;
             /**
+             * @description True on a node flagged as hidden or named with a leading dot. Only reported by `listNodes` with
+             *     `include_hidden=true`; absent (false) everywhere else.
+             */
+            hidden?: boolean;
+            /**
              * @description Media metadata and thumbnail state of an image or a video. Set only in folder
              *     listings (`listNodes`); `null` for every other node and in other responses.
              */
@@ -4451,6 +4458,8 @@ export interface components {
             space_name: string;
             id: string;
             name: string;
+            /** @enum {string} */
+            kind: "file" | "folder";
             path: string;
             /** Format: int64 */
             size: number;
@@ -5369,6 +5378,12 @@ export interface operations {
             query?: {
                 /** @description Folder path inside the space. Defaults to the root. */
                 path?: string;
+                /**
+                 * @description Also list the hidden children: the ones flagged with `maskNodes`, and those whose name starts with a dot
+                 *     (always treated as hidden here, whatever the flag). They come back with `hidden: true`. Without it
+                 *     they are left out. Photos and the search never include them.
+                 */
+                include_hidden?: boolean;
             };
             header?: never;
             path: {

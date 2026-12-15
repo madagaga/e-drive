@@ -94,8 +94,9 @@ type FlagStore interface {
 	ListMasked(ctx context.Context, limit int) ([]MaskedNode, error)
 	// CountMasked counts them.
 	CountMasked(ctx context.Context) (int, error)
-	// ListVisibleChildren is ListChildren without the masked nodes: what the drive shows.
-	ListVisibleChildren(ctx context.Context, parentID int64) ([]Node, error)
+	// ListVisibleChildren is ListChildren without the masked nodes (what the drive shows), or with them when
+	// includeMasked is set. The second result holds the uuids of the masked nodes of the list (nil when none).
+	ListVisibleChildren(ctx context.Context, parentID int64, includeMasked bool) ([]Node, map[string]bool, error)
 }
 
 // Kinds of duplicate groups.
