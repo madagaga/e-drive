@@ -101,6 +101,7 @@ export const t = defineMessages(
     'uploads.pausedAt': 'Paused at {loaded} of {size}',
     'uploads.done': 'Uploaded',
     'uploads.canceled': 'Canceled',
+    'uploads.cancelAll': 'Cancel all',
     'uploads.error': 'Failed',
     // Reasons of a failed upload (lib/uploadErrors.ts)
     'uploads.err.sessionExpired': 'Your session has expired',
@@ -234,6 +235,7 @@ export const t = defineMessages(
     'uploads.pausedAt': 'En pause à {loaded} sur {size}',
     'uploads.done': 'Envoyé',
     'uploads.canceled': 'Annulé',
+    'uploads.cancelAll': 'Tout annuler',
     'uploads.error': 'Échec',
     'uploads.err.sessionExpired': 'Votre session a expiré',
     'uploads.err.tooLarge': 'Le fichier dépasse la taille autorisée par le serveur',

@@ -131,6 +131,18 @@ export function cancelUpload(id: number): void {
   void rt.tus.cancel()
 }
 
+/** Bumped by cancelAll(): a folder upload still creating folders compares it to stop adding files. */
+let cancelEpoch = 0
+export function currentCancelEpoch(): number {
+  return cancelEpoch
+}
+
+/** Cancels every upload that is not finished, and tells running folder uploads to stop. */
+export function cancelAll(): void {
+  cancelEpoch++
+  for (const it of items) if (it.status !== 'done' && it.status !== 'canceled') cancelUpload(it.id)
+}
+
 export function clearFinished(): void {
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i] as UploadItem

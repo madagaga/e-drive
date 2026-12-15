@@ -67,6 +67,7 @@ export const t = defineMessages(
     'menu.trash': 'Move to trash',
     'menu.newFolder': 'New folder',
     'menu.upload': 'Upload files…',
+    'menu.uploadFolder': 'Upload folder…',
     'menu.rescan': 'Rescan this folder',
     'menu.photosExclude': 'Exclude from Photos',
     'menu.photosExcludeHere': 'Exclude this folder from Photos',
@@ -91,7 +92,9 @@ export const t = defineMessages(
     'drive.scanDone': 'Scan finished: {added} added, {updated} updated, {removed} removed',
     'drive.uploadBlocked': 'Uploads are not possible: this space is read-only, offline or suspended.',
     'drive.uploadCanceled': 'Upload canceled: you left the folder.',
-    'drive.foldersSkipped': 'Folders cannot be uploaded yet: only files were added.',
+    'drive.foldersSkipped': '{count} items could not be read and were skipped.',
+    'drive.folderFailed': 'Could not create the folder "{name}": {reason}. Its content was skipped.',
+    'drive.uploadFolder': 'Upload folder',
 
     // Trash view
     'trash.title': 'Trash',
@@ -248,6 +251,7 @@ export const t = defineMessages(
     'menu.trash': 'Mettre à la corbeille',
     'menu.newFolder': 'Nouveau dossier',
     'menu.upload': 'Téléverser des fichiers…',
+    'menu.uploadFolder': 'Téléverser un dossier…',
     'menu.rescan': 'Réanalyser ce dossier',
     'menu.photosExclude': 'Exclure de Photos',
     'menu.photosExcludeHere': 'Exclure ce dossier de Photos',
@@ -271,7 +275,9 @@ export const t = defineMessages(
     'drive.scanDone': 'Analyse terminée : {added} ajouté(s), {updated} mis à jour, {removed} supprimé(s)',
     'drive.uploadBlocked': 'Téléversement impossible : cet espace est en lecture seule, hors ligne ou suspendu.',
     'drive.uploadCanceled': 'Téléversement annulé : vous avez quitté le dossier.',
-    'drive.foldersSkipped': 'Les dossiers ne peuvent pas encore être téléversés : seuls les fichiers ont été ajoutés.',
+    'drive.foldersSkipped': '{count} éléments n’ont pas pu être lus et ont été ignorés.',
+    'drive.folderFailed': 'Impossible de créer le dossier « {name} » : {reason}. Son contenu a été ignoré.',
+    'drive.uploadFolder': 'Téléverser un dossier',
 
     'trash.title': 'Corbeille',
     'trash.empty': 'Vider la corbeille',
