@@ -13,6 +13,9 @@ defineProps<{
   mode: 'grid' | 'list'
   selected: boolean
   focused: boolean
+  /** Position (1-based) in the whole list and its size: needed when the items around are not rendered. */
+  posinset?: number
+  setsize?: number
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +31,8 @@ const emit = defineEmits<{
     :data-id="node.id"
     role="option"
     :aria-selected="selected"
+    :aria-posinset="posinset"
+    :aria-setsize="setsize"
     class="node"
     :class="[`m-${mode}`, node.kind, { selected, focused }]"
     @click="emit('select', node, $event)"
@@ -75,7 +80,6 @@ const emit = defineEmits<{
   min-width: 0;
   cursor: default;
   user-select: none;
-  content-visibility: auto;
 }
 
 /* Grid: folders are pills, files are cards */
@@ -88,7 +92,6 @@ const emit = defineEmits<{
   border: 2px solid transparent;
   border-radius: 12px;
   background: var(--color-surface-2);
-  contain-intrinsic-size: auto 56px;
 }
 .m-grid.file {
   display: flex;
@@ -97,7 +100,6 @@ const emit = defineEmits<{
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
-  contain-intrinsic-size: auto 190px;
 }
 .well {
   position: relative;
@@ -187,7 +189,6 @@ const emit = defineEmits<{
   height: 44px;
   padding: 0 16px;
   border-bottom: 1px solid var(--color-border-subtle);
-  contain-intrinsic-size: auto 44px;
 }
 .m-list:hover {
   background: var(--color-hover);

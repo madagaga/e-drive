@@ -19,7 +19,8 @@ export interface DriveContext {
   selectedNodes: ComputedRef<FsNode[]>
   single: ComputedRef<FsNode | null>
   load: (silent?: boolean) => Promise<void>
-  scrollToFocus: () => void
+  /** Scrolls the focused item into view; resolves once it is rendered. */
+  scrollToFocus: () => Promise<void>
 }
 
 export type DialogState =
@@ -73,14 +74,14 @@ export function useDriveOperations(ctx: DriveContext) {
     const created = await createFolder(ctx.spaceId(), ctx.path(), name)
     await ctx.load(true)
     ctx.sel.value = applyClick(emptySelection, ctx.order.value, created.id)
-    ctx.scrollToFocus()
+    void ctx.scrollToFocus()
   }
 
   async function doRename(node: FsNode, name: string): Promise<void> {
     const renamed = await moveNode(ctx.spaceId(), { path: node.path, name })
     await ctx.load(true)
     ctx.sel.value = applyClick(emptySelection, ctx.order.value, renamed.id)
-    ctx.scrollToFocus()
+    void ctx.scrollToFocus()
   }
 
   async function doMove(items: FsNode[], destination: string): Promise<void> {

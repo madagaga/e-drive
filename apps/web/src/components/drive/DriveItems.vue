@@ -1,19 +1,32 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { FsNode } from '../../api/types'
+import type { NavSection } from '../../lib/gridNav'
 import type { Selection } from '../../lib/selection'
 import { t } from '../../i18n/drive'
 import NodeItem from '../NodeItem.vue'
+import VirtualGrid from '../VirtualGrid.vue'
 
-// The scrollable listing of the Drive view: a grid (folders, then files) or a list, as a listbox.
+// The scrollable listing of the Drive view: a grid (folders, then files) or a list, as a listbox. Only the rows in
+// view (plus a few) are rendered, so a folder of any size costs a bounded number of elements.
 
-defineProps<{
+// Fixed row heights of the items (px), matching NodeItem: a folder pill, a file card and a list row.
+const FOLDER_ROW = 56
+const FILE_ROW = 190
+const LIST_ROW = 44
+const LIST_HEAD = 36
+// Space of a section heading above its first row (title + gap), revealed together with that row.
+const GROUP_LEAD = 44
+
+const props = defineProps<{
   spaceId: string
   mode: 'grid' | 'list'
   sorted: readonly FsNode[]
   folders: readonly FsNode[]
   files: readonly FsNode[]
   sel: Selection
+  /** Index of each id in sorted. */
+  indexById: ReadonlyMap<string, number>
   title: string
   loading: boolean
 }>()
@@ -27,14 +40,62 @@ const emit = defineEmits<{
   backgroundMenu: [e: MouseEvent]
 }>()
 
+interface GridApi {
+  columns: number
+  visibleRows: number
+  range: { start: number; end: number }
+  scrollToIndex: (index: number) => void
+}
+
+const scrollEl = ref<HTMLElement | null>(null)
 const el = ref<HTMLElement | null>(null)
 const focused = ref(false)
+const foldersGrid = ref<GridApi | null>(null)
+const filesGrid = ref<GridApi | null>(null)
+const listGrid = ref<GridApi | null>(null)
 
-defineExpose({ el, focus: (opts?: FocusOptions) => el.value?.focus(opts) })
+const nodeKey = (n: FsNode): string => n.id
+
+/** The sections of the sequence of items, with their current column counts (for keyboard navigation). */
+function layout(): NavSection[] {
+  if (props.mode === 'list') return [{ start: 0, count: props.sorted.length, columns: 1 }]
+  return [
+    { start: 0, count: props.folders.length, columns: foldersGrid.value?.columns ?? 1 },
+    { start: props.folders.length, count: props.files.length, columns: filesGrid.value?.columns ?? 1 },
+  ]
+}
+
+/** Whole rows of items that fit the viewport (for PageUp/PageDown). */
+function pageRows(): number {
+  const g = props.mode === 'list' ? listGrid.value : (filesGrid.value ?? foldersGrid.value)
+  return g?.visibleRows ?? 1
+}
+
+/** Scrolls the item at `index` of the whole sequence into view; it is rendered after the next tick. */
+function scrollToIndex(index: number): void {
+  if (props.mode === 'list') {
+    listGrid.value?.scrollToIndex(index)
+  } else if (index < props.folders.length) {
+    foldersGrid.value?.scrollToIndex(index)
+  } else {
+    filesGrid.value?.scrollToIndex(index - props.folders.length)
+  }
+}
+
+// aria-activedescendant may only name an element that exists.
+const activeId = computed(() => {
+  const id = props.sel.focus
+  const idx = id ? props.indexById.get(id) : undefined
+  if (!id || idx === undefined) return undefined
+  const within = (g: GridApi | null, start: number): boolean => g !== null && idx >= start + g.range.start && idx < start + g.range.end
+  const ok = props.mode === 'list' ? within(listGrid.value, 0) : within(foldersGrid.value, 0) || within(filesGrid.value, props.folders.length)
+  return ok ? `item-${id}` : undefined
+})
+defineExpose({ el, focus: (opts?: FocusOptions) => el.value?.focus(opts), layout, pageRows, scrollToIndex })
 </script>
 
 <template>
-  <div class="scroll" @click="emit('background', $event)" @contextmenu="emit('backgroundMenu', $event)">
+  <div ref="scrollEl" class="scroll" @click="emit('background', $event)" @contextmenu="emit('backgroundMenu', $event)">
     <div v-if="mode === 'list'" class="list-head" role="presentation">
       <span>{{ t('drive.colName') }}</span>
       <span class="r">{{ t('drive.colSize') }}</span>
@@ -48,7 +109,7 @@ defineExpose({ el, focus: (opts?: FocusOptions) => el.value?.focus(opts) })
       :aria-label="t('drive.contents', { title })"
       aria-multiselectable="true"
       tabindex="0"
-      :aria-activedescendant="sel.focus ? `item-${sel.focus}` : undefined"
+      :aria-activedescendant="activeId"
       :aria-busy="loading"
       @keydown="emit('keydown', $event)"
       @focus="focused = true"
@@ -57,52 +118,58 @@ defineExpose({ el, focus: (opts?: FocusOptions) => el.value?.focus(opts) })
       <template v-if="mode === 'grid'">
         <div v-if="folders.length > 0" role="presentation" class="group">
           <h2 class="group-title" role="presentation">{{ t('drive.folders') }}</h2>
-          <div class="grid folders" role="presentation">
-            <NodeItem
-              v-for="n in folders"
-              :key="n.id"
-              :node="n"
-              :space-id="spaceId"
-              mode="grid"
-              :selected="sel.ids.has(n.id)"
-              :focused="focused && sel.focus === n.id"
-              @select="(node, e) => emit('select', node, e)"
-              @open="(node) => emit('open', node)"
-              @menu="(node, e) => emit('menu', node, e)"
-            />
-          </div>
+          <VirtualGrid ref="foldersGrid" :items="folders" :item-key="nodeKey" :scroller="scrollEl" :row-height="FOLDER_ROW" :gap="10" :min-col-width="200" :lead-in="GROUP_LEAD">
+            <template #item="{ item, index }">
+              <NodeItem
+                :node="item"
+                :space-id="spaceId"
+                mode="grid"
+                :selected="sel.ids.has(item.id)"
+                :focused="focused && sel.focus === item.id"
+                :posinset="index + 1"
+                :setsize="sorted.length"
+                @select="(node, e) => emit('select', node, e)"
+                @open="(node) => emit('open', node)"
+                @menu="(node, e) => emit('menu', node, e)"
+              />
+            </template>
+          </VirtualGrid>
         </div>
         <div v-if="files.length > 0" role="presentation" class="group">
           <h2 class="group-title" role="presentation">{{ t('drive.files') }}</h2>
-          <div class="grid files" role="presentation">
-            <NodeItem
-              v-for="n in files"
-              :key="n.id"
-              :node="n"
-              :space-id="spaceId"
-              mode="grid"
-              :selected="sel.ids.has(n.id)"
-              :focused="focused && sel.focus === n.id"
-              @select="(node, e) => emit('select', node, e)"
-              @open="(node) => emit('open', node)"
-              @menu="(node, e) => emit('menu', node, e)"
-            />
-          </div>
+          <VirtualGrid ref="filesGrid" :items="files" :item-key="nodeKey" :scroller="scrollEl" :row-height="FILE_ROW" :gap="12" :min-col-width="184" :lead-in="GROUP_LEAD">
+            <template #item="{ item, index }">
+              <NodeItem
+                :node="item"
+                :space-id="spaceId"
+                mode="grid"
+                :selected="sel.ids.has(item.id)"
+                :focused="focused && sel.focus === item.id"
+                :posinset="folders.length + index + 1"
+                :setsize="sorted.length"
+                @select="(node, e) => emit('select', node, e)"
+                @open="(node) => emit('open', node)"
+                @menu="(node, e) => emit('menu', node, e)"
+              />
+            </template>
+          </VirtualGrid>
         </div>
       </template>
-      <template v-else>
-        <NodeItem
-          v-for="n in sorted"
-          :key="n.id"
-          :node="n"
-          mode="list"
-          :selected="sel.ids.has(n.id)"
-          :focused="focused && sel.focus === n.id"
-          @select="(node, e) => emit('select', node, e)"
-          @open="(node) => emit('open', node)"
-          @menu="(node, e) => emit('menu', node, e)"
-        />
-      </template>
+      <VirtualGrid v-else ref="listGrid" :items="sorted" :item-key="nodeKey" :scroller="scrollEl" :row-height="LIST_ROW" :columns="1" :sticky-top="LIST_HEAD">
+        <template #item="{ item, index }">
+          <NodeItem
+            :node="item"
+            mode="list"
+            :selected="sel.ids.has(item.id)"
+            :focused="focused && sel.focus === item.id"
+            :posinset="index + 1"
+            :setsize="sorted.length"
+            @select="(node, e) => emit('select', node, e)"
+            @open="(node) => emit('open', node)"
+            @menu="(node, e) => emit('menu', node, e)"
+          />
+        </template>
+      </VirtualGrid>
     </div>
   </div>
 </template>
@@ -133,17 +200,6 @@ defineExpose({ el, focus: (opts?: FocusOptions) => el.value?.focus(opts) })
   color: var(--color-text-muted);
   font-size: 13px;
   font-weight: 600;
-}
-.grid {
-  display: grid;
-  gap: 10px;
-}
-.grid.folders {
-  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
-}
-.grid.files {
-  grid-template-columns: repeat(auto-fill, minmax(min(184px, 100%), 1fr));
-  gap: 12px;
 }
 .list-head {
   position: sticky;

@@ -14,7 +14,6 @@ function node(id: string, name: string): FsNode {
 describe('DriveView reveal (?select=)', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/d/s1/docs?select=n2')
-    Element.prototype.scrollIntoView = vi.fn()
   })
   afterEach(() => {
     listNodes.mockReset()
@@ -40,7 +39,6 @@ describe('DriveView reveal (?select=)', () => {
     expect(w.find('#item-n2').attributes('aria-selected')).toBe('true')
     expect(listNodes).toHaveBeenCalledTimes(1)
     expect(document.activeElement).toBe(w.find('[aria-multiselectable="true"]').element)
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
     w.unmount()
   })
 })

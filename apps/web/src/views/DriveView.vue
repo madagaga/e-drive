@@ -7,7 +7,7 @@ import DriveHeader from '../components/drive/DriveHeader.vue'
 import DriveItems from '../components/drive/DriveItems.vue'
 import DriveSelectionBar from '../components/drive/DriveSelectionBar.vue'
 import Icon from '../components/Icon.vue'
-import { useDriveKeyboard, modOf, scrollToFocus as scrollFocusIntoView } from '../composables/drive/useDriveKeyboard'
+import { useDriveKeyboard, modOf } from '../composables/drive/useDriveKeyboard'
 import { useDriveMenus } from '../composables/drive/useDriveMenus'
 import { useDriveOperations, type DriveContext } from '../composables/drive/useDriveOperations'
 import { useDriveUpload } from '../composables/drive/useDriveUpload'
@@ -64,7 +64,7 @@ function applyPendingSelect(): void {
   navigate(driveUrl(props.spaceId, props.path), { replace: true })
   // After the render, so the list element exists even when this runs just before `loading` flips off.
   void nextTick(() => {
-    scrollToFocus()
+    void scrollToFocus()
     itemsRef.value?.focus({ preventScroll: true })
   })
 }
@@ -98,6 +98,7 @@ const folders = computed(() => sorted.value.filter((n) => n.kind === 'folder'))
 const files = computed(() => sorted.value.filter((n) => n.kind === 'file'))
 const order = computed(() => sorted.value.map((n) => n.id))
 const nodeById = computed(() => new Map(nodes.value.map((n) => [n.id, n])))
+const indexById = computed(() => new Map(order.value.map((id, i) => [id, i])))
 
 const trail = computed(() => crumbs(props.path))
 const title = computed(() => trail.value[trail.value.length - 1]?.name ?? space.value?.name ?? t('drive.title'))
@@ -111,8 +112,14 @@ const selectedNodes = computed(() => {
 })
 const single = computed(() => (selectedNodes.value.length === 1 ? (selectedNodes.value[0] as FsNode) : null))
 
-function scrollToFocus(): void {
-  scrollFocusIntoView({ sel })
+/** Scrolls the focused item into view, rendering it first when it is outside the visible rows. */
+async function scrollToFocus(): Promise<void> {
+  await nextTick() // the new selection and sort order are applied
+  const id = sel.value.focus
+  const idx = id ? indexById.value.get(id) : undefined
+  if (idx === undefined) return
+  itemsRef.value?.scrollToIndex(idx)
+  await nextTick() // the rows around the target are rendered
 }
 
 function onSelect(node: FsNode, e: MouseEvent): void {
@@ -209,7 +216,9 @@ const menus = useDriveMenus(
 
 const { onListKeydown } = useDriveKeyboard(ctx, {
   nodeById,
-  itemsEl,
+  indexById,
+  layout: () => itemsRef.value?.layout() ?? [],
+  pageRows: () => itemsRef.value?.pageRows() ?? 1,
   openNode,
   trashSelected: () => void ops.trashSelected(),
   startRename: ops.startRename,
@@ -270,6 +279,7 @@ onMounted(() => {
       :folders="folders"
       :files="files"
       :sel="sel"
+      :index-by-id="indexById"
       :title="title"
       :loading="loading"
       @select="onSelect"

@@ -158,7 +158,8 @@ export function useDriveMenus(
     openAtPoint(backgroundMenu(), e.clientX, e.clientY, runAction, view.itemsEl())
   }
 
-  function openMenuForFocus(): void {
+  async function openMenuForFocus(): Promise<void> {
+    await ctx.scrollToFocus() // the focused item may be outside the rendered rows
     const id = ctx.sel.value.focus
     const el = id ? view.elementOf(id) : null
     if (!id || !el) {
