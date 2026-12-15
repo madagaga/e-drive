@@ -25,12 +25,12 @@ export function importReasonText(e: { reason: string; reason_code?: string; reas
   return e.reason_code ? translateServer(`importReason.${e.reason_code}`, e.reason_params, e.reason) : e.reason
 }
 
-/** Why an import job failed ('' when it did not). The sizes of "not enough room" (in a space, or on the disk for an extraction) are shown as sizes, not as bytes. */
+/** Why an import job failed ('' when it did not). The sizes of "not enough room" are shown as sizes, not as bytes. */
 export function importJobError(j: { error: string | null; error_code?: string | null; error_params?: ImportJob['error_params'] }): string {
   if (!j.error) return ''
   if (!j.error_code) return j.error
   let params: Record<string, unknown> = j.error_params ?? {}
-  if (j.error_code === 'import.notEnoughRoom' || j.error_code === 'import.extractNoRoom') {
+  if (j.error_code === 'import.notEnoughRoom') {
     const { needed, free } = params
     if (typeof needed !== 'number' || typeof free !== 'number') return j.error
     params = { ...params, needed: formatSize(needed), free: formatSize(free) }

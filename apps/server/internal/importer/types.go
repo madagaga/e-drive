@@ -19,7 +19,7 @@ type SourceSpec struct {
 	Paths []string `json:"paths,omitempty"`
 	// URLs (url mode): public addresses of archives.
 	URLs []string `json:"urls,omitempty"`
-	// Uploads (upload mode): ids of zip archives uploaded with Service.SaveUpload.
+	// Uploads (upload mode): ids of archives uploaded with Service.SaveUpload.
 	Uploads []string `json:"uploads,omitempty"`
 }
 
@@ -209,8 +209,6 @@ const (
 	// CodeArchiveNotRead and CodeArchiveStopped: param error.
 	CodeArchiveNotRead = "archive.notRead"
 	CodeArchiveStopped = "archive.stopped"
-	// CodeExtractNoRoom: params needed and free (bytes of the disk that holds the state folder).
-	CodeExtractNoRoom = "import.extractNoRoom"
 )
 
 // codedError is an error that also has a translatable form.

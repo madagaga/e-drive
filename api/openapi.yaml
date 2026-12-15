@@ -3704,11 +3704,12 @@ paths:
       operationId: startImport
       summary: Start an import, or a simulation
       description: |
-        Imports files from outside e-drive: archives (`.zip`, `.tgz`), folders and plain files of the import folder
+        Imports files from outside e-drive: archives (`.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`/`.tbz2`), folders and plain files of the import folder
         (where the host mounts its drives), or files downloaded from public https addresses. A plain file, or a
         download whose name is not that of an archive, is imported as one file; a folder is imported with its
-        structure under the destination folder. One job runs at a time (`409`). Archives are read without being
-        extracted to disk; every file enters the space through the normal write path of the space. An archive or
+        structure under the destination folder. One job runs at a time (`409`). Archives are read as a stream
+        without being unpacked to disk (the format is recognized by the content, not the name; `.tar.xz` and
+        `.tar.zst` are not supported); every file enters the space through the normal write path of the space. An archive or
         a folder laid out like a Google Takeout (a top `Takeout/` folder, or `Google Photos/` or `Google Drive/`
         folders, or the Takeout index page) is recognized per archive and gets the Google treatment: Google Photos
         and Google Drive go to their own destination, the JSON sidecars are matched to their media and stored in the
@@ -3721,14 +3722,16 @@ paths:
         after a redirection): such a job ends `failed`. The mode `drive` (Google Drive over OAuth) is not available
         yet and is refused with `400`.
 
-        Source `upload`: zip archives uploaded beforehand with `uploadImportArchive` (a Google Takeout downloaded in
-        the browser). Each archive is extracted to a temporary folder of the state folder (never inside a space)
-        before the job reads it: entry by entry as a stream, after checking its paths, its sizes and the free space
-        of the disk. Extracted files and uploaded archives are deleted when the job finishes, fails or is canceled;
-        after a simulation the uploaded archives stay (a real import needs them) until they are imported, discarded
-        or a week old. An interrupted job keeps them so that it can be resumed, a failed or canceled one cannot be
-        resumed (`404`: upload the archives again). An archive that holds an unsafe path, a link, a device or a
-        zip bomb is refused and the job ends `failed`.
+        Source `upload`: archives (zip, tar, tar.gz, tar.bz2) uploaded beforehand with `uploadImportArchive` (a
+        Google Takeout downloaded in the browser). The job reads each one directly, as a stream, exactly like an
+        archive of the import folder (same path checks, link and device refusal, entry, size and ratio limits):
+        nothing is unpacked to disk. Their contents are imported into the destination space; the archive itself is
+        not kept (to store an archive as a file, upload it as a file in a space). Uploaded archives are deleted when
+        the job finishes, fails or is canceled; after a simulation they stay (a real import needs them) until they
+        are imported, discarded or a week old. An interrupted job keeps them so that it can be resumed, a failed or
+        canceled one cannot be resumed (`404`: upload the archives again). An archive with too many entries or a
+        bomb is refused and the job ends `failed`; an entry with an unsafe path, a link or a device is skipped and
+        reported.
       requestBody:
         required: true
         content:
@@ -3795,27 +3798,25 @@ paths:
   /api/imports/uploads:
     post:
       operationId: uploadImportArchive
-      summary: Upload a zip archive to import
+      summary: Upload an archive to import
       description: |
-        Streams a `.zip` archive (the request body, as it is: `application/zip` or `application/octet-stream`) to a
-        temporary folder of the state folder. `Content-Length` should be sent: the free space of the disk is
-        checked before the body is read. The archive is refused when it is larger than `max_upload` of `getImports`
-        or is not a readable zip archive. Use the returned `id` in `uploads` of an `upload` import source. Recorded
+        Streams an archive (the request body, as it is: `application/octet-stream`) to a temporary folder of the
+        state folder. It is imported by an `upload` import, not stored as a file (to store an archive, upload it as a
+        file in a space). Supported: zip, tar, tar.gz, tar.bz2, recognized by their content (xz and zstd are
+        refused). `Content-Length` should be sent: the free space of the disk is checked before the body is read.
+        The archive is refused when it is larger than `max_upload` of `getImports`, when its name does not end in
+        `.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.bz2` or `.tbz2`, or when it is not a readable archive. Use the returned `id` in `uploads` of an `upload` import source. Recorded
         as `import.upload`. The transfer is not resumable: upload it again after an interruption.
       parameters:
         - name: name
           in: query
           required: true
-          description: File name of the archive, ending in `.zip` (any folder in it is dropped).
+          description: File name of the archive (`.zip`, `.tar`, `.tar.gz`/`.tgz`, `.tar.bz2`/`.tbz2`); any folder in it is dropped.
           schema:
             type: string
       requestBody:
         required: true
         content:
-          application/zip:
-            schema:
-              type: string
-              format: binary
           application/octet-stream:
             schema:
               type: string
@@ -7362,7 +7363,7 @@ components:
         kind:
           type: string
           enum: [folder, url, upload, drive]
-          description: "`folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `upload`: zip archives uploaded with `uploadImportArchive`. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
+          description: "`folder`: archives, folders or files of the import folder. `url`: public https addresses of files or archives. `upload`: archives (zip, tar, tar.gz, tar.bz2) uploaded with `uploadImportArchive`. `drive`: Google Drive over OAuth, not available yet (refused with 400)."
         root:
           type: string
           enum: [import]

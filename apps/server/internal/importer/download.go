@@ -171,16 +171,16 @@ func writeMeta(p string, m downloadMeta) {
 	}
 }
 
-// hasArchiveMagic reports whether the file starts like a zip or a gzip stream.
+// hasArchiveMagic reports whether the file starts like a zip, gzip, bzip2 or tar stream.
 func hasArchiveMagic(p string) bool {
 	f, err := os.Open(p)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	var b [4]byte
+	var b [512]byte
 	n, _ := io.ReadFull(f, b[:])
-	return n >= 4 && b[0] == 'P' && b[1] == 'K' || n >= 2 && b[0] == 0x1f && b[1] == 0x8b
+	return n >= 4 && b[0] == 'P' && b[1] == 'K' || n >= 2 && b[0] == 0x1f && b[1] == 0x8b || n >= 3 && b[0] == 'B' && b[1] == 'Z' && b[2] == 'h' || n >= 262 && string(b[257:262]) == "ustar"
 }
 
 // checkNotWebPage refuses a web page (a sign-in page, an error page) that was served in place of a file.

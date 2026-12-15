@@ -1,10 +1,8 @@
 package importer
 
 import (
-	"archive/zip"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,7 +18,7 @@ import (
 // uploadKeep is how long an uploaded archive that no job used up stays on the disk.
 const uploadKeep = 7 * 24 * time.Hour
 
-// DefaultMaxUpload is the largest zip archive that may be uploaded (a Takeout part is 50 GiB at most).
+// DefaultMaxUpload is the largest archive that may be uploaded (a Takeout part is 50 GiB at most).
 const DefaultMaxUpload int64 = 256 << 30
 
 var uploadIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -33,15 +31,10 @@ type UploadInfo struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// uploadsDir holds the uploaded archives: <state>/tmp/import/uploads/<id>/{archive.zip,meta.json}. It is under the
+// uploadsDir holds the uploaded archives: <state>/tmp/import/uploads/<id>/{archive,meta.json}. It is under the
 // state folder, never inside a space.
 func (s *Service) uploadsDir() string {
 	return filepath.Join(s.cfg.StateDir, "tmp", "import", "uploads")
-}
-
-// extractDir holds the archives of the running job, extracted: <state>/tmp/import/extract/<job>/<name>.
-func (s *Service) extractDir(job string) string {
-	return filepath.Join(s.cfg.StateDir, "tmp", "import", "extract", job)
 }
 
 func (s *Service) uploadPath(id string) (dir string, err error) {
@@ -64,15 +57,15 @@ func readUploadMeta(dir string) (UploadInfo, error) {
 }
 
 // SaveUpload stores an archive streamed from body (size is the announced size, -1 when unknown) and returns its id,
-// to use in SourceSpec.Uploads. The data is copied to disk as it arrives; it must be a zip archive. The free space is
+// to use in SourceSpec.Uploads. The data is copied to disk as it arrives; it must be an archive (zip, tar, tar.gz, tar.bz2). The free space is
 // checked first when the size is known, and the size is bounded by MaxUpload.
 func (s *Service) SaveUpload(ctx context.Context, name string, size int64, body io.Reader) (UploadInfo, error) {
 	name = SanitizeName(filepath.Base(strings.ReplaceAll(name, `\`, "/")))
 	if name == "" || name == "." {
 		return UploadInfo{}, fmt.Errorf("the archive needs a name: %w", domain.ErrInvalid)
 	}
-	if !strings.HasSuffix(strings.ToLower(name), ".zip") {
-		return UploadInfo{}, fmt.Errorf("%q is not a .zip archive: %w", name, domain.ErrInvalid)
+	if !IsArchiveName(name) {
+		return UploadInfo{}, fmt.Errorf("%q is not a .zip, .tar, .tar.gz or .tar.bz2 archive: %w", name, domain.ErrInvalid)
 	}
 	lim := s.cfg.MaxUpload
 	if size > lim {
@@ -99,7 +92,7 @@ func (s *Service) SaveUpload(ctx context.Context, name string, size int64, body 
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	dst := filepath.Join(dir, "archive.zip")
+	dst := filepath.Join(dir, "archive")
 	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return UploadInfo{}, fmt.Errorf("create archive file: %w", err)
@@ -117,7 +110,7 @@ func (s *Service) SaveUpload(ctx context.Context, name string, size int64, body 
 	if size >= 0 && n != size {
 		return UploadInfo{}, fmt.Errorf("the archive is incomplete: %d of %d bytes received: %w", n, size, domain.ErrInvalid)
 	}
-	if err := checkZip(dst, n); err != nil {
+	if err := checkArchive(dst); err != nil {
 		return UploadInfo{}, err
 	}
 	info := UploadInfo{ID: id, Name: name, Size: n, CreatedAt: s.cfg.Now().UTC()}
@@ -129,17 +122,14 @@ func (s *Service) SaveUpload(ctx context.Context, name string, size int64, body 
 	return info, nil
 }
 
-// checkZip makes sure p is a readable zip archive (its central directory parses).
-func checkZip(p string, size int64) error {
-	f, err := os.Open(p)
+// checkArchive makes sure p is an archive of a supported format: its content is recognized (the central directory of
+// a zip parses, a tar or a compressed tar starts as one), whatever the name says.
+func checkArchive(p string) error {
+	ar, err := OpenArchive(p, DefaultLimits)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	if _, err := zip.NewReader(f, size); err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return fmt.Errorf("the file is not a readable zip archive: %w", domain.ErrInvalid)
-	}
-	return nil
+	return ar.Close()
 }
 
 // DeleteUpload removes an uploaded archive that was not imported. It is an error while a job runs on it.
@@ -180,20 +170,15 @@ func (s *Service) pruneUploads() {
 	}
 }
 
-// sweepExtracted removes the extracted archives a stopped server left behind: they are rebuilt when a job resumes.
-func (s *Service) sweepExtracted() {
-	_ = os.RemoveAll(filepath.Join(s.cfg.StateDir, "tmp", "import", "extract"))
-}
-
-// uploadSource extracts uploaded zip archives into folders of the state folder and hands them to the job as trees.
+// uploadSource hands the uploaded archives to the job as they are: they are read as a stream, like an archive of the
+// import folder, never unpacked to disk.
 type uploadSource struct {
 	s   *Service
 	job string
 }
 
-func (u uploadSource) Acquire(ctx context.Context, spec SourceSpec, progress func(string, int64, int64)) ([]LocalArchive, error) {
+func (u uploadSource) Acquire(_ context.Context, spec SourceSpec, progress func(string, int64, int64)) ([]LocalArchive, error) {
 	var out []LocalArchive
-	seen := map[string]int{}
 	for i, id := range spec.Uploads {
 		dir, err := u.s.uploadPath(id)
 		if err != nil {
@@ -204,34 +189,19 @@ func (u uploadSource) Acquire(ctx context.Context, spec SourceSpec, progress fun
 			return nil, fmt.Errorf("the uploaded archive %d is gone (upload it again): %w", i+1, domain.ErrNotFound)
 		}
 		if progress != nil {
-			progress(meta.Name, 0, meta.Size)
+			progress(meta.Name, meta.Size, meta.Size)
 		}
-		// The folder is named after the archive: a plain archive keeps its name as the top folder of its files.
-		base := SanitizeName(strings.TrimSuffix(meta.Name, filepath.Ext(meta.Name)))
-		if n := seen[base]; n > 0 {
-			base = fmt.Sprintf("%s-%d", base, n+1)
-		}
-		seen[base]++
-		dest := filepath.Join(u.s.extractDir(u.job), base)
-		st, err := ExtractZip(ctx, filepath.Join(dir, "archive.zip"), dest, u.s.cfg.Limits, u.s.cfg.Free, freeReserve)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", meta.Name, err)
-		}
-		u.s.cfg.Log.Info("archive extracted", "job", u.job, "archive", meta.Name, "files", st.Files, "bytes", st.Bytes)
-		out = append(out, LocalArchive{Name: meta.Name, Path: dest, Tree: true})
+		out = append(out, LocalArchive{Name: meta.Name, Path: filepath.Join(dir, "archive")})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
-// Release does nothing: Cleanup removes the files whatever the outcome of the job.
+// Release does nothing: cleanup removes the files whatever the outcome of the job.
 func (uploadSource) Release([]LocalArchive) {}
 
-// cleanup removes what the job extracted and, unless keepUploads is set, the archives it was given.
+// cleanup removes the uploaded archives of the job, unless keepUploads is set.
 func (u uploadSource) cleanup(spec SourceSpec, keepUploads bool) {
-	if err := os.RemoveAll(u.s.extractDir(u.job)); err != nil {
-		u.s.cfg.Log.Warn("cannot remove the extracted archives", "job", u.job, "err", err)
-	}
 	if keepUploads {
 		return
 	}

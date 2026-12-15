@@ -163,7 +163,6 @@ func New(cfg Config) *Service {
 		client: newClient(cfg.Resolver, cfg.Policy, cfg.AllowHTTP), dir: filepath.Join(cfg.StateDir, "tmp", "import", "downloads"),
 		maxBytes: cfg.MaxDownload, allowHTTP: cfg.AllowHTTP, free: cfg.Free, stall: cfg.Stall,
 	}
-	s.sweepExtracted()
 	s.pruneUploads()
 	if n, err := cfg.Store.InterruptImportJobs(context.Background()); err != nil {
 		cfg.Log.Warn("cannot mark the interrupted imports", "err", err)

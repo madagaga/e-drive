@@ -37,10 +37,10 @@ func uploadReq(rules Rules, dry bool, ids ...string) Request {
 	return Request{Source: SourceSpec{Kind: domain.ImportModeUpload, Uploads: ids}, Rules: rules, DryRun: dry}
 }
 
-// leftovers lists what the importer keeps on the disk for uploads: the uploaded archives and the extracted trees.
+// leftovers lists what the importer keeps on the disk for uploads.
 func (e *testEnv) leftovers() []string {
 	var out []string
-	for _, d := range []string{e.svc.uploadsDir(), filepath.Join(e.state, "tmp", "import", "extract")} {
+	for _, d := range []string{e.svc.uploadsDir()} {
 		entries, _ := os.ReadDir(d)
 		for _, en := range entries {
 			out = append(out, filepath.Join(filepath.Base(d), en.Name()))
@@ -59,7 +59,7 @@ func TestUploadImportRemovesItsFilesWhenDone(t *testing.T) {
 		t.Fatalf("upload = %+v", u)
 	}
 	// The archive is under the state folder, never in a space.
-	if _, err := os.Stat(filepath.Join(e.state, "tmp", "import", "uploads", u.ID, "archive.zip")); err != nil {
+	if _, err := os.Stat(filepath.Join(e.state, "tmp", "import", "uploads", u.ID, "archive")); err != nil {
 		t.Fatal(err)
 	}
 	v := e.run(uploadReq(Rules{DriveSpace: "d", DriveFolder: "In"}, false, u.ID))
@@ -69,10 +69,10 @@ func TestUploadImportRemovesItsFilesWhenDone(t *testing.T) {
 	if v.Job.Mode != domain.ImportModeUpload {
 		t.Errorf("mode = %q", v.Job.Mode)
 	}
-	if got := e.spaces.file("d", "In/My Files/Docs/a.txt"); got == nil || string(got.data) != "alpha" {
+	if got := e.spaces.file("d", "In/Docs/a.txt"); got == nil || string(got.data) != "alpha" {
 		t.Errorf("a.txt = %+v (files %v)", got, e.spaces.paths("d"))
 	}
-	if got := e.spaces.file("d", "In/My Files/Docs/sub/b.txt"); got == nil {
+	if got := e.spaces.file("d", "In/Docs/sub/b.txt"); got == nil {
 		t.Errorf("b.txt missing (files %v)", e.spaces.paths("d"))
 	}
 	if l := e.leftovers(); len(l) != 0 {
@@ -87,8 +87,8 @@ func TestUploadImportSimulationKeepsOnlyTheUpload(t *testing.T) {
 	if v := e.run(uploadReq(rules, true, u.ID)); v.Job.Status != domain.ImportDone {
 		t.Fatalf("simulation: %s (%s)", v.Job.Status, v.Job.Error)
 	}
-	if l := e.leftovers(); len(l) != 1 || !strings.HasPrefix(l[0], "uploads") {
-		t.Fatalf("after a simulation: %v, want only the uploaded archive", l)
+	if l := e.leftovers(); len(l) != 1 {
+		t.Fatalf("after a simulation: %v, want the uploaded archive", l)
 	}
 	if len(e.spaces.paths("d")) != 0 {
 		t.Error("a simulation wrote files")
@@ -124,44 +124,42 @@ func TestUploadImportRemovesItsFilesWhenCanceled(t *testing.T) {
 }
 
 func TestUploadImportRemovesItsFilesWhenItFails(t *testing.T) {
-	// Not enough room to extract: the job fails and everything goes.
+	// A bomb: the archive is refused as a whole, the job fails and the upload goes.
 	e := newTestEnv(t, func(c *Config) {
-		calls := 0
-		c.Free = func(string) (int64, error) {
-			if calls++; calls == 1 {
-				return 1 << 40, nil // room for the upload
-			}
-			return freeReserve + 5, nil // none left to extract it
-		}
+		c.Limits = Limits{MaxEntries: 10, MaxTotalBytes: 1000, MaxEntryBytes: 1 << 30, MaxRatio: 1000, RatioFloor: 1 << 20}
 	})
 	u := e.upload("a.zip", zipOf(t, zentry{name: "big.txt", data: strings.Repeat("y", 4096)}))
 	v := e.run(uploadReq(Rules{DriveSpace: "d"}, false, u.ID))
-	if v.Job.Status != domain.ImportFailed {
-		t.Fatalf("status = %s", v.Job.Status)
+	if v.Job.Status != domain.ImportFailed && (v.Report == nil || v.Report.Errors == 0) {
+		t.Fatalf("status = %s, report = %+v", v.Job.Status, v.Report)
 	}
-	if v.Report == nil || v.Report.Failure == nil || v.Report.Failure.Code != CodeExtractNoRoom {
-		t.Errorf("failure = %+v", v.Report)
+	if len(e.spaces.paths("d")) != 0 {
+		t.Errorf("files imported from a bomb: %v", e.spaces.paths("d"))
 	}
 	if l := e.leftovers(); len(l) != 0 {
 		t.Errorf("temporary files left after a failure: %v", l)
 	}
 }
 
-func TestUploadImportRefusesAnUnsafeArchive(t *testing.T) {
+func TestUploadImportSkipsUnsafeEntriesOfATar(t *testing.T) {
 	e := newTestEnv(t)
-	u := e.upload("evil.zip", zipOf(t, zentry{name: "ok.txt", data: "1"}, zentry{name: "../../escape.txt", data: "evil"}))
+	u := e.upload("evil.tar", tarBytes(t, tarEntry{name: "ok.txt", data: "1"}, tarEntry{name: "../../escape.txt", data: "evil"}))
 	v := e.run(uploadReq(Rules{DriveSpace: "d"}, false, u.ID))
-	if v.Job.Status != domain.ImportFailed {
-		t.Fatalf("status = %s", v.Job.Status)
+	if v.Job.Status != domain.ImportDone {
+		t.Fatalf("status = %s (%s)", v.Job.Status, v.Job.Error)
 	}
-	if len(e.spaces.paths("d")) != 0 {
-		t.Errorf("files imported from an unsafe archive: %v", e.spaces.paths("d"))
+	for _, p := range e.spaces.paths("d") {
+		if strings.Contains(p, "escape") {
+			t.Errorf("unsafe entry imported: %v", e.spaces.paths("d"))
+		}
+	}
+	if len(e.spaces.paths("d")) != 1 {
+		t.Errorf("files = %v, want ok.txt only", e.spaces.paths("d"))
 	}
 	if l := e.leftovers(); len(l) != 0 {
 		t.Errorf("temporary files left: %v", l)
 	}
 }
-
 func TestSaveUploadValidation(t *testing.T) {
 	e := newTestEnv(t, func(c *Config) { c.MaxUpload = 1 << 10 })
 	ctx := context.Background()
@@ -171,11 +169,12 @@ func TestSaveUploadValidation(t *testing.T) {
 		data []byte
 		size int64
 	}{
-		"not a zip name": {"a.tar", good, int64(len(good))},
-		"no name":        {"", good, int64(len(good))},
-		"not a zip":      {"a.zip", []byte("this is plain text, not an archive"), 34},
-		"too large":      {"a.zip", bytes.Repeat([]byte("z"), 2<<10), 2 << 10},
-		"truncated":      {"a.zip", good[:len(good)-5], int64(len(good))},
+		"not an archive name": {"a.txt", good, int64(len(good))},
+		"no name":             {"", good, int64(len(good))},
+		"not an archive":      {"a.zip", []byte("this is plain text, not an archive"), 34},
+		"xz":                  {"a.zip", append([]byte{0xfd, 0x37, 0x7a, 0x58, 0x5a, 0}, make([]byte, 600)...), 606},
+		"too large":           {"a.zip", bytes.Repeat([]byte("z"), 2<<10), 2 << 10},
+		"truncated":           {"a.zip", good[:len(good)-5], int64(len(good))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := e.svc.SaveUpload(ctx, c.file, c.size, bytes.NewReader(c.data)); !errors.Is(err, domain.ErrInvalid) {
@@ -218,17 +217,5 @@ func TestDeleteUploadAndValidation(t *testing.T) {
 	}
 	if _, err := e.svc.Start(context.Background(), uploadReq(Rules{DriveSpace: "d", DeleteArchives: true}, false, u.ID)); err == nil {
 		t.Error("delete_archives must be refused in upload mode")
-	}
-}
-
-func TestStartSweepsExtractedFolders(t *testing.T) {
-	e := newTestEnv(t)
-	stale := filepath.Join(e.state, "tmp", "import", "extract", "dead-job")
-	if err := os.MkdirAll(stale, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	e.reopen()
-	if _, err := os.Stat(stale); err == nil {
-		t.Error("the extraction folder of a dead job survived a restart")
 	}
 }

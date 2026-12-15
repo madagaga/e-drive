@@ -3,6 +3,8 @@ package importer
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -72,7 +74,7 @@ type Skipped struct {
 	Reason string
 }
 
-// Archive is an archive (zip, tgz), a folder tree or a single file, read without extracting it to disk.
+// Archive is an archive (zip, tar, tar.gz, tar.bz2), a folder tree or a single file, read without extracting it to disk.
 type Archive interface {
 	// Walk calls file for every regular file in archive order. The reader is valid until file returns; whatever it
 	// leaves unread is skipped. skip, when not nil, is told about the entries that are not files. A bomb or a
@@ -94,7 +96,7 @@ func OpenArchive(p string, lim Limits) (Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	var magic [4]byte
+	var magic [512]byte
 	n, _ := io.ReadFull(f, magic[:])
 	switch {
 	case n >= 4 && magic[0] == 'P' && magic[1] == 'K' && (magic[2] == 3 || magic[2] == 5):
@@ -102,14 +104,24 @@ func OpenArchive(p string, lim Limits) (Archive, error) {
 		// An archive with an unsafe name is still readable: Walk refuses those entries one by one.
 		if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 			f.Close()
-			return nil, fmt.Errorf("read zip: %w", err)
+			return nil, fmt.Errorf("read zip: %w", errors.Join(err, domain.ErrInvalid))
 		}
 		return &zipArchive{f: f, zr: zr, lim: lim}, nil
 	case n >= 2 && magic[0] == 0x1f && magic[1] == 0x8b:
-		return &tgzArchive{f: f, size: fi.Size(), lim: lim}, nil
+		return &tarArchive{f: f, comp: compGzip, lim: lim}, nil
+	case n >= 3 && magic[0] == 'B' && magic[1] == 'Z' && magic[2] == 'h':
+		return &tarArchive{f: f, comp: compBzip2, lim: lim}, nil
+	case n >= 262 && string(magic[257:262]) == "ustar":
+		return &tarArchive{f: f, comp: compNone, lim: lim}, nil
+	case n >= 6 && bytes.Equal(magic[:6], []byte{0xfd, '7', 'z', 'X', 'Z', 0}):
+		f.Close()
+		return nil, fmt.Errorf("%s is an xz archive, which is not supported (use zip, tar, tar.gz or tar.bz2): %w", filepath.Base(p), domain.ErrInvalid)
+	case n >= 4 && bytes.Equal(magic[:4], []byte{0x28, 0xb5, 0x2f, 0xfd}):
+		f.Close()
+		return nil, fmt.Errorf("%s is a zstd archive, which is not supported (use zip, tar, tar.gz or tar.bz2): %w", filepath.Base(p), domain.ErrInvalid)
 	}
 	f.Close()
-	return nil, fmt.Errorf("%s is neither a zip nor a tgz archive: %w", filepath.Base(p), domain.ErrInvalid)
+	return nil, fmt.Errorf("%s is not a zip, tar, tar.gz or tar.bz2 archive: %w", filepath.Base(p), domain.ErrInvalid)
 }
 
 // openLocal opens what an ArchiveSource made available: a plain file as an archive of one entry, anything else
@@ -254,15 +266,22 @@ func (z *zipArchive) Walk(ctx context.Context, file func(Entry, io.Reader) error
 	return nil
 }
 
-// ---- tgz --------------------------------------------------------------------------------------
+// ---- tar, tar.gz, tar.bz2 --------------------------------------------------------------------------------------
 
-type tgzArchive struct {
+// Compressions of a tar stream.
+const (
+	compNone = iota
+	compGzip
+	compBzip2
+)
+
+type tarArchive struct {
 	f    *os.File
-	size int64
+	comp int
 	lim  Limits
 }
 
-func (t *tgzArchive) Close() error { return t.f.Close() }
+func (t *tarArchive) Close() error { return t.f.Close() }
 
 // countingReader counts the compressed bytes consumed.
 type countingReader struct {
@@ -276,17 +295,24 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (t *tgzArchive) Walk(ctx context.Context, file func(Entry, io.Reader) error, skip func(Skipped)) error {
+func (t *tarArchive) Walk(ctx context.Context, file func(Entry, io.Reader) error, skip func(Skipped)) error {
 	if _, err := t.f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
 	cr := &countingReader{r: t.f}
-	gz, err := gzip.NewReader(cr)
-	if err != nil {
-		return fmt.Errorf("read gzip: %w", err)
+	var stream io.Reader = cr
+	switch t.comp {
+	case compGzip:
+		gz, err := gzip.NewReader(cr)
+		if err != nil {
+			return fmt.Errorf("read gzip: %w", errors.Join(err, domain.ErrInvalid))
+		}
+		defer gz.Close()
+		stream = gz
+	case compBzip2:
+		stream = bzip2.NewReader(cr)
 	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
+	tr := tar.NewReader(stream)
 	g := &guard{lim: t.lim}
 	note := func(s Skipped) {
 		if skip != nil {
@@ -326,11 +352,12 @@ func (t *tgzArchive) Walk(ctx context.Context, file func(Entry, io.Reader) error
 			note(Skipped{Path: p, Kind: SkipSpecial, Reason: "not a regular file"})
 			continue
 		}
-		// A tgz has no per-entry compressed size: the overall ratio stands in for it.
+		// A tar has no per-entry compressed size: the overall ratio stands in for it (compressed tars only). Whatever an
+		// entry holds is bounded by the size its header announced (exact) and the sizes add up in g.total.
 		if err := g.declared(p, h.Size, 0); err != nil {
 			return err
 		}
-		if g.total > t.lim.RatioFloor && cr.n > 0 && g.total/cr.n > t.lim.MaxRatio {
+		if t.comp != compNone && g.total > t.lim.RatioFloor && cr.n > 0 && g.total/cr.n > t.lim.MaxRatio {
 			return fmt.Errorf("the archive is compressed %d to 1: %w", g.total/cr.n, ErrUnsafe)
 		}
 		ent := Entry{Path: p, Size: h.Size, ModTime: h.ModTime}

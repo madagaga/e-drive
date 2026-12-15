@@ -69,8 +69,8 @@ type Listing struct {
 	Files []File
 }
 
-var partRe = regexp.MustCompile(`(?i)^(.+)-(\d{3})\.(zip|tgz|tar\.gz)$`)
-var archiveRe = regexp.MustCompile(`(?i)\.(zip|tgz|tar\.gz)$`)
+var partRe = regexp.MustCompile(`(?i)^(.+)-(\d{3})\.(zip|tar|tgz|tar\.gz|tbz2|tar\.bz2)$`)
+var archiveRe = regexp.MustCompile(`(?i)\.(zip|tar|tgz|tar\.gz|tbz2|tar\.bz2)$`)
 
 // IsArchiveName reports whether a file name looks like a Takeout archive.
 func IsArchiveName(name string) bool { return archiveRe.MatchString(name) }

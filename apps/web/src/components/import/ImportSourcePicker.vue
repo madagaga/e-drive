@@ -13,7 +13,8 @@ import {
   parentFolder,
   toggleGroup,
   uploadPercent,
-  validateZipFile,
+  ARCHIVE_ACCEPT,
+  validateArchiveFile,
   type ImportForm,
   type SourceChoice,
 } from '../../lib/imports'
@@ -42,7 +43,7 @@ function choose(id: SourceChoice): void {
   if (id !== 'folder') props.form.deleteArchives = false
 }
 
-// ---- Upload of zip archives ---------------------------------------------------------------------
+// ---- Upload of archives ---------------------------------------------------------------------
 
 /** A file on its way to the server (or that the server refused). */
 interface Transfer {
@@ -65,7 +66,7 @@ function pick(e: Event): void {
   input.value = '' // the same file can be picked again
   for (const file of files) {
     const key = nextKey++
-    const tr: Transfer = { key, name: file.name, percent: 0, error: validateZipFile(file, props.settings.max_upload) }
+    const tr: Transfer = { key, name: file.name, percent: 0, error: validateArchiveFile(file, props.settings.max_upload) }
     transfers.value.push(tr)
     // One archive at a time: the disk and the link of a small server are better used that way.
     if (tr.error === null) queue = queue.then(() => send(file, key))
@@ -270,7 +271,7 @@ function setGroup(g: Parameters<typeof toggleGroup>[0], on: boolean): void {
       <div class="upload">
         <label class="btn" :class="{ off: disabled }">
           <Icon name="upload" :size="16" />{{ t('importSource.uploadPick') }}
-          <input class="file" type="file" accept=".zip,application/zip" multiple :disabled="disabled" @change="pick" />
+          <input class="file" type="file" :accept="ARCHIVE_ACCEPT" multiple :disabled="disabled" @change="pick" />
         </label>
         <p class="hint">{{ t('importSource.uploadHint', { max: formatSize(settings.max_upload) }) }}</p>
         <ul v-if="form.uploads.length" class="list" :aria-label="t('importSource.uploadedList')">

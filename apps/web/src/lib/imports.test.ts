@@ -29,7 +29,7 @@ import {
   validateImportForm,
   validateImportSource,
   validateUrl,
-  validateZipFile,
+  validateArchiveFile,
   uploadPercent,
 } from './imports'
 
@@ -117,8 +117,8 @@ describe('source and destination validation', () => {
 
 describe('deleting archives', () => {
   it('knows an archive by its name', () => {
-    for (const p of ['a.zip', 'dir/B.ZIP', 'x.tgz', 'x.tar.gz']) expect(isArchivePath(p)).toBe(true)
-    for (const p of ['a.zip.txt', 'x.tar', 'folder', 'photo.jpg']) expect(isArchivePath(p)).toBe(false)
+    for (const p of ['a.zip', 'dir/B.ZIP', 'x.tgz', 'x.tar.gz', 'x.tar', 'x.tbz2', 'x.TAR.BZ2']) expect(isArchivePath(p)).toBe(true)
+    for (const p of ['a.zip.txt', 'x.tar.xz', 'x.zst', 'folder', 'photo.jpg']) expect(isArchivePath(p)).toBe(false)
   })
 
   it('needs an archive among the chosen items of the import folder', () => {
@@ -173,11 +173,13 @@ describe('upload source', () => {
     expect(r.rules.delete_archives).toBe(false)
   })
 
-  it('refuses a file that is not a zip or is too large', () => {
-    expect(validateZipFile({ name: 'a.ZIP', size: 5 }, 10)).toBeNull()
-    expect(validateZipFile({ name: 'a.tgz', size: 5 }, 10)).toMatch(/not a \.zip/)
-    expect(validateZipFile({ name: 'a.zip', size: 11 }, 10)).toMatch(/larger than/)
-    expect(validateZipFile({ name: 'a.zip', size: 1e12 }, 0)).toBeNull()
+  it('accepts the archive formats and refuses other files or too large ones', () => {
+    expect(validateArchiveFile({ name: 'a.ZIP', size: 5 }, 10)).toBeNull()
+    for (const n of ['a.tgz', 'a.tar', 'a.tar.gz', 'a.tar.bz2', 'a.tbz2']) expect(validateArchiveFile({ name: n, size: 5 }, 10)).toBeNull()
+    expect(validateArchiveFile({ name: 'a.tar.xz', size: 5 }, 10)).toMatch(/not a \.zip/)
+    expect(validateArchiveFile({ name: 'a.7z', size: 5 }, 10)).toMatch(/not a \.zip/)
+    expect(validateArchiveFile({ name: 'a.zip', size: 11 }, 10)).toMatch(/larger than/)
+    expect(validateArchiveFile({ name: 'a.zip', size: 1e12 }, 0)).toBeNull()
   })
 
   it('computes the share sent', () => {

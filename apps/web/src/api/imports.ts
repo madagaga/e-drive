@@ -114,7 +114,7 @@ export class UploadAbortError extends Error {
 }
 
 /**
- * Sends a zip archive to the server as the raw request body (streamed to disk there, never held in memory), telling
+ * Sends an archive (zip, tar, tar.gz, tar.bz2) to the server as the raw request body (streamed to disk there, never held in memory), telling
  * `onProgress` how many bytes are on their way. It uses XMLHttpRequest: fetch cannot report the progress of an upload.
  */
 export function uploadImportArchive(file: File, onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<ImportUpload> {
@@ -129,7 +129,7 @@ export function uploadImportArchive(file: File, onProgress?: (sent: number, tota
     xhr.responseType = 'text'
     xhr.setRequestHeader(CSRF_HEADER, CSRF_VALUE)
     xhr.setRequestHeader('Accept', 'application/json')
-    xhr.setRequestHeader('Content-Type', 'application/zip')
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     const abort = () => xhr.abort()
     signal?.addEventListener('abort', abort, { once: true })
     const done = () => signal?.removeEventListener('abort', abort)

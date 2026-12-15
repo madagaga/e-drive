@@ -21,7 +21,7 @@ import { formatSize } from './format'
 /** The ways an import can start; "drive" (Google Drive over OAuth) is shown but not available. */
 export type SourceChoice = 'folder' | 'url' | 'upload' | 'drive'
 
-/** A zip archive the browser sent to the server, waiting for the import (Schemas['ImportUpload']). */
+/** An archive the browser sent to the server, waiting for the import (Schemas['ImportUpload']). */
 export interface UploadedArchive {
   id: string
   name: string
@@ -34,7 +34,7 @@ export interface ImportForm {
   selected: string[]
   /** Addresses, one per line. */
   urls: string
-  /** Zip archives uploaded from this computer (upload mode). */
+  /** Archives uploaded from this computer (upload mode). */
   uploads: UploadedArchive[]
   /** Id of the destination space. */
   space: string
@@ -124,9 +124,14 @@ export function validateImportDestination(f: ImportForm): string | null {
   return null
 }
 
-/** True for the path of an archive (zip, tgz): the only thing an import may delete. */
+/** The archive formats the server reads, by extension (it checks the content too): zip, tar, tar.gz, tar.bz2. */
+export const ARCHIVE_NAME = /\.(zip|tar|tgz|tar\.gz|tbz2|tar\.bz2)$/i
+/** The ccept of a file input for archives. */
+export const ARCHIVE_ACCEPT = '.zip,.tar,.tgz,.tar.gz,.tbz2,.tar.bz2'
+
+/** True for the path of an archive (zip, tar, tgz, tar.gz, tbz2, tar.bz2): the only thing an import may delete. */
 export function isArchivePath(p: string): boolean {
-  return /\.(zip|tgz|tar\.gz)$/i.test(p)
+  return ARCHIVE_NAME.test(p)
 }
 
 /** True when the import reads archives from the import folder. */
@@ -220,7 +225,7 @@ export function parentFolder(p: string): string {
 // ---- Progress and results ---------------------------------------------------------------------
 
 /** The phase names the server sends; any other one (a newer server) is shown as a generic label. */
-const PHASES = ['Starting', 'Preparing', 'Downloading', 'Extracting', 'Importing', 'Simulating', 'Reading the archives', 'Creating albums'] as const
+const PHASES = ['Starting', 'Preparing', 'Downloading', 'Importing', 'Simulating', 'Reading the archives', 'Creating albums'] as const
 function phaseLabel(phase: string): string {
   return (PHASES as readonly string[]).includes(phase) ? t(`imports.phase.${phase as (typeof PHASES)[number]}`) : t('imports.phase.other')
 }
@@ -407,10 +412,10 @@ export function durationLabel(seconds: number): string {
 }
 // ---- Uploads ----------------------------------------------------------------------------------
 
-/** The first problem of a file picked for upload (not a .zip, larger than the server accepts), null when it can be sent. */
-export function validateZipFile(file: Pick<File, 'name' | 'size'>, maxUpload: number): string | null {
-  if (!/\.zip$/i.test(file.name)) return t('imports.notZip', { name: file.name })
-  if (maxUpload > 0 && file.size > maxUpload) return t('imports.zipTooLarge', { name: file.name, max: formatSize(maxUpload) })
+/** The first problem of a file picked for upload (not an archive, larger than the server accepts), null when it can be sent. */
+export function validateArchiveFile(file: Pick<File, 'name' | 'size'>, maxUpload: number): string | null {
+  if (!ARCHIVE_NAME.test(file.name)) return t('imports.notArchive', { name: file.name })
+  if (maxUpload > 0 && file.size > maxUpload) return t('imports.archiveTooLarge', { name: file.name, max: formatSize(maxUpload) })
   return null
 }
 
