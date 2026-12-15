@@ -5,6 +5,33 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-15
+
+Can be installed from Settings > System as a binary-only update: the Docker image of 0.1.0 is still enough.
+
+### Drive
+
+- Upload a whole folder, from the New menu or by dropping it on the Drive; its subfolders are recreated, and a folder
+  that already exists is merged into.
+- Hide or unhide files and folders from the Drive menu. Hiding a folder hides everything in it from the Drive, Photos
+  and search; nothing changes on the disk.
+- Files and folders whose name starts with a dot are hidden by default.
+- A "Show hidden items" toggle in the Drive toolbar shows them, dimmed and marked "Hidden".
+- "Cancel all" in the uploads panel.
+
+### Import
+
+- Upload an archive from your computer in the Import wizard (for example a Google Takeout). It is read directly, without
+  being unpacked to disk, and deleted when the import ends. An archive uploaded in the Drive stays a plain file.
+- Archives in `.tar`, `.tar.gz`/`.tgz` and `.tar.bz2` are now supported, besides `.zip`, wherever an archive is
+  accepted. `.tar.xz` and `.tar.zst` are refused with a clear message.
+- A plain `.tar` in the import folder is now opened as an archive instead of being imported as one file.
+
+### Settings
+
+- Remove a space whose folder is no longer mounted. Only what e-drive knows about it is removed (index, favourites,
+  album entries, share links); the files themselves are never touched.
+
 ## [0.1.0] - 2026-12-15
 
 First release. e-drive is a self-hosted alternative to Google Drive and Google Photos for one person, shipped as a
