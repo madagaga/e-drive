@@ -246,7 +246,7 @@ paths:
                 space_id:
                   type: string
                   format: uuid
-                  description: Destination space. Only the space of the path is supported for now.
+                  description: Destination space. Only the space of the path is supported here (see startMoveJob).
                 allow_case_collision:
                   type: boolean
                   default: false
@@ -1623,6 +1623,131 @@ paths:
                 $ref: "#/components/schemas/Node"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/move-jobs:
+    post:
+      operationId: startMoveJob
+      summary: Move files and folders to another space
+      description: |
+        Starts a background job (progress in `getMoveJob`) that moves the entries to a folder of another space.
+        Each file is copied, read back and verified (size and BLAKE3) before its source is removed, and the nodes keep
+        their identity: the `id` of a file or folder, its album memberships, favourite, public links, shares, hidden or
+        archived flag, extracted text and archived versions follow it to the destination space. A name taken in the
+        destination folder gets a ` (n)` suffix and nothing is overwritten. A file that changes while it is being moved
+        stays in the source and is counted in `failed`. The job is persisted and resumed after a restart.
+
+        Both spaces must be active and writable (409 `offline`, `read_only`), the destination folder and the sources must
+        exist (404). To move inside one space use `moveNode`, which stays instant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [space_id, paths, dest_space_id, dest_path]
+              additionalProperties: false
+              properties:
+                space_id:
+                  type: string
+                  format: uuid
+                  description: Source space.
+                paths:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  description: Paths of the files and folders to move in the source space.
+                dest_space_id:
+                  type: string
+                  format: uuid
+                  description: Destination space, other than the source.
+                dest_path:
+                  type: string
+                  description: Destination folder (`/` is the root of the space).
+      responses:
+        "202":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    get:
+      operationId: listMoveJobs
+      summary: List the moves between spaces
+      description: The last 100 jobs, newest first. Finished jobs are kept for 30 days.
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MoveJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/move-jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: getMoveJob
+      summary: Progress of a move between spaces
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/move-jobs/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: cancelMoveJob
+      summary: Cancel a move between spaces
+      description: |
+        Stops the job after the file being moved. What was already moved stays moved; the rest stays in the source.
+        409 when the job is already finished.
+      responses:
+        "202":
+          description: The job. Cancellation is asynchronous, so poll the job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -7650,6 +7775,63 @@ components:
           enum: [viewer, editor]
         issuer_name:
           type: string
+    MoveJob:
+      type: object
+      required: [id, src_space_id, dest_space_id, dest_path, state, total, files, folders, failed, bytes, origin, created_at, updated_at, finished_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        src_space_id:
+          type: string
+          format: uuid
+        dest_space_id:
+          type: string
+          format: uuid
+        dest_path:
+          type: string
+        state:
+          type: string
+          enum: [queued, running, done, failed, canceled]
+        total:
+          type: integer
+          description: Entries (files or folders) chosen by the user.
+        files:
+          type: integer
+          description: Files moved.
+        folders:
+          type: integer
+          description: Folders moved (counted once their content is done).
+        failed:
+          type: integer
+          description: Files left in the source because they could not be moved.
+        bytes:
+          type: integer
+          format: int64
+        error:
+          type: string
+          description: English text of the cause.
+        error_code:
+          type: string
+          description: |
+            Stable code of `error` when the server wrote it itself: `move.someFailed` (param `count`),
+            `move.unavailable` (a space went offline, read-only or full; param `error`), `move.interrupted` (param `error`).
+        error_params:
+          $ref: "#/components/schemas/MessageParams"
+        origin:
+          type: string
+          description: "`inbox` when the job is the acceptance of an inbox item, empty for a manual move."
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        finished_at:
+          type:
+            - string
+            - "null"
+          format: date-time
     CopyJob:
       type: object
       required: [id, disk_id, space_id, dest_path, state, files, skipped, failed, folders, bytes, started_at]

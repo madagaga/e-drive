@@ -27,6 +27,7 @@ export type DialogState =
   | { kind: 'newFolder' }
   | { kind: 'rename'; node: FsNode }
   | { kind: 'move'; items: FsNode[] }
+  | { kind: 'moveSpace'; items: FsNode[] }
   | { kind: 'versions'; node: FsNode }
   | { kind: 'share'; node: FsNode }
   | null

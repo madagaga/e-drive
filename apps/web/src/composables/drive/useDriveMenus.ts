@@ -86,6 +86,7 @@ export function useDriveMenus(
     if (one?.kind === 'file') items.push({ id: 'versions', label: t('menu.versions'), icon: 'clock' })
     items.push({ id: 'rename', label: t('menu.rename'), icon: 'pencil', hint: 'F2', disabled: writeDisabled() || !one })
     items.push({ id: 'move', label: t('menu.moveTo'), icon: 'folderMove', disabled: writeDisabled() })
+    items.push({ id: 'moveSpace', label: t('menu.moveToSpace'), icon: 'folderMove', disabled: writeDisabled() })
     if (one?.kind === 'folder') items.push(photosEntry(joinPath(ctx.path(), one.name), false))
     items.push({ id: 'trash', label: t('menu.trash'), icon: 'trash', hint: t('menu.keyDelete'), danger: true, disabled: writeDisabled(), separator: true })
     return items
@@ -123,6 +124,9 @@ export function useDriveMenus(
         break
       case 'move':
         actions.startMove()
+        break
+      case 'moveSpace':
+        if (ctx.selectedNodes.value.length > 0 && ctx.canWrite.value) actions.setDialog({ kind: 'moveSpace', items: ctx.selectedNodes.value })
         break
       case 'trash':
         actions.trashSelected()

@@ -61,6 +61,20 @@ export const t = defineMessages(
     'move.moving': 'Moving…',
     'move.here': 'Move here',
 
+    // MoveToSpaceDialog and the follow-up of the move
+    'moveSpace.title': 'Move to another space',
+    'moveSpace.note':
+      'The files are copied to the other space and checked, then removed from this one. They keep their favourites, albums and shares. This can take a while: you can keep working.',
+    'moveSpace.pick': 'Destination space',
+    'moveSpace.none': 'There is no other space that accepts changes.',
+    'moveSpace.next': 'Next',
+    'moveSpace.one': 'Move “{name}” to {space}',
+    'moveSpace.many': { one: 'Move {count} item to {space}', other: 'Move {count} items to {space}' },
+    'moveSpace.started': 'Moving to {space}…',
+    'moveSpace.done': { one: 'Moved {count} file to {space}', other: 'Moved {count} files to {space}' },
+    'moveSpace.partial': 'Moved {count} files. {error}',
+    'moveSpace.canceled': 'Move canceled',
+
     // NameDialog
     'name.enter': 'Enter a name.',
     'name.notAllowed': 'This name is not allowed.',
@@ -183,6 +197,19 @@ export const t = defineMessages(
     'move.cancel': 'Annuler',
     'move.moving': 'Déplacement…',
     'move.here': 'Déplacer ici',
+
+    'moveSpace.title': 'Déplacer vers un autre espace',
+    'moveSpace.note':
+      'Les fichiers sont copiés dans l’autre espace et vérifiés, puis supprimés de celui-ci. Ils gardent leurs favoris, leurs albums et leurs partages. Cela peut prendre du temps : vous pouvez continuer à travailler.',
+    'moveSpace.pick': 'Espace de destination',
+    'moveSpace.none': 'Aucun autre espace n’accepte de modifications.',
+    'moveSpace.next': 'Suivant',
+    'moveSpace.one': 'Déplacer « {name} » vers {space}',
+    'moveSpace.many': { one: 'Déplacer {count} élément vers {space}', other: 'Déplacer {count} éléments vers {space}' },
+    'moveSpace.started': 'Déplacement vers {space}…',
+    'moveSpace.done': { one: '{count} fichier déplacé vers {space}', other: '{count} fichiers déplacés vers {space}' },
+    'moveSpace.partial': '{count} fichiers déplacés. {error}',
+    'moveSpace.canceled': 'Déplacement annulé',
 
     'name.enter': 'Saisissez un nom.',
     'name.notAllowed': 'Ce nom n’est pas autorisé.',

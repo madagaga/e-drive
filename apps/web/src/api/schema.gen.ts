@@ -927,6 +927,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/move-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the moves between spaces
+         * @description The last 100 jobs, newest first. Finished jobs are kept for 30 days.
+         */
+        get: operations["listMoveJobs"];
+        put?: never;
+        /**
+         * Move files and folders to another space
+         * @description Starts a background job (progress in `getMoveJob`) that moves the entries to a folder of another space.
+         *     Each file is copied, read back and verified (size and BLAKE3) before its source is removed, and the nodes keep
+         *     their identity: the `id` of a file or folder, its album memberships, favourite, public links, shares, hidden or
+         *     archived flag, extracted text and archived versions follow it to the destination space. A name taken in the
+         *     destination folder gets a ` (n)` suffix and nothing is overwritten. A file that changes while it is being moved
+         *     stays in the source and is counted in `failed`. The job is persisted and resumed after a restart.
+         *
+         *     Both spaces must be active and writable (409 `offline`, `read_only`), the destination folder and the sources must
+         *     exist (404). To move inside one space use `moveNode`, which stays instant.
+         */
+        post: operations["startMoveJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        /** Progress of a move between spaces */
+        get: operations["getMoveJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a move between spaces
+         * @description Stops the job after the file being moved. What was already moved stays moved; the rest stays in the source.
+         *     409 when the job is already finished.
+         */
+        post: operations["cancelMoveJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spaces/{id}": {
         parameters: {
             query?: never;
@@ -4826,6 +4902,43 @@ export interface components {
             role: "viewer" | "editor";
             issuer_name?: string;
         };
+        MoveJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            src_space_id: string;
+            /** Format: uuid */
+            dest_space_id: string;
+            dest_path: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "done" | "failed" | "canceled";
+            /** @description Entries (files or folders) chosen by the user. */
+            total: number;
+            /** @description Files moved. */
+            files: number;
+            /** @description Folders moved (counted once their content is done). */
+            folders: number;
+            /** @description Files left in the source because they could not be moved. */
+            failed: number;
+            /** Format: int64 */
+            bytes: number;
+            /** @description English text of the cause. */
+            error?: string;
+            /**
+             * @description Stable code of `error` when the server wrote it itself: `move.someFailed` (param `count`),
+             *     `move.unavailable` (a space went offline, read-only or full; param `error`), `move.interrupted` (param `error`).
+             */
+            error_code?: string;
+            error_params?: components["schemas"]["MessageParams"];
+            /** @description `inbox` when the job is the acceptance of an inbox item, empty for a manual move. */
+            origin: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
         CopyJob: {
             /** Format: uuid */
             id: string;
@@ -5255,7 +5368,7 @@ export interface operations {
                     parent_path?: string;
                     /**
                      * Format: uuid
-                     * @description Destination space. Only the space of the path is supported for now.
+                     * @description Destination space. Only the space of the path is supported here (see startMoveJob).
                      */
                     space_id?: string;
                     /** @default false */
@@ -6533,6 +6646,129 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listMoveJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The jobs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MoveJob"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    startMoveJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Source space.
+                     */
+                    space_id: string;
+                    /** @description Paths of the files and folders to move in the source space. */
+                    paths: string[];
+                    /**
+                     * Format: uuid
+                     * @description Destination space, other than the source.
+                     */
+                    dest_space_id: string;
+                    /** @description Destination folder (`/` is the root of the space). */
+                    dest_path: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The job. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveJob"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getMoveJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveJob"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    cancelMoveJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. Cancellation is asynchronous, so poll the job. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveJob"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
             404: components["responses"]["NotFound"];

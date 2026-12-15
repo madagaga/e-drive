@@ -17,6 +17,8 @@ const props = defineProps<{
   /** Folder shown first (the current folder). */
   start: string
   action: (destination: string) => Promise<void>
+  /** The folders are those of another space than the items: no folder is forbidden and none is "where they are". */
+  crossSpace?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -29,12 +31,12 @@ const error = ref<string | null>(null)
 let ctrl: AbortController | null = null
 
 /** Folders that cannot be a destination: the moved folders themselves and their descendants. */
-const movedFolders = computed(() => props.items.filter((i) => i.kind === 'folder').map((i) => i.path))
+const movedFolders = computed(() => (props.crossSpace ? [] : props.items.filter((i) => i.kind === 'folder').map((i) => i.path)))
 function forbidden(path: string): boolean {
   return movedFolders.value.some((f) => isSameOrDescendant(path, f))
 }
 
-const sameParent = computed(() => props.items.every((i) => parentOf(i.path) === cwd.value))
+const sameParent = computed(() => !props.crossSpace && props.items.every((i) => parentOf(i.path) === cwd.value))
 const canMove = computed(() => !busy.value && !loading.value && !forbidden(cwd.value) && !sameParent.value)
 const trail = computed(() => crumbs(cwd.value))
 
@@ -77,9 +79,14 @@ async function confirm(): Promise<void> {
   }
 }
 
-const heading = computed(() =>
-  props.items.length === 1 ? t('move.one', { name: props.items[0]?.name ?? '' }) : t('move.many', { count: props.items.length }),
-)
+const heading = computed(() => {
+  if (props.crossSpace) {
+    return props.items.length === 1
+      ? t('moveSpace.one', { name: props.items[0]?.name ?? '', space: props.spaceName })
+      : t('moveSpace.many', { count: props.items.length, space: props.spaceName })
+  }
+  return props.items.length === 1 ? t('move.one', { name: props.items[0]?.name ?? '' }) : t('move.many', { count: props.items.length })
+})
 </script>
 
 <template>

@@ -59,6 +59,11 @@ type SpaceService interface {
 	AcceptInbox(ctx context.Context, id, nodeID string, destPath *string) (space.MoveResult, error)
 	DismissInbox(ctx context.Context, id, nodeID string) error
 	UndoInbox(ctx context.Context, id, nodeID string) (space.MoveResult, error)
+	// StartMove moves entries to another space in the background (a persisted job).
+	StartMove(ctx context.Context, srcID string, req space.CrossMoveRequest) (domain.MoveJob, error)
+	GetMoveJob(ctx context.Context, id string) (domain.MoveJob, error)
+	ListMoveJobs(ctx context.Context) ([]domain.MoveJob, error)
+	CancelMove(ctx context.Context, id string) (domain.MoveJob, error)
 }
 
 type spaceJSON struct {
@@ -165,6 +170,7 @@ func (d Deps) registerSpaces(mux *nethttp.ServeMux) {
 	mux.HandleFunc("POST /api/spaces/{id}/nodes/{nodeId}/versions/{v}/restore", d.restoreVersion)
 	mux.HandleFunc("DELETE /api/spaces/{id}/nodes/{nodeId}/versions/{v}", d.deleteVersion)
 	d.registerInbox(mux)
+	d.registerMoves(mux)
 	if d.Media != nil {
 		d.registerMedia(mux)
 	}
