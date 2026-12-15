@@ -81,6 +81,9 @@ var auditRoutes = map[string]auditRoute{
 		return r.PathValue("id"), "", r.URL.Query().Get("path"), nil
 	}},
 	"DELETE /api/spaces/{id}/trash": {action: "trash.empty", target: spaceTarget},
+	"POST /api/trash/restore":       {action: "trash.restore_many"},
+	"POST /api/trash/purge":         {action: "trash.purge_many"},
+	"POST /api/trash/empty":         {action: "trash.empty_all"},
 	"PUT /api/photos/exclusions":    {action: "photos.exclude", target: photoExclusionTarget},
 	"DELETE /api/photos/exclusions": {action: "photos.include", target: photoExclusionTarget},
 	"POST /api/spaces/{id}/trash/{trashId}/restore": {action: "trash.restore", target: func(r *nethttp.Request) (string, string, string, map[string]any) {

@@ -18,17 +18,12 @@ export function initialKeep(g: DuplicateGroup): Set<string> {
 }
 
 /**
- * Toggles a member in the selection of files to keep. At least one file is always kept: deselecting the last one
- * is refused (the selection is returned unchanged).
+ * Toggles a member in the selection of files to keep. Deselecting the last one is allowed: no copy is kept then,
+ * and the whole group goes to the trash (the view asks for a confirmation first).
  */
 export function toggleKeep(keep: ReadonlySet<string>, key: string): Set<string> {
   const next = new Set(keep)
-  if (next.has(key)) {
-    if (next.size <= 1) return next
-    next.delete(key)
-  } else {
-    next.add(key)
-  }
+  if (!next.delete(key)) next.add(key)
   return next
 }
 
@@ -51,21 +46,34 @@ export function choiceOf(g: DuplicateGroup, keep: ReadonlySet<string>): Choice {
   return { kept, discarded, bytes: discarded.reduce((n, m) => n + m.size, 0) }
 }
 
+/** True when the choice keeps no copy at all: every member of the group would go to the trash. */
+export function trashesAll(c: Choice): boolean {
+  return c.kept.length === 0 && c.discarded.length > 0
+}
+
 /** "1 kept · 2 copies to the trash · 12.0 MB can be freed", or a note when everything is kept. */
 export function choiceSummary(c: Choice): string {
   if (c.discarded.length === 0) return t('duplicates.keptAll')
+  if (trashesAll(c)) return t('duplicates.choiceSummaryNone', { count: c.discarded.length, size: formatSize(c.bytes) })
   return t('duplicates.choiceSummary', { kept: c.kept.length, count: c.discarded.length, size: formatSize(c.bytes) })
 }
 
 /** Member cards rendered at first, and added by each "Show more": a group can hold over a thousand members. */
 export const CARDS_PAGE = 24
 
+/** Label of the trash button: nothing to trash, N files, or every copy of the group. */
+export function trashButtonLabel(c: Choice): string {
+  if (c.discarded.length === 0) return t('duplicates.nothingToTrash')
+  if (trashesAll(c)) return t('duplicates.trashAllButton', { count: c.discarded.length })
+  return t('duplicates.sendToTrash', { count: c.discarded.length })
+}
+
 /** More discarded files than this always ask for a confirmation. */
 export const TRASH_CONFIRM_ABOVE = 10
 
 /** Whether sending `count` files of a group to the trash asks first: every similar group, or many files. */
-export function needsTrashConfirmation(g: Pick<DuplicateGroup, 'kind'>, count: number): boolean {
-  return count > 0 && (g.kind === 'similar' || count > TRASH_CONFIRM_ABOVE)
+export function needsTrashConfirmation(g: Pick<DuplicateGroup, 'kind'>, count: number, keptCount = 1): boolean {
+  return count > 0 && (keptCount === 0 || g.kind === 'similar' || count > TRASH_CONFIRM_ABOVE)
 }
 
 /** "4.2 GB can be freed", or "Nothing to free". */

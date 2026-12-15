@@ -4,7 +4,8 @@ import { deleteAlbum, getAlbum, getAlbumApply, removeFromAlbum, renameAlbum, reo
 import { describeError } from '../api/client'
 import { archiveNodes, unarchiveNodes } from '../api/duplicates'
 import { listPhotos, getPhotosSummary } from '../api/photos'
-import { addFavorite, removeFavorite, restoreTrashItem, trashNode } from '../api/spaces'
+import { addFavorite, removeFavorite, trashNode } from '../api/spaces'
+import { restoreTrashItems } from '../api/trash'
 import type { AlbumApplied, AlbumApplyJob, AlbumView, PhotoItem, PhotosSummary, SkippedSpace, TrashItem } from '../api/types'
 import AlbumApplyDialog from '../components/AlbumApplyDialog.vue'
 import AlbumPickerDialog from '../components/AlbumPickerDialog.vue'
@@ -379,19 +380,11 @@ async function archiveSelected(): Promise<void> {
 }
 
 async function undoTrash(trashed: Array<{ spaceId: string; item: TrashItem }>): Promise<void> {
-  let restored = 0
-  let firstError: unknown = null
-  for (const entry of trashed) {
-    try {
-      await restoreTrashItem(entry.spaceId, entry.item.id)
-      restored++
-    } catch (e) {
-      firstError ??= e
-    }
-  }
-  if (alive && restored > 0) await reload()
-  if (firstError !== null) pushToast(t('photos.restoreFailed', { error: describeError(firstError) }), { kind: 'error' })
-  else pushToast(t('photos.restored', { count: restored }), { kind: 'success' })
+  // One bulk request per 1000 items instead of one per item.
+  const res = await restoreTrashItems(trashed.map((e) => ({ space_id: e.spaceId, trash_id: e.item.id })))
+  if (alive && res.done > 0) await reload()
+  if (res.failed.length > 0) pushToast(t('photos.restoreFailed', { error: res.failed[0]?.error ?? '' }), { kind: 'error' })
+  else pushToast(t('photos.restored', { count: res.done }), { kind: 'success' })
 }
 
 // ---- Albums -------------------------------------------------------------------------------

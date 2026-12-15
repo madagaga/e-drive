@@ -250,12 +250,22 @@ type TrashItem struct {
 	PurgeAfter   time.Time
 }
 
+// TrashCursor is the position of an item in the trash order (most recent first, then by id). Ids are uuids, so
+// the position is unique across the trash of every space.
+type TrashCursor struct {
+	TrashedAt time.Time
+	ID        string
+}
+
 // TrashStore persists the trash records of one space (per-space database).
 type TrashStore interface {
 	AddTrash(ctx context.Context, it TrashItem) error
 	GetTrash(ctx context.Context, id string) (TrashItem, error) // ErrNotFound
 	// ListTrash returns the items, most recently trashed first.
 	ListTrash(ctx context.Context) ([]TrashItem, error)
+	// ListTrashPage returns at most limit items in the order of ListTrash (trashed_at desc, id asc), starting
+	// after the cursor (nil: from the beginning).
+	ListTrashPage(ctx context.Context, after *TrashCursor, limit int) ([]TrashItem, error)
 	// ListExpiredTrash returns the items whose PurgeAfter is not after now.
 	ListExpiredTrash(ctx context.Context, now time.Time) ([]TrashItem, error)
 	DeleteTrash(ctx context.Context, id string) error // ErrNotFound

@@ -14,11 +14,13 @@ import (
 const trashColumns = `id, node_id, original_path, name, is_dir, size, trashed_at, purge_after`
 
 const (
-	qTrashInsert  = `INSERT INTO trash (` + trashColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	qTrashGet     = `SELECT ` + trashColumns + ` FROM trash WHERE id = ?`
-	qTrashList    = `SELECT ` + trashColumns + ` FROM trash ORDER BY trashed_at DESC, id`
-	qTrashExpired = `SELECT ` + trashColumns + ` FROM trash WHERE purge_after <= ? ORDER BY purge_after, id`
-	qTrashDelete  = `DELETE FROM trash WHERE id = ?`
+	qTrashInsert    = `INSERT INTO trash (` + trashColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	qTrashGet       = `SELECT ` + trashColumns + ` FROM trash WHERE id = ?`
+	qTrashList      = `SELECT ` + trashColumns + ` FROM trash ORDER BY trashed_at DESC, id`
+	qTrashPage      = `SELECT ` + trashColumns + ` FROM trash ORDER BY trashed_at DESC, id LIMIT ?`
+	qTrashPageAfter = `SELECT ` + trashColumns + ` FROM trash WHERE trashed_at < ? OR (trashed_at = ? AND id > ?) ORDER BY trashed_at DESC, id LIMIT ?`
+	qTrashExpired   = `SELECT ` + trashColumns + ` FROM trash WHERE purge_after <= ? ORDER BY purge_after, id`
+	qTrashDelete    = `DELETE FROM trash WHERE id = ?`
 )
 
 func scanTrash(row scanner) (domain.TrashItem, error) {
@@ -82,6 +84,15 @@ func (d *SpaceDB) queryTrash(ctx context.Context, q string, args ...any) ([]doma
 // ListTrash implements domain.TrashStore.
 func (d *SpaceDB) ListTrash(ctx context.Context) ([]domain.TrashItem, error) {
 	return d.queryTrash(ctx, qTrashList)
+}
+
+// ListTrashPage implements domain.TrashStore.
+func (d *SpaceDB) ListTrashPage(ctx context.Context, after *domain.TrashCursor, limit int) ([]domain.TrashItem, error) {
+	if after == nil {
+		return d.queryTrash(ctx, qTrashPage, limit)
+	}
+	ts := after.TrashedAt.UnixNano()
+	return d.queryTrash(ctx, qTrashPageAfter, ts, ts, after.ID, limit)
 }
 
 // ListExpiredTrash implements domain.TrashStore.

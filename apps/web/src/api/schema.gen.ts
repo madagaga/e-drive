@@ -216,6 +216,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the trash of every space
+         * @description The trash of all the spaces in one list, most recently trashed first (then by trash id), paginated with a
+         *     keyset cursor: each page merges one page per space, so thousands of items stay cheap. Spaces that are not
+         *     active, or whose database cannot be read, are reported in `skipped_spaces` instead of failing the call.
+         */
+        get: operations["listAllTrash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore many trashed items, from any space
+         * @description Restores the items one after the other (same rules as `restoreTrashItem`). A failure never stops the batch:
+         *     the items that could not be restored are listed in `failed`. At most 1000 items per request (400 otherwise).
+         */
+        post: operations["restoreTrashItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Permanently delete many trashed items, from any space
+         * @description Same contract as `restoreTrashItems`, deleting for good. At most 1000 items per request.
+         */
+        post: operations["purgeTrashItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trash/empty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Empty the trash of every space (or of one)
+         * @description Permanently deletes every trashed item of the active spaces, or only of `space_id`. Spaces that are not
+         *     active are reported in `skipped_spaces` and left alone; a space whose emptying stopped on an error is listed
+         *     in `failed` (without `trash_id`).
+         */
+        post: operations["emptyAllTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search": {
         parameters: {
             query?: never;
@@ -1523,6 +1608,29 @@ export interface paths {
          *     trashed the status of the first failure is returned: `409` (`read_only`, `offline`, a file that changed...).
          */
         post: operations["keepDuplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/duplicates/{groupId}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move every file of a group to the trash, keeping none
+         * @description The explicit counterpart of `keepDuplicates`, which refuses an empty `keep` so that a client bug can never
+         *     trash a whole group. Every file is read again and must still have the content hash of the group, otherwise
+         *     it is refused (`failed`) and left alone. Same answer and status rules as `keepDuplicates`; always reversible
+         *     (the trash).
+         */
+        post: operations["trashDuplicateGroup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4349,6 +4457,35 @@ export interface components {
             /** Format: uuid */
             instance_id: string;
         };
+        TrashEntry: components["schemas"]["TrashItem"] & {
+            /** Format: uuid */
+            space_id: string;
+            space_name: string;
+        };
+        TrashPage: {
+            items: components["schemas"]["TrashEntry"][];
+            /** @description Cursor of the next page; empty on the last one. */
+            next_cursor: string;
+            skipped_spaces: components["schemas"]["SkippedSpace"][];
+        };
+        TrashRefs: {
+            items: {
+                /** Format: uuid */
+                space_id: string;
+                /** Format: uuid */
+                trash_id: string;
+            }[];
+        };
+        TrashFailure: {
+            space_id: string;
+            trash_id?: string;
+            error: string;
+            code?: string;
+        };
+        TrashBatchResult: {
+            done: number;
+            failed: components["schemas"]["TrashFailure"][];
+        };
         TrashItem: {
             /**
              * Format: uuid
@@ -5690,6 +5827,128 @@ export interface operations {
             403: components["responses"]["CsrfRejected"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listAllTrash: {
+        parameters: {
+            query?: {
+                /** @description Only the trash of this space. */
+                space?: string;
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: string;
+                /** @description Page size (default 200, at most 1000). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of trashed items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    restoreTrashItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashRefs"];
+            };
+        };
+        responses: {
+            /** @description How many items were processed successfully, and the failures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashBatchResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    purgeTrashItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrashRefs"];
+            };
+        };
+        responses: {
+            /** @description How many items were deleted, and the failures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashBatchResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    emptyAllTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    space_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What was purged. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        purged: number;
+                        failed: components["schemas"]["TrashFailure"][];
+                        skipped_spaces: components["schemas"]["SkippedSpace"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
         };
     };
@@ -7850,6 +8109,34 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    trashDuplicateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a group of duplicates (DuplicateGroup.id). */
+                groupId: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was moved to the trash. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepResult"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
             404: components["responses"]["NotFound"];

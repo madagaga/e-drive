@@ -47,7 +47,8 @@ describe('parseRoute', () => {
   })
 
   it('parses the trash and tells it from a folder named trash', () => {
-    expect(parseRoute('/s/abc/trash')).toEqual({ name: 'trash', spaceId: 'abc' })
+    expect(parseRoute('/trash')).toEqual({ name: 'trash' })
+    expect(parseRoute('/s/abc/trash')).toEqual({ name: 'spacetrash', spaceId: 'abc' })
     expect(parseRoute('/s/abc/%74rash')).toEqual({ name: 'drive', spaceId: 'abc', path: '/trash' })
     expect(parseRoute('/s/abc/docs/trash')).toEqual({ name: 'drive', spaceId: 'abc', path: '/docs/trash' })
   })
@@ -81,6 +82,7 @@ describe('driveUrl / trashUrl', () => {
 
   it('does not collide with the trash route', () => {
     expect(driveUrl('sp1', '/trash')).toBe('/s/sp1/%74rash')
-    expect(trashUrl('sp1')).toBe('/s/sp1/trash')
+    expect(trashUrl('sp1')).toBe('/trash?space=sp1')
+    expect(trashUrl()).toBe('/trash')
   })
 })

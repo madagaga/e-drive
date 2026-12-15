@@ -157,6 +157,9 @@ func TestDuplicatesEndpoints(t *testing.T) {
 	if rec := call("POST", "/api/duplicates/"+g.ID+"/keep", `{"keep":[]}`); rec.Code != 400 {
 		t.Errorf("keep nothing: %d", rec.Code)
 	}
+	if rec := call("POST", "/api/duplicates/e-none/trash", ""); rec.Code != 404 {
+		t.Errorf("trash unknown group: %d", rec.Code)
+	}
 	if rec := call("POST", "/api/duplicates/e-none/dismiss", ""); rec.Code != 404 {
 		t.Errorf("dismiss unknown: %d", rec.Code)
 	}
@@ -176,5 +179,13 @@ func TestDuplicatesEndpoints(t *testing.T) {
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &br); err != nil || rec.Code != 200 || br.Groups != 1 || br.Files != 1 || br.Bytes != 6000 {
 		t.Fatalf("preview: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Trash every copy of the remaining group (explicit route, nothing kept).
+	if rec := call("POST", "/api/duplicates/"+g.ID+"/trash", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "freed_bytes") {
+		t.Fatalf("trash all: %d %s", rec.Code, rec.Body.String())
+	}
+	if list("").Total != 0 {
+		t.Error("the group is still listed after trashing every copy")
 	}
 }

@@ -5,6 +5,7 @@ import {
   archiveNodes,
   dismissDuplicates,
   keepDuplicates,
+  trashDuplicateGroup,
   listDuplicates,
   maskNodes,
   unarchiveNodes,
@@ -17,7 +18,7 @@ import {
   type TrashedCopy,
 } from '../api/duplicates'
 import { describeError } from '../api/client'
-import { restoreTrashItem } from '../api/spaces'
+import { restoreTrashItems } from '../api/trash'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
@@ -43,6 +44,8 @@ import {
   needsTrashConfirmation,
   reclaimableText,
   toggleKeep,
+  trashButtonLabel,
+  trashesAll,
   trashNote,
 } from '../lib/duplicates'
 import { formatDateTime, formatSize } from '../lib/format'
@@ -161,15 +164,9 @@ function removeGroup(id: string): void {
 }
 
 async function undoTrash(items: TrashedCopy[]): Promise<void> {
-  let failed = 0
-  for (const copy of items) {
-    try {
-      await restoreTrashItem(copy.space_id, copy.trash_id)
-    } catch {
-      failed++
-    }
-  }
-  if (failed > 0) pushToast(t('duplicates.restoreFailed', { count: failed }), { kind: 'error' })
+  // One bulk request per 1000 copies instead of one request per copy.
+  const res = await restoreTrashItems(items.map((c) => ({ space_id: c.space_id, trash_id: c.trash_id })))
+  if (res.failed.length > 0) pushToast(t('duplicates.restoreFailed', { count: res.failed.length }), { kind: 'error' })
   await load(true)
   void refreshDuplicates()
 }
@@ -191,7 +188,8 @@ function requestTrash(): void {
   const g = selected.value
   const c = choice.value
   if (!g || !c || c.discarded.length === 0) return
-  if (needsTrashConfirmation(g, c.discarded.length)) confirmTrash.value = true
+  // Trashing every copy always asks first.
+  if (needsTrashConfirmation(g, c.discarded.length, c.kept.length)) confirmTrash.value = true
   else void sendToTrash()
 }
 
@@ -200,7 +198,7 @@ function sendToTrash(): Promise<void> {
   const c = choice.value
   if (!g || !c || c.discarded.length === 0) return Promise.resolve()
   return run(async () => {
-    const res = await keepDuplicates(g.id, c.kept.map(memberRef))
+    const res = trashesAll(c) ? await trashDuplicateGroup(g.id) : await keepDuplicates(g.id, c.kept.map(memberRef))
     if (res.failed.length > 0) pushToast(t('duplicates.moveFailed', { count: res.failed.length, error: res.failed[0]?.error ?? '' }).trimEnd(), { kind: 'error' })
     if (res.trashed.length > 0) {
       const n = res.trashed.length
@@ -440,15 +438,15 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
             <span class="fmain">{{ choiceSummary(choice) }}</span>
             <span class="fnote">{{ trashNote() }} {{ selected.kind === 'similar' && selected.reclaimable_bytes > 0 ? t('duplicates.estimated', { size: reclaimableText(selected.reclaimable_bytes) }) : '' }}</span>
           </div>
-          <button type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0" :title="t('duplicates.hideTitle')" @click="flagDiscarded('hide')">
+          <button type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0 || choice.kept.length === 0" :title="t('duplicates.hideTitle')" @click="flagDiscarded('hide')">
             {{ t('duplicates.hide') }}
           </button>
-          <button v-if="canArchive(selected)" type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0" :title="t('duplicates.archiveTitle')" @click="flagDiscarded('archive')">
+          <button v-if="canArchive(selected)" type="button" class="btn ghost" :disabled="busy || choice.discarded.length === 0 || choice.kept.length === 0" :title="t('duplicates.archiveTitle')" @click="flagDiscarded('archive')">
             {{ t('duplicates.archive') }}
           </button>
           <button type="button" class="btn" :disabled="busy" @click="keepAll">{{ t('duplicates.keepAll') }}</button>
           <button type="button" class="btn btn-primary" :disabled="busy || choice.discarded.length === 0" @click="requestTrash">
-            {{ choice.discarded.length === 0 ? t('duplicates.nothingToTrash') : t('duplicates.sendToTrash', { count: choice.discarded.length }) }}
+            {{ trashButtonLabel(choice) }}
           </button>
         </div>
       </section>
@@ -456,12 +454,13 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
 
     <ConfirmDialog
       v-if="confirmTrash && selected && choice"
-      :title="t('duplicates.trashConfirmTitle', { count: choice.discarded.length })"
-      :confirm="t('duplicates.trashConfirmButton', { count: choice.discarded.length })"
+      :title="trashesAll(choice) ? t('duplicates.trashAllTitle', { count: choice.discarded.length }) : t('duplicates.trashConfirmTitle', { count: choice.discarded.length })"
+      :confirm="trashesAll(choice) ? t('duplicates.trashAllButton', { count: choice.discarded.length }) : t('duplicates.trashConfirmButton', { count: choice.discarded.length })"
       :action="sendToTrash"
       @close="confirmTrash = false"
     >
-      <p>{{ t(selected.kind === 'similar' ? 'duplicates.trashConfirmSimilar' : 'duplicates.trashConfirmExact', { kept: choice.kept.length, size: formatSize(choice.bytes) }) }}</p>
+      <p v-if="trashesAll(choice)">{{ t('duplicates.trashAllMsg', { size: formatSize(choice.bytes) }) }}</p>
+      <p v-else>{{ t(selected.kind === 'similar' ? 'duplicates.trashConfirmSimilar' : 'duplicates.trashConfirmExact', { kept: choice.kept.length, size: formatSize(choice.bytes) }) }}</p>
     </ConfirmDialog>
 
     <ConfirmDialog

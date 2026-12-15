@@ -142,6 +142,21 @@ func (s *Service) keep(ctx context.Context, o *opener, g *Group, keep []domain.N
 		}
 		return res, verr
 	}
+	return s.trashDoomed(ctx, o, g, doomed)
+}
+
+// TrashAll moves every member of a group to the trash, keeping none: the explicit counterpart of Keep, which refuses
+// to remove the last copy. Each copy is verified (still present and unchanged since the scan) before it is trashed.
+func (s *Service) TrashAll(ctx context.Context, groupID string) (KeepResult, error) {
+	g, ok := s.snapshot().byID[groupID]
+	if !ok {
+		return KeepResult{}, fmt.Errorf("group %q: %w", groupID, domain.ErrNotFound)
+	}
+	return s.trashDoomed(ctx, newOpener(s), g, g.Members)
+}
+
+func (s *Service) trashDoomed(ctx context.Context, o *opener, g *Group, doomed []Member) (KeepResult, error) {
+	var res KeepResult
 	var firstErr error
 	gone := map[domain.NodeRef]bool{}
 	for _, r := range s.resolve(ctx, o, doomed) {
