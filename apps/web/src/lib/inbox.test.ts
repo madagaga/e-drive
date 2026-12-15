@@ -21,8 +21,8 @@ const sug = { space_id: 's1', space_name: 'Docs', path: '/Admin', reason: 'r', r
 
 describe('inboxSubtitle', () => {
   it('counts the items', () => {
-    expect(inboxSubtitle(3)).toBe('3 items to sort · every move can be undone')
-    expect(inboxSubtitle(1)).toBe('1 item to sort · every move can be undone')
+    expect(inboxSubtitle(3)).toBe('3 items to sort · moves within a space can be undone')
+    expect(inboxSubtitle(1)).toBe('1 item to sort · moves within a space can be undone')
     expect(inboxSubtitle(0)).toBe('Nothing to sort')
   })
 })

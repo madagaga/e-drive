@@ -9,7 +9,7 @@ export function inboxKey(item: Pick<InboxItem, 'space_id' | 'node'>): string {
   return `${item.space_id}/${item.node.id}`
 }
 
-/** "3 items to sort · every move can be undone" (the first part is "Nothing to sort" when empty). */
+/** "3 items to sort · moves within a space can be undone" (the first part is "Nothing to sort" when empty). */
 export function inboxSubtitle(count: number): string {
   if (count <= 0) return t('inbox.nothing')
   return t('inbox.subtitle', { count })

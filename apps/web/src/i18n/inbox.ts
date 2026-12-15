@@ -6,7 +6,10 @@ export const t = defineMessages(
   {
     // lib/inbox.ts
     'inbox.nothing': 'Nothing to sort',
-    'inbox.subtitle': { one: '{count} item to sort · every move can be undone', other: '{count} items to sort · every move can be undone' },
+    'inbox.subtitle': {
+      one: '{count} item to sort · moves within a space can be undone',
+      other: '{count} items to sort · moves within a space can be undone',
+    },
     'inbox.justNow': 'just now',
     'inbox.minAgo': '{n} min ago',
     'inbox.hoursAgo': '{n} h ago',
@@ -93,8 +96,8 @@ export const t = defineMessages(
   {
     'inbox.nothing': 'Rien à ranger',
     'inbox.subtitle': {
-      one: '{count} élément à ranger · chaque déplacement peut être annulé',
-      other: '{count} éléments à ranger · chaque déplacement peut être annulé',
+      one: '{count} élément à ranger · un déplacement dans le même espace peut être annulé',
+      other: '{count} éléments à ranger · un déplacement dans le même espace peut être annulé',
     },
     'inbox.justNow': 'à l’instant',
     'inbox.minAgo': 'il y a {n} min',

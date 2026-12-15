@@ -230,7 +230,7 @@ const dec = (it: InboxItem): Decision | undefined => decided.value.get(inboxKey(
         <h1>{{ t('inbox.title') }}</h1>
         <p v-if="enabled" class="sub">{{ inboxSubtitle(waiting.length) }}</p>
       </div>
-      <button v-if="enabled" type="button" class="btn btn-primary" :disabled="suggested.length === 0 || acceptingAll" @click="acceptAll">
+      <button v-if="enabled && suggested.length > 0" type="button" class="btn btn-primary" :disabled="suggested.length === 0 || acceptingAll" @click="acceptAll">
         <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : t('inbox.acceptAll') }}
       </button>
     </div>
