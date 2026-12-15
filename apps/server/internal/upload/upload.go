@@ -30,6 +30,8 @@ const BasePath = "/api/uploads/"
 
 // Required upload metadata keys.
 const (
+	// MetaSpaceID and MetaParentPath name the destination folder. Both are given, or neither: an upload that names no
+	// destination goes to the receiving folder (an error when the user has not enabled it, or its space is offline).
 	MetaSpaceID    = "space_id"
 	MetaParentPath = "parent_path"
 	MetaFilename   = "filename"
@@ -51,6 +53,9 @@ const PathHeader = "X-Edrive-Path"
 type Ingester interface {
 	ValidateUploadOnConflict(ctx context.Context, spaceID, parentPath, filename string, allowCaseCollision bool, onConflict string) error
 	Ingest(ctx context.Context, req space.IngestRequest) (space.IngestResult, error)
+	// ReceivingTarget is where an upload that names no destination goes: the receiving folder
+	// (domain.ErrReceivingDisabled when the feature is off, domain.ErrReceivingOffline when its space is offline).
+	ReceivingTarget(ctx context.Context) (spaceID, parentPath string, err error)
 }
 
 // Config configures the upload endpoint.
@@ -109,15 +114,17 @@ func New(cfg Config) (nethttp.Handler, error) {
 					return handler.HTTPResponse{}, handler.FileInfoChanges{}, handler.ErrMaxSizeExceeded
 				}
 			}
-			spaceID, parent, name, err := metadata(hook.Upload.MetaData)
-			if err == nil {
-				err = cfg.Ingester.ValidateUploadOnConflict(hook.Context, spaceID, parent, name,
-					allowCase(hook.Upload.MetaData), hook.Upload.MetaData[MetaOnConflict])
-			}
+			meta, err := resolveTarget(hook.Context, cfg.Ingester, hook.Upload.MetaData)
 			if err != nil {
 				return handler.HTTPResponse{}, handler.FileInfoChanges{}, toTusError(err)
 			}
-			return handler.HTTPResponse{}, handler.FileInfoChanges{}, nil
+			err = cfg.Ingester.ValidateUploadOnConflict(hook.Context, meta[MetaSpaceID], meta[MetaParentPath], meta[MetaFilename],
+				allowCase(meta), meta[MetaOnConflict])
+			if err != nil {
+				return handler.HTTPResponse{}, handler.FileInfoChanges{}, toTusError(err)
+			}
+			// The destination is fixed now: a later change of the setting does not redirect an upload in progress.
+			return handler.HTTPResponse{}, handler.FileInfoChanges{MetaData: meta}, nil
 		},
 		PreFinishResponseCallback: func(hook handler.HookEvent) (handler.HTTPResponse, error) {
 			return finish(cfg, hook)
@@ -138,6 +145,29 @@ func tusLogger() *xslog.Logger {
 }
 
 func allowCase(m handler.MetaData) bool { return m[MetaAllowCaseCollision] == "true" }
+
+// resolveTarget returns the metadata of an upload with its destination filled in: given as it is, or the receiving
+// folder when the upload names none.
+func resolveTarget(ctx context.Context, ing Ingester, m handler.MetaData) (handler.MetaData, error) {
+	_, hasSpace := m[MetaSpaceID]
+	_, hasParent := m[MetaParentPath]
+	if hasSpace != hasParent {
+		return nil, fmt.Errorf("an upload names both its space and its folder, or neither: %w", domain.ErrInvalid)
+	}
+	if hasSpace {
+		return m, nil
+	}
+	spaceID, parent, err := ing.ReceivingTarget(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(handler.MetaData, len(m)+2)
+	for k, v := range m {
+		out[k] = v
+	}
+	out[MetaSpaceID], out[MetaParentPath] = spaceID, parent
+	return out, nil
+}
 
 func metadata(m handler.MetaData) (spaceID, parent, name string, err error) {
 	for _, k := range []string{MetaSpaceID, MetaParentPath, MetaFilename} {
@@ -191,6 +221,10 @@ func toTusError(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrCaseCollision):
 		status, code = nethttp.StatusConflict, "ERR_CASE_COLLISION"
+	case errors.Is(err, domain.ErrReceivingDisabled):
+		status, code = nethttp.StatusConflict, "ERR_RECEIVING_DISABLED"
+	case errors.Is(err, domain.ErrReceivingOffline):
+		status, code = nethttp.StatusConflict, "ERR_RECEIVING_OFFLINE"
 	case errors.Is(err, domain.ErrReadOnly):
 		status, code = nethttp.StatusConflict, "ERR_READ_ONLY"
 	case errors.Is(err, domain.ErrOffline):

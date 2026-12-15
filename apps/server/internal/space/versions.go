@@ -225,12 +225,6 @@ func (s *Service) indexIngested(ctx context.Context, sp domain.Space, drv storag
 		}
 		var change domain.Change
 		res.Node, change, err = ns.Upsert(ctx, n)
-		if err == nil && parent == "" && change == domain.Created {
-			// A new file in the root of the space waits to be sorted.
-			if ierr := ns.AddInboxItem(ctx, res.Node.UUID, domain.InboxSourceUpload, s.cfg.Now().UTC()); ierr != nil {
-				s.cfg.Log.Warn("cannot add the uploaded file to the inbox", "space_id", sp.ID, "path", obj.Path, "err", ierr)
-			}
-		}
 		if err == nil && change != domain.Unchanged {
 			s.syncMedia(ctx, sp.ID, ns, domain.MediaOriginUpload)
 		}

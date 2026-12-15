@@ -32,6 +32,11 @@ var (
 	ErrReadOnly = fmt.Errorf("space is read-only: %w", ErrConflict)
 	// ErrNameTaken indicates that an entry of that name already exists at the target (nothing is replaced).
 	ErrNameTaken = fmt.Errorf("name already taken: %w", ErrConflict)
+	// ErrReceivingDisabled indicates that something needed the receiving folder (the destination of an upload that
+	// names none) while the user has not enabled it.
+	ErrReceivingDisabled = fmt.Errorf("the receiving folder is not enabled: %w", ErrConflict)
+	// ErrReceivingOffline indicates that the space of the receiving folder cannot be reached.
+	ErrReceivingOffline = fmt.Errorf("the space of the receiving folder is offline: %w", ErrOffline)
 	// ErrCrossSpace indicates a move between two spaces, which is not supported yet.
 	ErrCrossSpace = fmt.Errorf("moving between spaces is not supported: %w", ErrInvalid)
 )

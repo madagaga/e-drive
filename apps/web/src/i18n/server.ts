@@ -40,6 +40,10 @@ const en = {
   'notif.federation.released.body': '{peer} removed {name} from their e-drive.',
   'notif.federation.inactive.title': 'Share unused for 30 days',
   'notif.federation.inactive.body': '{peer} has not used {name} for {days} days. You can revoke it.',
+  'notif.move.done.title': 'Move finished',
+  'notif.move.done.body': '{files} files moved to another space.',
+  'notif.move.failed.title': 'Move incomplete',
+  'notif.move.failed.body': '{files} files moved, {failed} could not be moved and stay where they were.',
 
   // Instance alerts (Settings > System)
   'alert.tool.missing': '{tool} is not installed. This turns off: {feature}.',
@@ -78,6 +82,8 @@ const en = {
   // API errors (the `code` of an error answer)
   'apiError.name_taken': 'An item with that name already exists.',
   'apiError.read_only': 'The space is read-only: nothing can be changed in it.',
+  'apiError.receiving_disabled': 'The To sort folder is not turned on.',
+  'apiError.receiving_offline': 'The space of the To sort folder is offline. Try again when it is back.',
   'apiError.remote_gone': 'This share is no longer available.',
   'apiError.remote_unavailable': 'The other e-drive is not reachable. Try again later.',
   'apiError.link_unavailable': 'This link is not available or cannot be added to an e-drive.',
@@ -128,6 +134,11 @@ const en = {
   'copyError.copy.someFailed': { one: '{count} file could not be copied.', other: '{count} files could not be copied.' },
   'copyError.copy.remoteGone': 'This share is no longer available.',
   'copyError.copy.remoteUnavailable': 'The other e-drive is not reachable.',
+
+  // Why a move to another space failed or partly failed
+  'moveError.move.someFailed': { one: '{count} file could not be moved and stays where it was.', other: '{count} files could not be moved and stay where they were.' },
+  'moveError.move.unavailable': 'The move stopped because a space is not available: {error}',
+  'moveError.move.interrupted': 'Interrupted by a restart and could not be resumed: {error}',
   // Helper programs (what each one enables)
   'tool.vipsthumbnail.enables': 'Thumbnails of pictures',
   'tool.ffmpeg.enables': 'Posters of videos',
@@ -167,6 +178,10 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'notif.federation.released.body': '{peer} a retiré {name} de son e-drive.',
   'notif.federation.inactive.title': 'Partage inutilisé depuis 30 jours',
   'notif.federation.inactive.body': '{peer} n’utilise plus {name} depuis {days} jours. Vous pouvez le révoquer.',
+  'notif.move.done.title': 'Déplacement terminé',
+  'notif.move.done.body': '{files} fichiers déplacés vers un autre espace.',
+  'notif.move.failed.title': 'Déplacement incomplet',
+  'notif.move.failed.body': '{files} fichiers déplacés, {failed} n’ont pas pu l’être et restent où ils étaient.',
   'notif.update.available.body': 'La version {latest} est disponible (actuelle : {current}).',
 
   'alert.tool.missing': '{tool} n’est pas installé. Cela désactive : {feature}.',
@@ -208,6 +223,8 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'apiError.version_conflict': 'Cet élément a changé entre-temps. Actualisez le dossier et réessayez.',
   'apiError.read_only_share': 'Ce partage est en lecture seule.',
   'apiError.read_only': 'L’espace est en lecture seule : rien ne peut y être modifié.',
+  'apiError.receiving_disabled': 'Le dossier À ranger n’est pas activé.',
+  'apiError.receiving_offline': 'L’espace du dossier À ranger est hors ligne. Réessayez à son retour.',
   'apiError.invalid_name': 'Ce nom n’est pas valide.',
   'apiError.storage_full': 'Le disque est plein.',
   'apiError.invalid_json': 'La requête est mal formée.',
@@ -247,6 +264,10 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'copyError.copy.someFailed': { one: '{count} fichier n’a pas pu être copié.', other: '{count} fichiers n’ont pas pu être copiés.' },
   'copyError.copy.remoteGone': 'Ce partage n’est plus disponible.',
   'copyError.copy.remoteUnavailable': 'L’autre e-drive est injoignable.',
+
+  'moveError.move.someFailed': { one: '{count} fichier n’a pas pu être déplacé et reste où il était.', other: '{count} fichiers n’ont pas pu être déplacés et restent où ils étaient.' },
+  'moveError.move.unavailable': 'Le déplacement s’est arrêté car un espace n’est pas disponible : {error}',
+  'moveError.move.interrupted': 'Interrompu par un redémarrage et impossible à reprendre : {error}',
   'tool.vipsthumbnail.enables': 'Miniatures des images',
   'tool.ffmpeg.enables': 'Vignettes des vidéos',
   'tool.pdftotext.enables': 'Recherche dans les fichiers PDF',

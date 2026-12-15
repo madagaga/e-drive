@@ -188,6 +188,7 @@ type NodeStore interface {
 	FlagStore
 	SidecarStore
 	ChangeStore
+	IdentityStore
 }
 
 // Version retention: at most MaxVersionsPerFile are kept per file (the oldest

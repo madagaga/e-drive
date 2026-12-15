@@ -52,13 +52,21 @@ type SpaceService interface {
 	// RestoreVersion makes a version current; the current content becomes a new version.
 	RestoreVersion(ctx context.Context, id, nodeID string, no int) (space.MoveResult, error)
 	DeleteVersion(ctx context.Context, id, nodeID string, no int) error
-	// Inbox lists the files waiting to be sorted in every active space, with suggestions.
-	Inbox(ctx context.Context) (space.InboxResult, error)
+	// Inbox lists what waits to be sorted in the receiving folder (or one of its subfolders), with suggestions.
+	Inbox(ctx context.Context, parent string) (space.InboxResult, error)
 	InboxCount(ctx context.Context) (int, error)
-	// AcceptInbox moves a file of the inbox to destPath or, when nil, to its suggested folder.
-	AcceptInbox(ctx context.Context, id, nodeID string, destPath *string) (space.MoveResult, error)
+	// AcceptInbox moves an entry of the inbox to its destination (its suggestion when none is given).
+	AcceptInbox(ctx context.Context, id, nodeID string, dest space.InboxDestination) (space.AcceptResult, error)
+	// ReceivingFolder and SetReceivingFolder read and change the setting of the receiving folder.
+	ReceivingFolder(ctx context.Context) (space.ReceivingInfo, error)
+	SetReceivingFolder(ctx context.Context, cfg space.ReceivingConfig) (space.ReceivingInfo, error)
 	DismissInbox(ctx context.Context, id, nodeID string) error
 	UndoInbox(ctx context.Context, id, nodeID string) (space.MoveResult, error)
+	// StartMove moves entries to another space in the background (a persisted job).
+	StartMove(ctx context.Context, srcID string, req space.CrossMoveRequest) (domain.MoveJob, error)
+	GetMoveJob(ctx context.Context, id string) (domain.MoveJob, error)
+	ListMoveJobs(ctx context.Context) ([]domain.MoveJob, error)
+	CancelMove(ctx context.Context, id string) (domain.MoveJob, error)
 }
 
 type spaceJSON struct {
@@ -165,6 +173,7 @@ func (d Deps) registerSpaces(mux *nethttp.ServeMux) {
 	mux.HandleFunc("POST /api/spaces/{id}/nodes/{nodeId}/versions/{v}/restore", d.restoreVersion)
 	mux.HandleFunc("DELETE /api/spaces/{id}/nodes/{nodeId}/versions/{v}", d.deleteVersion)
 	d.registerInbox(mux)
+	d.registerMoves(mux)
 	if d.Media != nil {
 		d.registerMedia(mux)
 	}
@@ -596,6 +605,10 @@ func (d Deps) fail(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
 // errorCode returns the machine-readable code of the typed conflicts.
 func errorCode(err error) string {
 	switch {
+	case errors.Is(err, domain.ErrReceivingDisabled):
+		return "receiving_disabled"
+	case errors.Is(err, domain.ErrReceivingOffline):
+		return "receiving_offline"
 	case errors.Is(err, domain.ErrCaseCollision):
 		return "case_collision"
 	case errors.Is(err, domain.ErrCrossSpace):

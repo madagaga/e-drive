@@ -5,6 +5,7 @@ import type { PendingConflict } from '../../composables/drive/useDriveUpload'
 import { t } from '../../i18n/drive'
 import ConflictDialog from '../ConflictDialog.vue'
 import MoveDialog from '../MoveDialog.vue'
+import MoveToSpaceDialog from '../MoveToSpaceDialog.vue'
 import NameDialog from '../NameDialog.vue'
 import ShareLinkDialog from '../ShareLinkDialog.vue'
 import VersionsDialog from '../VersionsDialog.vue'
@@ -63,6 +64,13 @@ const emit = defineEmits<{ close: []; changed: [] }>()
     :start="path"
     :action="(dest) => move((dialog as { items: FsNode[] }).items, dest)"
     @close="emit('close')"
+  />
+  <MoveToSpaceDialog
+    v-else-if="dialog?.kind === 'moveSpace'"
+    :space-id="spaceId"
+    :items="dialog.items"
+    @close="emit('close')"
+    @started="emit('changed')"
   />
   <ConflictDialog
     v-if="conflict"

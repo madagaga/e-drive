@@ -62,6 +62,13 @@ type Config struct {
 	// DedupKick, when set, is called with a space id after a scan or an upload changed its index: it asks the
 	// duplicates service to refresh its fingerprints and groups (debounced there).
 	DedupKick func(spaceID string)
+	// Moves persists the jobs that move entries to another space (see crossmove.go); Rehome repoints the
+	// references of the system database (albums, links, ...) at the nodes that changed space. Both are required
+	// for moves between spaces and refused with domain.ErrInvalid when nil.
+	Moves  domain.MoveJobStore
+	Rehome domain.Rehomer
+	// Settings stores the setting of the receiving folder (see receiving.go); without it the feature is unavailable.
+	Settings domain.SettingsStore
 }
 
 // LiveSettings are the scan settings that can change while the server runs.
@@ -103,6 +110,9 @@ type Service struct {
 	// trashMu serializes restore, purge and empty: they touch the same trash
 	// folders (taken after the per-space mutation lock, never before).
 	trashMu sync.Mutex
+
+	// moves runs the jobs that move entries to another space.
+	moves moveRegistry
 }
 
 // New builds a Service.

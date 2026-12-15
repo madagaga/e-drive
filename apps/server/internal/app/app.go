@@ -185,6 +185,9 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Log:      log,
 		Live:     set,
 		Notify:   notifySvc.Notify,
+		Moves:    st,
+		Rehome:   st,
+		Settings: st,
 	}, auth: auth.Config{Store: st, Log: log, Notify: notifySvc.Notify}}
 	for _, opt := range opts {
 		opt(&o)
@@ -358,6 +361,9 @@ func (c *Core) Maintain(ctx context.Context) {
 		c.log.Info("audit events purged", "count", n)
 	}
 	c.Notify.Maintain(ctx)
+	if err := c.Spaces.PruneMoves(ctx); err != nil {
+		c.log.Warn("move job purge failed", "err", err)
+	}
 	c.collectThumbnailGarbage(ctx)
 	if _, err := c.Links.Purge(ctx, time.Now().Add(-linkPurgeAfter)); err != nil {
 		c.log.Warn("link purge failed", "err", err)
@@ -425,9 +431,10 @@ const linkPurgeAfter = 90 * 24 * time.Hour
 
 // Close closes all databases.
 func (c *Core) Close() error {
-	c.Backup.Close()     // a running backup is canceled before the databases close
-	c.Federation.Close() // running copies stop
-	c.Import.Close()     // a running import stops (it can be resumed) before the databases close
+	c.Backup.Close()      // a running backup is canceled before the databases close
+	c.Spaces.CloseMoves() // running moves between spaces stop (they are resumed at the next start)
+	c.Federation.Close()  // running copies stop
+	c.Import.Close()      // a running import stops (it can be resumed) before the databases close
 	return errors.Join(c.nodes.Close(), c.Store.Close())
 }
 
@@ -470,6 +477,9 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 	}
 	log.Info("instance ready", "instance_id", inst.ID, "version", version)
 
+	if err := core.Spaces.ResumeMoves(ctx); err != nil {
+		log.Warn("resuming the interrupted moves failed", "err", err)
+	}
 	// Periodic scans run in-process until shutdown.
 	schedCtx, stopSched := context.WithCancel(ctx)
 	schedDone := make(chan struct{})

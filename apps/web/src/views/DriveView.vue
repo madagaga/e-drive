@@ -13,6 +13,7 @@ import { useDriveOperations, type DriveContext } from '../composables/drive/useD
 import { useDriveUpload } from '../composables/drive/useDriveUpload'
 import { useFolderListing } from '../composables/drive/useFolderListing'
 import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
+import { moveFinishedTick } from '../composables/useMoveJobs'
 import { loadPhotoExclusions } from '../composables/usePhotoExclusions'
 import { sortDir, sortKey, viewMode } from '../composables/usePrefs'
 import { useSpaces } from '../composables/useSpaces'
@@ -194,6 +195,9 @@ const ctx: DriveContext = {
 
 const ops = useDriveOperations(ctx)
 const { dialog, scanning } = ops
+
+// A move to another space ends in the background: reload the folder then.
+watch(moveFinishedTick, () => void load(true))
 
 const upload = useDriveUpload({ spaceId: () => props.spaceId, path: () => props.path, nodes: () => nodes.value, canWrite: () => canWrite.value })
 const { fileInput, dragging, conflict } = upload

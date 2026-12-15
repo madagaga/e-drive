@@ -1,36 +1,71 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
 import { acceptInboxItem, dismissInboxItem, listInbox, undoInboxItem } from '../api/spaces'
-import type { InboxItem, SkippedSpace } from '../api/types'
+import type { InboxItem, InboxResult } from '../api/types'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
-import MoveDialog from '../components/MoveDialog.vue'
-import SkippedNotice from '../components/SkippedNotice.vue'
+import MoveToSpaceDialog from '../components/MoveToSpaceDialog.vue'
+import ReceivingFolderSetup from '../components/ReceivingFolderSetup.vue'
 import { refreshInboxCount, setInboxCount } from '../composables/useInbox'
+import { moveFinishedTick, trackMoveJob } from '../composables/useMoveJobs'
+import { loadReceiving, useReceiving } from '../composables/useReceiving'
 import { pushToast } from '../composables/useToasts'
-import { acceptable, inboxKey, inboxSubtitle, itemOrigin, originDescription, relativeTime } from '../lib/inbox'
+import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, relativeToFolder } from '../lib/inbox'
 import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { suggestionReason } from '../lib/serverReasons'
 import { t } from '../i18n/inbox'
 import { formatSize } from '../lib/format'
 
+const { enabled } = useReceiving()
+
+/** What was done with an entry during this visit: where it went, and whether it is still on its way. */
+interface Decision {
+  label: string
+  moving: boolean
+}
+
 const items = shallowRef<InboxItem[]>([])
-const skipped = shallowRef<SkippedSpace[]>([])
+const folderPath = ref('/')
+const problem = ref<InboxResult['problem']>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
-/** Items accepted during this visit, by key, with their new path: shown as "Sorted" until the next refresh. */
-const decided = ref<ReadonlyMap<string, string>>(new Map())
+/** Entries decided during this visit, by key: shown as "Sorted" until the next refresh. */
+const decided = ref<ReadonlyMap<string, Decision>>(new Map())
 const busy = ref<ReadonlySet<string>>(new Set())
+/** Units that are open: their entries, or 'loading'. */
+const expanded = ref<ReadonlyMap<string, readonly InboxItem[] | 'loading'>>(new Map())
 const selectedKey = ref<string | null>(null)
 const picking = ref<InboxItem | null>(null)
 const acceptingAll = ref(false)
 let ctrl: AbortController | null = null
 
+interface Row {
+  item: InboxItem
+  depth: number
+  /** The row stands for the content of an open unit that is still being read. */
+  loading?: boolean
+}
+
+/** The entries as rows: each open unit is followed by its own entries, indented. */
+const rows = computed<Row[]>(() => {
+  const out: Row[] = []
+  const walk = (list: readonly InboxItem[], depth: number): void => {
+    for (const item of list) {
+      out.push({ item, depth })
+      const open = expanded.value.get(inboxKey(item))
+      if (open === 'loading') out.push({ item, depth: depth + 1, loading: true })
+      else if (open) walk(open, depth + 1)
+    }
+  }
+  walk(items.value, 0)
+  return out
+})
+const flat = computed(() => rows.value.filter((r) => !r.loading).map((r) => r.item))
 const decidedKeys = computed(() => new Set(decided.value.keys()))
 const waiting = computed(() => items.value.filter((i) => !decided.value.has(inboxKey(i))))
-const suggested = computed(() => acceptable(items.value, decidedKeys.value))
-const selected = computed(() => items.value.find((i) => inboxKey(i) === selectedKey.value) ?? items.value[0] ?? null)
+const suggested = computed(() => acceptable(flat.value, decidedKeys.value))
+const selected = computed(() => flat.value.find((i) => inboxKey(i) === selectedKey.value) ?? items.value[0] ?? null)
 
 async function load(): Promise<void> {
   ctrl?.abort()
@@ -38,13 +73,15 @@ async function load(): Promise<void> {
   ctrl = mine
   loading.value = true
   try {
-    const res = await listInbox(mine.signal)
+    const res = await listInbox(undefined, mine.signal)
     if (mine.signal.aborted) return
     items.value = res.items
-    skipped.value = res.skipped_spaces
+    folderPath.value = res.path
+    problem.value = res.problem
     decided.value = new Map()
+    expanded.value = new Map()
     error.value = null
-    setInboxCount(res.count)
+    setInboxCount(res.enabled ? res.count : 0)
   } catch (e) {
     if (mine.signal.aborted) return
     items.value = []
@@ -54,8 +91,13 @@ async function load(): Promise<void> {
   }
 }
 
+void loadReceiving()
 void load()
 onBeforeUnmount(() => ctrl?.abort())
+// Turning the folder on or off from this page (or elsewhere) changes what there is to list; so does a move to
+// another space that ends in the background.
+watch(enabled, () => void load())
+watch(moveFinishedTick, () => void load())
 
 function setBusy(key: string, on: boolean): void {
   const next = new Set(busy.value)
@@ -64,33 +106,72 @@ function setBusy(key: string, on: boolean): void {
   busy.value = next
 }
 
-/** Moves the file; throws when the server refuses (the callers report it). */
-async function accept(it: InboxItem, destination?: string): Promise<string> {
+function decide(key: string, d: Decision): void {
+  decided.value = new Map(decided.value).set(key, d)
+}
+
+/** Opens or closes a unit (a subfolder): its entries are listed, and can be sorted one by one. */
+async function toggle(it: InboxItem): Promise<void> {
+  const key = inboxKey(it)
+  const next = new Map(expanded.value)
+  if (next.has(key)) {
+    next.delete(key)
+    expanded.value = next
+    return
+  }
+  next.set(key, 'loading')
+  expanded.value = next
+  try {
+    const res = await listInbox(relativeToFolder(it.node.path, folderPath.value))
+    expanded.value = new Map(expanded.value).set(key, res.items)
+  } catch (e) {
+    const rest = new Map(expanded.value)
+    rest.delete(key)
+    expanded.value = rest
+    pushToast(describeError(e), { kind: 'error' })
+  }
+}
+
+/** Moves the entry; throws when the server refuses (the callers report it). Returns what to tell the user. */
+async function accept(it: InboxItem, destination?: string, destSpaceId?: string, destSpaceName?: string): Promise<{ text: string; moving: boolean }> {
   const key = inboxKey(it)
   setBusy(key, true)
   try {
-    const node = await acceptInboxItem(it.space_id, it.node.id, destination)
-    decided.value = new Map(decided.value).set(key, node.path)
+    const res = await acceptInboxItem(it.space_id, it.node.id, destination, destSpaceId)
+    const space = destSpaceName ?? it.suggestion?.space_name ?? ''
+    let out: { text: string; moving: boolean }
+    if (res.job) {
+      trackMoveJob(res.job, space)
+      out = { text: t('inbox.movingToSpace', { name: it.node.name, space }), moving: true }
+      decide(key, { label: t('inbox.movingNow'), moving: true })
+    } else {
+      const path = res.node?.path ?? ''
+      out = { text: t('inbox.moved', { name: it.node.name, path }), moving: false }
+      decide(key, { label: path, moving: false })
+    }
     void refreshInboxCount()
-    return node.path
+    return out
   } finally {
     setBusy(key, false)
   }
 }
 
+function report(it: InboxItem, r: { text: string; moving: boolean }): void {
+  // A move to another space cannot be undone: its entry is no longer in the folder.
+  pushToast(r.text, r.moving ? { kind: 'info' } : { kind: 'success', action: { label: t('inbox.undo'), run: () => undo(it) } })
+}
+
 async function acceptClicked(it: InboxItem): Promise<void> {
   try {
-    const path = await accept(it)
-    pushToast(t('inbox.moved', { name: it.node.name, path }), { kind: 'success', action: { label: t('inbox.undo'), run: () => undo(it) } })
+    report(it, await accept(it))
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   }
 }
 
 /** Action of the folder picker: errors are shown in the dialog. */
-async function acceptTo(it: InboxItem, destination: string): Promise<void> {
-  const path = await accept(it, destination)
-  pushToast(t('inbox.moved', { name: it.node.name, path }), { kind: 'success', action: { label: t('inbox.undo'), run: () => undo(it) } })
+async function acceptTo(it: InboxItem, destSpaceId: string, destSpaceName: string, destination: string): Promise<void> {
+  report(it, await accept(it, destination, destSpaceId, destSpaceName))
 }
 
 async function acceptAll(): Promise<void> {
@@ -116,6 +197,9 @@ async function dismiss(it: InboxItem): Promise<void> {
   try {
     await dismissInboxItem(it.space_id, it.node.id)
     items.value = items.value.filter((i) => inboxKey(i) !== key)
+    const open = new Map(expanded.value)
+    for (const [k, list] of open) if (list !== 'loading') open.set(k, list.filter((i) => inboxKey(i) !== key))
+    expanded.value = open
     void refreshInboxCount()
     pushToast(t('inbox.stays', { name: it.node.name }), { action: { label: t('inbox.undo'), run: () => undo(it) } })
   } catch (e) {
@@ -125,7 +209,7 @@ async function dismiss(it: InboxItem): Promise<void> {
   }
 }
 
-/** Moves an accepted file back or returns a dismissed one to the inbox. */
+/** Moves an accepted entry back or returns a dismissed one to the inbox. */
 async function undo(it: InboxItem): Promise<void> {
   try {
     await undoInboxItem(it.space_id, it.node.id)
@@ -133,8 +217,10 @@ async function undo(it: InboxItem): Promise<void> {
     pushToast(describeError(e), { kind: 'error' })
     return
   }
-  await load() // the file may have got another name: take the server's word
+  await load() // the entry may have got another name: take the server's word
 }
+
+const dec = (it: InboxItem): Decision | undefined => decided.value.get(inboxKey(it))
 </script>
 
 <template>
@@ -142,15 +228,17 @@ async function undo(it: InboxItem): Promise<void> {
     <div class="head">
       <div class="titles">
         <h1>{{ t('inbox.title') }}</h1>
-        <p class="sub">{{ inboxSubtitle(waiting.length) }}</p>
+        <p v-if="enabled" class="sub">{{ inboxSubtitle(waiting.length) }}</p>
       </div>
-      <button type="button" class="btn btn-primary" :disabled="suggested.length === 0 || acceptingAll" @click="acceptAll">
+      <button v-if="enabled && suggested.length > 0" type="button" class="btn btn-primary" :disabled="suggested.length === 0 || acceptingAll" @click="acceptAll">
         <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : t('inbox.acceptAll') }}
       </button>
     </div>
-    <SkippedNotice :spaces="skipped" />
 
-    <div v-if="error" class="state" role="alert">
+    <div v-if="!enabled" class="setup">
+      <ReceivingFolderSetup />
+    </div>
+    <div v-else-if="error" class="state" role="alert">
       <Icon name="alert" :size="32" />
       <p>{{ error }}</p>
       <button type="button" class="btn" @click="load">{{ t('inbox.tryAgain') }}</button>
@@ -158,6 +246,10 @@ async function undo(it: InboxItem): Promise<void> {
     <div v-else-if="loading && items.length === 0" class="state" aria-busy="true">
       <Icon name="refresh" :size="28" class="spin" />
       <p>{{ t('inbox.loading') }}</p>
+    </div>
+    <div v-else-if="problem" class="state" role="status">
+      <Icon name="alert" :size="32" />
+      <p>{{ t('inbox.offline') }}</p>
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="inbox" :size="40" />
@@ -175,58 +267,76 @@ async function undo(it: InboxItem): Promise<void> {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="it in items" :key="inboxKey(it)" :class="{ sel: selected && inboxKey(selected) === inboxKey(it), done: decided.has(inboxKey(it)) }">
-              <td class="file">
-                <button type="button" class="pick" :aria-label="t('inbox.showDetails', { name: it.node.name })" @click="selectedKey = inboxKey(it)">
-                  <FileIcon :name="it.node.name" size="sm" />
-                  <span class="info">
-                    <span class="name" :title="it.node.name">{{ it.node.name }}</span>
-                    <span class="meta">{{ itemOrigin(it) }}</span>
-                  </span>
-                </button>
-              </td>
-              <td class="dest">
-                <template v-if="decided.has(inboxKey(it))">
-                  <span class="ok"><Icon name="check" :size="16" />{{ t('inbox.sorted') }}</span>
-                  <span class="reason">{{ decided.get(inboxKey(it)) }}</span>
-                </template>
-                <template v-else-if="it.suggestion">
-                  <span class="path"><Icon name="folder" :size="16" class="fold" /><span class="p">{{ it.suggestion.path }}</span></span>
-                  <span class="reason">{{ suggestionReason(it.suggestion) }}</span>
-                </template>
-                <span v-else class="reason none">{{ t('inbox.noSuggestion') }}</span>
-              </td>
-              <td class="actions">
-                <template v-if="decided.has(inboxKey(it))">
-                  <button type="button" class="btn" :disabled="busy.has(inboxKey(it))" @click="undo(it)">
-                    <Icon name="restore" :size="16" />{{ t('inbox.undo') }}
-                  </button>
-                </template>
-                <template v-else>
-                  <span v-if="it.read_only" class="ro-note" :title="t('inbox.readOnlyTitle')">
-                    <Icon name="lock" :size="14" />{{ t('inbox.readOnly') }}
-                  </span>
-                  <template v-else>
-                    <button v-if="it.suggestion" type="button" class="btn btn-primary" :disabled="busy.has(inboxKey(it))" @click="acceptClicked(it)">
-                      {{ t('inbox.accept') }}
+            <template v-for="row in rows" :key="`${inboxKey(row.item)}${row.loading ? '#loading' : ''}`">
+              <tr v-if="row.loading" class="loadingrow">
+                <td colspan="3" :style="{ paddingLeft: `${row.depth * 24 + 8}px` }" role="status">{{ t('inbox.expandLoading', { name: row.item.node.name }) }}</td>
+              </tr>
+              <tr v-else :class="{ sel: selected && inboxKey(selected) === inboxKey(row.item), done: dec(row.item) }">
+                <td class="file">
+                  <div class="cell" :style="{ paddingLeft: `${row.depth * 24}px` }">
+                    <button
+                      v-if="isUnit(row.item)"
+                      type="button"
+                      class="icon-btn"
+                      :aria-expanded="expanded.has(inboxKey(row.item))"
+                      :aria-label="expanded.has(inboxKey(row.item)) ? t('inbox.collapse', { name: row.item.node.name }) : t('inbox.expand', { name: row.item.node.name })"
+                      @click="toggle(row.item)"
+                    >
+                      <Icon :name="expanded.has(inboxKey(row.item)) ? 'chevronDown' : 'chevronRight'" :size="16" />
                     </button>
-                    <button type="button" class="btn" :disabled="busy.has(inboxKey(it))" @click="picking = it">
-                      {{ it.suggestion ? t('inbox.elsewhere') : t('inbox.chooseFolder') }}
+                    <button type="button" class="pick" :aria-label="t('inbox.showDetails', { name: row.item.node.name })" @click="selectedKey = inboxKey(row.item)">
+                      <Icon v-if="isUnit(row.item)" name="folder" :size="22" class="fold" />
+                      <FileIcon v-else :name="row.item.node.name" size="sm" />
+                      <span class="info">
+                        <span class="name" :title="row.item.node.name">{{ row.item.node.name }}</span>
+                        <span class="meta">{{ isUnit(row.item) ? t('inbox.unit', { count: row.item.children }) : itemOrigin(row.item) }}</span>
+                      </span>
+                    </button>
+                  </div>
+                </td>
+                <td class="dest">
+                  <template v-if="dec(row.item)">
+                    <span class="ok"><Icon name="check" :size="16" />{{ dec(row.item)?.moving ? t('inbox.movingNow') : t('inbox.sorted') }}</span>
+                    <span v-if="!dec(row.item)?.moving" class="reason">{{ dec(row.item)?.label }}</span>
+                  </template>
+                  <template v-else-if="row.item.suggestion">
+                    <span class="path"><Icon name="folder" :size="16" class="fold" /><span class="p">{{ t('inbox.destinationIn', { path: row.item.suggestion.path, space: row.item.suggestion.space_name }) }}</span></span>
+                    <span class="reason">{{ suggestionReason(row.item.suggestion) }}</span>
+                  </template>
+                  <span v-else class="reason none">{{ t('inbox.noSuggestion') }}</span>
+                </td>
+                <td class="actions">
+                  <template v-if="dec(row.item)">
+                    <button v-if="!dec(row.item)?.moving" type="button" class="btn" :disabled="busy.has(inboxKey(row.item))" @click="undo(row.item)">
+                      <Icon name="restore" :size="16" />{{ t('inbox.undo') }}
                     </button>
                   </template>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    :disabled="busy.has(inboxKey(it))"
-                    :aria-label="t('inbox.dismiss', { name: it.node.name })"
-                    :title="t('inbox.leave')"
-                    @click="dismiss(it)"
-                  >
-                    <Icon name="x" :size="18" />
-                  </button>
-                </template>
-              </td>
-            </tr>
+                  <template v-else>
+                    <span v-if="row.item.read_only" class="ro-note" :title="t('inbox.readOnlyTitle')">
+                      <Icon name="lock" :size="14" />{{ t('inbox.readOnly') }}
+                    </span>
+                    <template v-else>
+                      <button v-if="row.item.suggestion" type="button" class="btn btn-primary" :disabled="busy.has(inboxKey(row.item))" @click="acceptClicked(row.item)">
+                        {{ t('inbox.accept') }}
+                      </button>
+                      <button type="button" class="btn" :disabled="busy.has(inboxKey(row.item))" @click="picking = row.item">
+                        {{ row.item.suggestion ? t('inbox.elsewhere') : t('inbox.chooseFolder') }}
+                      </button>
+                    </template>
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      :disabled="busy.has(inboxKey(row.item))"
+                      :aria-label="t('inbox.dismiss', { name: row.item.node.name })"
+                      :title="t('inbox.leave')"
+                      @click="dismiss(row.item)"
+                    >
+                      <Icon name="x" :size="18" />
+                    </button>
+                  </template>
+                </td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </div>
@@ -235,34 +345,46 @@ async function undo(it: InboxItem): Promise<void> {
         <h2>{{ t('inbox.why') }}</h2>
         <dl>
           <dt>{{ t('inbox.file') }}</dt>
-          <dd>{{ selected.node.name }} <span class="muted">· {{ formatSize(selected.node.size) }}</span></dd>
+          <dd>{{ selected.node.name }} <span v-if="!isUnit(selected)" class="muted">· {{ formatSize(selected.node.size) }}</span></dd>
           <dt>{{ t('inbox.origin') }}</dt>
           <dd>
-            {{ originDescription(selected.source) }}
-            <span class="muted">· {{ selected.space_name }}, {{ relativeTime(selected.added_at) }}</span>
+            {{ t('inbox.descReceived') }}
+            <span class="muted">· {{ itemOrigin(selected) }}</span>
           </dd>
           <dt>{{ t('inbox.reason') }}</dt>
           <dd>{{ selected.suggestion ? suggestionReason(selected.suggestion) : t('inbox.noReason') }}</dd>
           <dt>{{ t('inbox.destination') }}</dt>
-          <dd>{{ selected.suggestion ? selected.suggestion.path : '—' }}</dd>
+          <dd>{{ selected.suggestion ? t('inbox.destinationIn', { path: selected.suggestion.path, space: selected.suggestion.space_name }) : '—' }}</dd>
         </dl>
       </aside>
     </div>
 
-    <MoveDialog
+    <MoveToSpaceDialog
       v-if="picking"
       :space-id="picking.space_id"
-      :space-name="picking.space_name"
       :items="[picking.node]"
-      start="/"
-      :action="(dest) => acceptTo(picking as InboxItem, dest)"
+      include-current
+      :action="(spaceId, spaceName, dest) => acceptTo(picking as InboxItem, spaceId, spaceName, dest)"
       @close="picking = null"
     />
   </section>
 </template>
 
 <style scoped>
-.view {
+.cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.setup {
+  max-width: 640px;
+  padding: 8px 24px 24px;
+}
+.loadingrow td {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}.view {
   display: flex;
   flex-direction: column;
   height: 100%;

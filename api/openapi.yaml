@@ -246,7 +246,7 @@ paths:
                 space_id:
                   type: string
                   format: uuid
-                  description: Destination space. Only the space of the path is supported for now.
+                  description: Destination space. Only the space of the path is supported here (see startMoveJob).
                 allow_case_collision:
                   type: boolean
                   default: false
@@ -1485,19 +1485,28 @@ paths:
   /api/inbox:
     get:
       operationId: listInbox
-      summary: List the files waiting to be sorted in every space
+      summary: List what waits to be sorted in the receiving folder
       description: |
-        The inbox holds the files that landed directly in the root of a space and have not
-        been sorted: uploads whose target is the root, and files a scan finds there (not
-        during the very first full scan of a space, which adopts the existing content).
-        Folders never enter the inbox. A file that is trashed, deleted or moved out of the
-        root leaves it. Newest first. Spaces that are not active are not queried and are
-        listed in `skipped_spaces`.
+        The inbox is the content of the receiving folder (see `getReceivingFolder`) and nothing else: the loose
+        files in it one by one and, when the folder includes its subfolders, each subfolder as one unit (a `folder`
+        node with `children`) that `parent` expands. Files that land elsewhere (found by a scan, uploaded to
+        a space root) are not part of it. Newest first. An entry that was dismissed, or moved out of the folder, is
+        not listed.
 
-        `suggestion` is computed on each call: the folder most often used for files with the
-        same extension and a common word in their name (at least two past moves made
-        through e-drive), else a folder whose name appears in the file name. It is `null`
-        when nothing fits.
+        While the feature is off the answer is `enabled: false` with no items. When the space of the folder is not
+        available `problem` says why and the list is empty.
+
+        `suggestion` is computed on each call, among the folders of every writable space: the folder most often used
+        for files with the same extension and a common word in their name (at least two past moves made through
+        e-drive), else a folder whose name appears in the entry name. The receiving folder itself is never suggested.
+        It is `null` when nothing fits.
+      parameters:
+        - name: parent
+          in: query
+          required: false
+          description: Subfolder of the receiving folder to list, relative to it (`/` or absent for the folder itself). 400 unless subfolders are included.
+          schema:
+            type: string
       responses:
         "401":
           $ref: "#/components/responses/Unauthenticated"
@@ -1507,13 +1516,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InboxResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "500":
           $ref: "#/components/responses/Internal"
   /api/inbox/count:
     get:
       operationId: inboxCount
-      summary: Number of files waiting to be sorted
-      description: Cheap (no suggestions are computed); meant for a badge. Spaces that are not active count for nothing.
+      summary: Number of entries waiting to be sorted
+      description: |
+        Cheap (no suggestions are computed); meant for a badge. Counts the first level of the receiving folder; 0 while
+        the feature is off or its space is not available.
       responses:
         "401":
           $ref: "#/components/responses/Unauthenticated"
@@ -1530,19 +1543,95 @@ paths:
                     minimum: 0
         "500":
           $ref: "#/components/responses/Internal"
+  /api/receiving-folder:
+    get:
+      operationId: getReceivingFolder
+      summary: The receiving folder ("To sort")
+      description: |
+        An opt-in feature, off by default. The instance has one single receiving folder, somewhere in a space (a folder,
+        or the root of a dedicated space). It receives what has no other destination (the uploads of a phone that name
+        none) and what the user drops there to deal with later; the inbox applies to it and to nothing else.
+        `proposed` is the writable, online space with the most free room, to offer when the feature is turned on.
+        The location is kept while the feature is off.
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The setting and its state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReceivingFolder"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: setReceivingFolder
+      summary: Turn the receiving folder on or off
+      description: |
+        Turning it on checks the space (404 unknown, 409 `offline`, 409 `read_only`) and creates the folder, and the
+        folders above it, when they do not exist; a path that is a file, or goes through the `.vault` folder, is 400.
+        The root of a space is a valid place (`path` `/`). Turning it off (`enabled: false`) touches nothing on disk:
+        the files stay, the folder becomes an ordinary folder again, and the place is remembered (`space_id` and `path`
+        are ignored then).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              additionalProperties: false
+              properties:
+                enabled:
+                  type: boolean
+                space_id:
+                  type: string
+                  format: uuid
+                  description: Required to turn it on.
+                path:
+                  type: string
+                  description: Folder of the space (`/` for the root). Created when missing.
+                  examples: ["/To sort"]
+                include_subfolders:
+                  type: boolean
+                  description: Propose each subfolder of the folder as one unit of the inbox.
+                  default: false
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "200":
+          description: The new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReceivingFolder"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/spaces/{id}/inbox/{nodeId}/accept:
     post:
       operationId: acceptInboxItem
-      summary: Move a file of the inbox to a folder
+      summary: Move an entry of the inbox to a folder
       description: |
-        Moves the file like `moveNode` does, except that a taken name never fails: the file
-        gets a ` (n)` suffix and nothing is overwritten. The move is recorded in the move
+        Moves a file or a unit (subfolder) of the receiving folder like `moveNode` does, except that a taken name never
+        fails: it gets a ` (n)` suffix and nothing is overwritten. The move is recorded in the move
         journal with the origin `inbox`. The item becomes accepted and remembers the folder
         it came from, so that `undoInboxItem` can move it back. Without `destination_path`
-        the suggested folder is used: 400 if there is none. 409 `scan_running` while a scan
-        or another change of the space is running; 409 when the space is read-only, offline
-        or suspended, or when the item is already decided. 404 when the item or its file is
-        gone, or no longer in the root of the space.
+        the suggested folder is used (in the suggested space): 400 if there is none. A destination inside the receiving
+        folder is 400.
+
+        When `destination_space_id` is another space than the one of the item, the answer is 202 with a move job
+        (`startMoveJob`): the entry keeps its identity (id, albums, favourite, shares) and cannot be undone.
+        409 `scan_running` while a scan or another change of the space is running; 409 when the space is read-only,
+        offline or suspended, or when the item is already decided; 409 `receiving_disabled` while the feature is off.
+        404 when the item is not (or no longer) in the receiving folder.
       parameters:
         - $ref: "#/components/parameters/SpaceId"
         - $ref: "#/components/parameters/NodeId"
@@ -1554,9 +1643,13 @@ paths:
               type: object
               additionalProperties: false
               properties:
+                destination_space_id:
+                  type: string
+                  format: uuid
+                  description: Space of the destination folder. Defaults to the space of the item (or of the suggestion).
                 destination_path:
                   type: string
-                  description: Existing folder of the space. Defaults to the suggestion.
+                  description: Existing folder of the destination space (`/` for its root). Defaults to the suggestion.
                   examples: ["/Admin/Bank"]
       responses:
         "401":
@@ -1564,11 +1657,17 @@ paths:
         "403":
           $ref: "#/components/responses/CsrfRejected"
         "200":
-          description: The file, at its new path (possibly suffixed).
+          description: The entry was moved inside its space, at its new path (possibly suffixed).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Node"
+                $ref: "#/components/schemas/InboxAcceptResult"
+        "202":
+          description: The entry is being moved to another space.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InboxAcceptResult"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -1580,7 +1679,7 @@ paths:
   /api/spaces/{id}/inbox/{nodeId}/dismiss:
     post:
       operationId: dismissInboxItem
-      summary: Leave a file where it is and remove it from the inbox
+      summary: Leave an entry where it is and remove it from the inbox
       description: Idempotent. 409 when the item was already accepted.
       parameters:
         - $ref: "#/components/parameters/SpaceId"
@@ -1607,6 +1706,7 @@ paths:
         ` (n)` suffix) and its journal entry is dropped, so the undone move does not
         influence suggestions; a dismissed file returns to the inbox. The item is pending
         again. 409 when the item is still pending, plus the conflicts of `acceptInboxItem`.
+        An entry accepted to another space cannot be undone.
       parameters:
         - $ref: "#/components/parameters/SpaceId"
         - $ref: "#/components/parameters/NodeId"
@@ -1623,6 +1723,131 @@ paths:
                 $ref: "#/components/schemas/Node"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/move-jobs:
+    post:
+      operationId: startMoveJob
+      summary: Move files and folders to another space
+      description: |
+        Starts a background job (progress in `getMoveJob`) that moves the entries to a folder of another space.
+        Each file is copied, read back and verified (size and BLAKE3) before its source is removed, and the nodes keep
+        their identity: the `id` of a file or folder, its album memberships, favourite, public links, shares, hidden or
+        archived flag, extracted text and archived versions follow it to the destination space. A name taken in the
+        destination folder gets a ` (n)` suffix and nothing is overwritten. A file that changes while it is being moved
+        stays in the source and is counted in `failed`. The job is persisted and resumed after a restart.
+
+        Both spaces must be active and writable (409 `offline`, `read_only`), the destination folder and the sources must
+        exist (404). To move inside one space use `moveNode`, which stays instant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [space_id, paths, dest_space_id, dest_path]
+              additionalProperties: false
+              properties:
+                space_id:
+                  type: string
+                  format: uuid
+                  description: Source space.
+                paths:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  description: Paths of the files and folders to move in the source space.
+                dest_space_id:
+                  type: string
+                  format: uuid
+                  description: Destination space, other than the source.
+                dest_path:
+                  type: string
+                  description: Destination folder (`/` is the root of the space).
+      responses:
+        "202":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/Internal"
+    get:
+      operationId: listMoveJobs
+      summary: List the moves between spaces
+      description: The last 100 jobs, newest first. Finished jobs are kept for 30 days.
+      responses:
+        "200":
+          description: The jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MoveJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/move-jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    get:
+      operationId: getMoveJob
+      summary: Progress of a move between spaces
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/move-jobs/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/FedId"
+    post:
+      operationId: cancelMoveJob
+      summary: Cancel a move between spaces
+      description: |
+        Stops the job after the file being moved. What was already moved stays moved; the rest stays in the source.
+        409 when the job is already finished.
+      responses:
+        "202":
+          description: The job. Cancellation is asynchronous, so poll the job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveJob"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -1889,8 +2114,12 @@ paths:
           in: header
           required: true
           description: |
-            tus metadata: comma-separated `key base64(value)` pairs. Required keys:
-            `space_id`, `parent_path` (an existing folder, e.g. `/Photos`), `filename`.
+            tus metadata: comma-separated `key base64(value)` pairs. Required key: `filename`.
+            The destination is `space_id` and `parent_path` (an existing folder, e.g. `/Photos`),
+            given together. An upload that names neither goes to the receiving folder (see
+            `getReceivingFolder`): it is refused with 409 and the tus code `ERR_RECEIVING_DISABLED` when the user has
+            not enabled the folder, and with 409 and `ERR_RECEIVING_OFFLINE` when its space is offline (the client
+            keeps the file and retries later). Naming only one of the two is refused (400).
             Optional: `allow_case_collision` (`true`). The file name is stored in Unicode
             NFC. A name that differs from an existing sibling only by case or Unicode
             normalization is refused (409, tus code `ERR_CASE_COLLISION`) unless
@@ -1922,7 +2151,9 @@ paths:
         "404":
           description: Unknown space or parent folder.
         "409":
-          description: The space is read-only, suspended or offline, or the name collides with another one by case.
+          description: |
+            The space is read-only, suspended or offline, or the name collides with another one by case; or the
+            upload names no destination and the receiving folder is disabled or offline (see above).
         "413":
           description: Upload larger than the allowed maximum.
   /api/auth/me:
@@ -6347,11 +6578,17 @@ components:
           description: Node id of the chosen cover; `null` when the cover is the first item.
     InboxSuggestion:
       type: object
-      required: [path, reason, reason_code, reason_params]
+      required: [space_id, space_name, path, reason, reason_code, reason_params]
       properties:
+        space_id:
+          type: string
+          format: uuid
+          description: Space of the suggested folder (not always the space of the receiving folder).
+        space_name:
+          type: string
         path:
           type: string
-          description: Existing folder of the space.
+          description: Existing folder of that space.
           examples: ["/Admin/Bank"]
         reason:
           type: string
@@ -6366,7 +6603,7 @@ components:
           $ref: "#/components/schemas/MessageParams"
     InboxItem:
       type: object
-      required: [space_id, space_name, read_only, node, source, added_at, suggestion]
+      required: [space_id, space_name, read_only, node, children, added_at, suggestion]
       properties:
         space_id:
           type: string
@@ -6378,9 +6615,10 @@ components:
           description: The space is read-only; the item is listed but cannot be accepted (409 `read_only`).
         node:
           $ref: "#/components/schemas/Node"
-        source:
-          type: string
-          enum: [upload, scan]
+        children:
+          type: integer
+          minimum: 0
+          description: Number of entries of a folder (a unit); 0 for a file.
         added_at:
           type: string
           format: date-time
@@ -6390,8 +6628,26 @@ components:
             - type: "null"
     InboxResult:
       type: object
-      required: [items, count, skipped_spaces]
+      required: [enabled, space_id, path, parent, include_subfolders, problem, items, count]
       properties:
+        enabled:
+          type: boolean
+          description: "False while the receiving folder is off: there is no inbox then."
+        space_id:
+          type: string
+          description: Space of the receiving folder (empty when it was never set).
+        path:
+          type: string
+          description: The receiving folder.
+        parent:
+          type: string
+          description: The listed subfolder, relative to the receiving folder (`/` for the folder itself).
+        include_subfolders:
+          type: boolean
+        problem:
+          type: [string, "null"]
+          enum: [offline, null]
+          description: Why nothing was listed (the space of the folder is not available), else null.
         items:
           type: array
           items:
@@ -6399,11 +6655,59 @@ components:
         count:
           type: integer
           minimum: 0
-        skipped_spaces:
-          type: array
-          description: Spaces that were not read, so their files are missing from `items`.
-          items:
-            $ref: "#/components/schemas/SkippedSpace"
+    InboxAcceptResult:
+      type: object
+      required: [node, job]
+      properties:
+        node:
+          oneOf:
+            - $ref: "#/components/schemas/Node"
+            - type: "null"
+          description: The entry at its new path, when it moved inside its space.
+        job:
+          oneOf:
+            - $ref: "#/components/schemas/MoveJob"
+            - type: "null"
+          description: The move to another space, when it is one.
+    ReceivingFolder:
+      type: object
+      required: [enabled, space_id, space_name, path, include_subfolders, problem, pending, proposed]
+      properties:
+        enabled:
+          type: boolean
+        space_id:
+          type: string
+          description: Space of the folder (empty when it was never set).
+        space_name:
+          type: string
+        path:
+          type: string
+          description: Folder of the space (`/` for the root of the space).
+        include_subfolders:
+          type: boolean
+        problem:
+          type: [string, "null"]
+          enum: [offline, read_only, null]
+          description: Why uploads would be refused now (only while enabled), else null.
+        pending:
+          type: integer
+          minimum: 0
+          description: Entries waiting to be sorted.
+        proposed:
+          description: The writable, online space with the most free room, to offer when turning the feature on (null when none qualifies).
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [space_id, space_name, free_bytes]
+              properties:
+                space_id:
+                  type: string
+                  format: uuid
+                space_name:
+                  type: string
+                free_bytes:
+                  type: integer
+                  format: int64
     ScanStats:
       type: object
       required: [added, updated, removed, missing, moved, unchanged, pending, duration_ms]
@@ -7650,6 +7954,63 @@ components:
           enum: [viewer, editor]
         issuer_name:
           type: string
+    MoveJob:
+      type: object
+      required: [id, src_space_id, dest_space_id, dest_path, state, total, files, folders, failed, bytes, origin, created_at, updated_at, finished_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        src_space_id:
+          type: string
+          format: uuid
+        dest_space_id:
+          type: string
+          format: uuid
+        dest_path:
+          type: string
+        state:
+          type: string
+          enum: [queued, running, done, failed, canceled]
+        total:
+          type: integer
+          description: Entries (files or folders) chosen by the user.
+        files:
+          type: integer
+          description: Files moved.
+        folders:
+          type: integer
+          description: Folders moved (counted once their content is done).
+        failed:
+          type: integer
+          description: Files left in the source because they could not be moved.
+        bytes:
+          type: integer
+          format: int64
+        error:
+          type: string
+          description: English text of the cause.
+        error_code:
+          type: string
+          description: |
+            Stable code of `error` when the server wrote it itself: `move.someFailed` (param `count`),
+            `move.unavailable` (a space went offline, read-only or full; param `error`), `move.interrupted` (param `error`).
+        error_params:
+          $ref: "#/components/schemas/MessageParams"
+        origin:
+          type: string
+          description: "`inbox` when the job is the acceptance of an inbox item, empty for a manual move."
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        finished_at:
+          type:
+            - string
+            - "null"
+          format: date-time
     CopyJob:
       type: object
       required: [id, disk_id, space_id, dest_path, state, files, skipped, failed, folders, bytes, started_at]

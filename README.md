@@ -10,7 +10,7 @@ A self-hosted alternative to Google Drive and Google Photos, for one person, bui
 - **Your files stay plain files.** e-drive indexes the folders you mount (`/data/<name>`) and never writes its own
   data in them: a `ls`, `rsync` or SMB share keeps working without it.
 - **Drive:** browse, upload (resumable), rename, move, trash, versions, favourites, full-text search in documents
-  (PDF, Office, text), an Inbox to sort incoming files.
+  (PDF, Office, text), an opt-in To sort folder that receives your phone's uploads, with suggestions of where to file each item.
 - **Photos:** timeline by date, albums, lightbox, HEIC/RAW previews, Live Photos, videos.
 - **Duplicates:** exact copies and similar pictures, with suggestions; nothing is deleted without confirmation.
 - **Sharing:** public links with expiry, password and download limits.

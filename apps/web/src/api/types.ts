@@ -58,14 +58,18 @@ export type SearchKind = 'documents' | 'images' | 'videos' | 'folders'
 /** A space that was not queried (offline, suspended) or could not be read (error). */
 export type SkippedSpace = Schemas['SkippedSpace']
 
-export type InboxSource = 'upload' | 'scan'
-
 export type InboxSuggestion = Schemas['InboxSuggestion']
 
-/** A file of the root of a space that waits to be sorted. */
+/** A file, or a subfolder (a unit), of the receiving folder that waits to be sorted. */
 export type InboxItem = Schemas['InboxItem']
 
 export type InboxResult = Schemas['InboxResult']
+
+/** What accepting an entry did: it moved inside its space (`node`) or is being moved to another space (`job`). */
+export type InboxAcceptResult = Schemas['InboxAcceptResult']
+
+/** The setting of the receiving folder ("To sort") and its state. */
+export type ReceivingFolder = Schemas['ReceivingFolder']
 
 export type SearchResult = Schemas['SearchResult']
 

@@ -10,20 +10,37 @@ import (
 	"e-drive/internal/space"
 )
 
-func inboxItems(t *testing.T, core *Core) []space.InboxItem {
+// toSort is the receiving folder used by the tests.
+const toSort = "To sort"
+
+// enableReceiving turns the receiving folder on at path p of a space.
+func enableReceiving(t *testing.T, core *Core, spaceID, p string, includeSubfolders bool) space.ReceivingInfo {
 	t.Helper()
-	res, err := core.Spaces.Inbox(context.Background())
+	info, err := core.Spaces.SetReceivingFolder(context.Background(), space.ReceivingConfig{
+		Enabled: true, SpaceID: spaceID, Path: p, IncludeSubfolders: includeSubfolders,
+	})
 	if err != nil {
-		t.Fatalf("Inbox: %v", err)
+		t.Fatalf("SetReceivingFolder: %v", err)
 	}
-	return res.Items
+	return info
 }
+
+func inboxList(t *testing.T, core *Core, parent string) space.InboxResult {
+	t.Helper()
+	res, err := core.Spaces.Inbox(context.Background(), parent)
+	if err != nil {
+		t.Fatalf("Inbox(%q): %v", parent, err)
+	}
+	return res
+}
+
+func inboxItems(t *testing.T, core *Core) []space.InboxItem { return inboxList(t, core, "").Items }
 
 func inboxNames(t *testing.T, core *Core) []string {
 	t.Helper()
 	var out []string
 	for _, it := range inboxItems(t, core) {
-		out = append(out, it.Entry.Node.Name)
+		out = append(out, it.Node.Name)
 	}
 	return out
 }
@@ -69,60 +86,137 @@ func moveEvents(t *testing.T, core *Core, sp domain.Space, ext string) []domain.
 	return evs
 }
 
-func TestInboxUploadToRootOnly(t *testing.T) {
-	_, core, s, _ := scanned(t)
-	mustMkdir(t, core, s.ID, "", "Docs")
-	mustIngest(t, core, s.ID, "", "root-upload.txt", "x", "")
-	mustIngest(t, core, s.ID, "Docs", "deep-upload.txt", "x", "")
+func accept(t *testing.T, core *Core, spaceID, nodeID string, destSpace string, dest *string) (space.AcceptResult, error) {
+	t.Helper()
+	return core.Spaces.AcceptInbox(context.Background(), spaceID, nodeID, space.InboxDestination{SpaceID: destSpace, Path: dest})
+}
 
-	items := inboxItems(t, core)
-	if len(items) != 1 || items[0].Entry.Node.Name != "root-upload.txt" || items[0].Entry.Item.Source != domain.InboxSourceUpload {
-		t.Fatalf("inbox = %v", inboxNames(t, core))
+func TestInboxIsOffByDefault(t *testing.T) {
+	_, core, s, _ := scanned(t)
+	mustIngest(t, core, s.ID, "", "root-upload.txt", "x", "")
+
+	res := inboxList(t, core, "")
+	if res.Enabled || len(res.Items) != 0 {
+		t.Fatalf("inbox = %+v", res)
 	}
-	if items[0].SpaceID != s.ID || items[0].SpaceName != s.Name || items[0].Suggestion != nil {
-		t.Fatalf("item = %+v", items[0])
-	}
-	if n := inboxCount(t, core); n != 1 {
+	if n := inboxCount(t, core); n != 0 {
 		t.Fatalf("count = %d", n)
 	}
-	// An upload that replaces an existing file is not a new file.
-	mustIngest(t, core, s.ID, "", "f1.txt", "new content", space.OnConflictReplace)
-	if got := inboxNames(t, core); len(got) != 1 {
-		t.Fatalf("inbox after replace = %v", got)
+	if _, err := accept(t, core, s.ID, mustNode(t, core, s.ID, "f1.txt").UUID, "", nil); !errors.Is(err, domain.ErrReceivingDisabled) {
+		t.Fatalf("accept while disabled: %v", err)
+	}
+	if err := core.Spaces.DismissInbox(context.Background(), s.ID, "x"); !errors.Is(err, domain.ErrReceivingDisabled) {
+		t.Fatalf("dismiss while disabled: %v", err)
+	}
+	info, err := core.Spaces.ReceivingFolder(context.Background())
+	if err != nil || info.Enabled || info.Proposed == nil || info.Proposed.ID != s.ID {
+		t.Fatalf("info = %+v, %v", info, err)
 	}
 }
 
-func TestInboxScanDoesNotFloodOnFirstScan(t *testing.T) {
-	e := newEnv(t)
-	core := e.openWith(t)
-	s, root := seedSpace(t, e, core) // 11 files, 10 of them in the root
-
-	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true}) // first full scan: adopts the disk
-	if n := inboxCount(t, core); n != 0 {
-		t.Fatalf("first scan filled the inbox: %v", inboxNames(t, core))
+func TestInboxIsTheReceivingFolderOnly(t *testing.T) {
+	_, core, s, root := scanned(t)
+	info := enableReceiving(t, core, s.ID, toSort, true)
+	if !info.Enabled || info.Path != toSort || !exists(root, toSort) {
+		t.Fatalf("info = %+v (folder exists: %v)", info, exists(root, toSort))
 	}
+	mustMkdir(t, core, s.ID, "", "Docs")
 
-	writeFile(t, root, "later.txt", "later")
-	writeFile(t, root, "a/later-deep.txt", "deep")
+	// What lands elsewhere is not in the inbox: root uploads, deep uploads, files a scan finds.
+	mustIngest(t, core, s.ID, "", "root-upload.txt", "x", "")
+	mustIngest(t, core, s.ID, "Docs", "deep-upload.txt", "x", "")
+	writeFile(t, root, "found-by-scan.txt", "x")
 	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true})
-	items := inboxItems(t, core)
-	if len(items) != 1 || items[0].Entry.Node.Name != "later.txt" || items[0].Entry.Item.Source != domain.InboxSourceScan {
+	if n := inboxCount(t, core); n != 0 {
 		t.Fatalf("inbox = %v", inboxNames(t, core))
 	}
 
-	// A root-only scan finds new files too, and a rescan does not duplicate or revive anything.
-	writeFile(t, root, "shallow.txt", "s")
-	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: false})
-	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true})
-	if got := inboxNames(t, core); !sameSet(got, []string{"later.txt", "shallow.txt"}) {
+	// What lands in the folder is, loose files one by one and a subfolder as one unit.
+	mustIngest(t, core, s.ID, toSort, "phone.jpg", "x", "")
+	mustIngest(t, core, s.ID, toSort, "note.txt", "x", "")
+	mustMkdir(t, core, s.ID, toSort, "Holiday")
+	mustIngest(t, core, s.ID, toSort+"/Holiday", "a.jpg", "x", "")
+	mustIngest(t, core, s.ID, toSort+"/Holiday", "b.jpg", "x", "")
+	items := inboxItems(t, core)
+	if got := inboxNames(t, core); !sameSet(got, []string{"phone.jpg", "note.txt", "Holiday"}) {
 		t.Fatalf("inbox = %v", got)
 	}
+	for _, it := range items {
+		if it.Node.Name == "Holiday" && (it.Node.Kind != domain.KindFolder || it.Children != 2 || it.Path != toSort+"/Holiday") {
+			t.Fatalf("unit = %+v", it)
+		}
+	}
+	if n := inboxCount(t, core); n != 3 {
+		t.Fatalf("count = %d", n)
+	}
+	// The unit can be expanded: its files, one by one.
+	var sub []string
+	for _, it := range inboxList(t, core, "Holiday").Items {
+		sub = append(sub, it.Node.Name)
+	}
+	if !sameSet(sub, []string{"a.jpg", "b.jpg"}) {
+		t.Fatalf("expanded unit = %v", sub)
+	}
+	// Elsewhere than in the folder cannot be listed or decided.
+	if _, err := core.Spaces.Inbox(context.Background(), "../Docs"); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("listing outside the folder: %v", err)
+	}
+	if err := core.Spaces.DismissInbox(context.Background(), s.ID, mustNode(t, core, s.ID, "Docs/deep-upload.txt").UUID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("dismiss of a file outside the folder: %v", err)
+	}
+}
 
-	// A file moved into the root from a subfolder on disk is not new.
-	rename(t, root, "a/x.txt", "x-moved.txt")
-	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true})
-	if got := inboxNames(t, core); !sameSet(got, []string{"later.txt", "shallow.txt"}) {
-		t.Fatalf("inbox after external move = %v", got)
+func TestInboxLooseFilesOnly(t *testing.T) {
+	_, core, s, _ := scanned(t)
+	enableReceiving(t, core, s.ID, toSort, false)
+	mustIngest(t, core, s.ID, toSort, "loose.txt", "x", "")
+	mustMkdir(t, core, s.ID, toSort, "Sub")
+	mustIngest(t, core, s.ID, toSort+"/Sub", "inside.txt", "x", "")
+	if got := inboxNames(t, core); len(got) != 1 || got[0] != "loose.txt" {
+		t.Fatalf("inbox = %v", got)
+	}
+	if _, err := core.Spaces.Inbox(context.Background(), "Sub"); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("listing a subfolder: %v", err)
+	}
+}
+
+func TestInboxRootOfADedicatedSpace(t *testing.T) {
+	core, _, _, s2, root2 := twoSpaces(t)
+	enableReceiving(t, core, s2.ID, "", true)
+	writeFile(t, root2, "dropped.txt", "x")
+	mustScan(t, core, s2.ID, domain.ScanRequest{Recursive: true})
+	if got := inboxNames(t, core); len(got) != 1 || got[0] != "dropped.txt" {
+		t.Fatalf("inbox = %v", got)
+	}
+}
+
+func TestInboxFolderOfflineAndDisabledAgain(t *testing.T) {
+	_, core, s, root := scanned(t)
+	ctx := context.Background()
+	enableReceiving(t, core, s.ID, toSort, true)
+	mustIngest(t, core, s.ID, toSort, "waiting.txt", "x", "")
+
+	if err := core.Store.SetSpaceStatus(ctx, s.ID, domain.SpaceOffline); err != nil {
+		t.Fatal(err)
+	}
+	res := inboxList(t, core, "")
+	if !res.Enabled || res.Problem != space.ReceivingProblemOffline || len(res.Items) != 0 {
+		t.Fatalf("offline inbox = %+v", res)
+	}
+	if err := core.Store.SetSpaceStatus(ctx, s.ID, domain.SpaceActive); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turning it off touches nothing: the files stay, the folder is an ordinary one, the location is remembered.
+	info, err := core.Spaces.SetReceivingFolder(ctx, space.ReceivingConfig{Enabled: false})
+	if err != nil || info.Enabled || info.Path != toSort || info.SpaceID != s.ID {
+		t.Fatalf("disable: %+v %v", info, err)
+	}
+	if !exists(root, toSort+"/waiting.txt") {
+		t.Fatal("disabling moved a file")
+	}
+	if res := inboxList(t, core, ""); res.Enabled || len(res.Items) != 0 {
+		t.Fatalf("inbox after disabling = %+v", res)
 	}
 }
 
@@ -169,37 +263,38 @@ func TestInboxSuggestions(t *testing.T) {
 	mustMkdir(t, core, s.ID, "", "Admin")
 	mustMkdir(t, core, s.ID, "Admin", "Bank")
 	mustMkdir(t, core, s.ID, "", "Vacation 2027")
+	enableReceiving(t, core, s.ID, toSort, false)
 
 	// Nothing learned yet: no suggestion.
-	mustIngest(t, core, s.ID, "", "Invoice January.pdf", "x", "")
-	mustIngest(t, core, s.ID, "", "invoice-february.pdf", "x", "")
+	mustIngest(t, core, s.ID, toSort, "Invoice January.pdf", "x", "")
+	mustIngest(t, core, s.ID, toSort, "invoice-february.pdf", "x", "")
 	for _, it := range inboxItems(t, core) {
 		if it.Suggestion != nil {
-			t.Fatalf("unexpected suggestion for %s: %+v", it.Entry.Node.Name, it.Suggestion)
+			t.Fatalf("unexpected suggestion for %s: %+v", it.Node.Name, it.Suggestion)
 		}
 	}
 	// One past move is not enough, two are.
-	mustMove(t, core, s.ID, "Invoice January.pdf", "Admin/Bank")
-	mustIngest(t, core, s.ID, "", "invoice-march.pdf", "x", "")
+	mustMove(t, core, s.ID, toSort+"/Invoice January.pdf", "Admin/Bank")
+	mustIngest(t, core, s.ID, toSort, "invoice-march.pdf", "x", "")
 	if sug := suggestionFor(t, core, "invoice-march.pdf"); sug != nil {
 		t.Fatalf("suggestion after one move: %+v", sug)
 	}
-	mustMove(t, core, s.ID, "invoice-february.pdf", "Admin/Bank")
+	mustMove(t, core, s.ID, toSort+"/invoice-february.pdf", "Admin/Bank")
 	sug := suggestionFor(t, core, "invoice-march.pdf")
-	if sug == nil || sug.Path != "Admin/Bank" || sug.Reason != "2 similar files were moved to Admin/Bank" {
+	if sug == nil || sug.Path != "Admin/Bank" || sug.Reason != "2 similar files were moved to Admin/Bank" || sug.SpaceID != s.ID {
 		t.Fatalf("journal suggestion = %+v", sug)
 	}
 
 	// Another extension does not match the journal.
-	mustIngest(t, core, s.ID, "", "invoice-april.txt", "x", "")
+	mustIngest(t, core, s.ID, toSort, "invoice-april.txt", "x", "")
 	if sug := suggestionFor(t, core, "invoice-april.txt"); sug != nil {
 		t.Fatalf("suggestion for another extension: %+v", sug)
 	}
 
 	// Fallback: the name of a folder appears in the file name (case and accents ignored).
-	mustIngest(t, core, s.ID, "", "vacation_2027 plan.docx", "x", "")
+	mustIngest(t, core, s.ID, toSort, "vacation_2027 plan.docx", "x", "")
 	sug = suggestionFor(t, core, "vacation_2027 plan.docx")
-	if sug == nil || sug.Path != "Vacation 2027" || sug.Reason != "File name matches folder \u201cVacation 2027\u201d" {
+	if sug == nil || sug.Path != "Vacation 2027" || sug.Reason != "File name matches folder “Vacation 2027”" {
 		t.Fatalf("folder name suggestion = %+v", sug)
 	}
 
@@ -212,14 +307,20 @@ func TestInboxSuggestions(t *testing.T) {
 	}
 }
 
-func suggestionFor(t *testing.T, core *Core, name string) *struct{ Path, Reason string } {
+func TestInboxNeverSuggestsTheReceivingFolder(t *testing.T) {
+	_, core, s, _ := scanned(t)
+	enableReceiving(t, core, s.ID, "Photos to sort", true)
+	mustIngest(t, core, s.ID, "Photos to sort", "photos to sort holiday.jpg", "x", "")
+	if sug := suggestionFor(t, core, "photos to sort holiday.jpg"); sug != nil {
+		t.Fatalf("suggested the receiving folder: %+v", sug)
+	}
+}
+
+func suggestionFor(t *testing.T, core *Core, name string) *space.InboxSuggestion {
 	t.Helper()
 	for _, it := range inboxItems(t, core) {
-		if it.Entry.Node.Name == name {
-			if it.Suggestion == nil {
-				return nil
-			}
-			return &struct{ Path, Reason string }{it.Suggestion.Path, it.Suggestion.Reason}
+		if it.Node.Name == name {
+			return it.Suggestion
 		}
 	}
 	t.Fatalf("%s is not in the inbox: %v", name, inboxNames(t, core))
@@ -227,38 +328,43 @@ func suggestionFor(t *testing.T, core *Core, name string) *struct{ Path, Reason 
 }
 
 func TestInboxAcceptCollisionAndUndo(t *testing.T) {
-	ctx := context.Background()
 	_, core, s, root := scanned(t)
+	enableReceiving(t, core, s.ID, toSort, true)
 	mustMkdir(t, core, s.ID, "", "Docs")
 	mustIngest(t, core, s.ID, "Docs", "doc.pdf", "already there", "")
-	up := mustIngest(t, core, s.ID, "", "doc.pdf", "from the inbox", "")
+	up := mustIngest(t, core, s.ID, toSort, "doc.pdf", "from the inbox", "")
 	id := up.Node.UUID
 
 	// No destination and no suggestion: refused.
-	if _, err := core.Spaces.AcceptInbox(ctx, s.ID, id, nil); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := accept(t, core, s.ID, id, "", nil); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("accept without destination: %v", err)
 	}
 	// An unknown item or a file path that is not a folder are refused.
-	if _, err := core.Spaces.AcceptInbox(ctx, s.ID, "nope", nil); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := accept(t, core, s.ID, "nope", "", nil); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("accept unknown: %v", err)
 	}
 	notFolder := "f1.txt"
-	if _, err := core.Spaces.AcceptInbox(ctx, s.ID, id, &notFolder); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := accept(t, core, s.ID, id, "", &notFolder); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("accept into a file: %v", err)
+	}
+	// The receiving folder is not a destination.
+	inside := toSort
+	if _, err := accept(t, core, s.ID, id, "", &inside); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("accept into the receiving folder: %v", err)
 	}
 
 	dest := "/Docs"
-	res, err := core.Spaces.AcceptInbox(ctx, s.ID, id, &dest)
-	if err != nil {
-		t.Fatalf("accept: %v", err)
+	res, err := accept(t, core, s.ID, id, "", &dest)
+	if err != nil || res.Move == nil || res.Job != nil {
+		t.Fatalf("accept: %+v %v", res, err)
 	}
-	if res.Path != "Docs/doc (1).pdf" || res.Node.UUID != id {
-		t.Fatalf("accept result = %+v", res)
+	if res.Move.Path != "Docs/doc (1).pdf" || res.Move.Node.UUID != id {
+		t.Fatalf("accept result = %+v", res.Move)
 	}
 	if got := readDisk(t, root, "Docs/doc.pdf"); got != "already there" {
 		t.Fatalf("existing file overwritten: %q", got)
 	}
-	if got := readDisk(t, root, "Docs/doc (1).pdf"); got != "from the inbox" || exists(root, "doc.pdf") {
+	if got := readDisk(t, root, "Docs/doc (1).pdf"); got != "from the inbox" || exists(root, toSort+"/doc.pdf") {
 		t.Fatalf("moved file: %q", got)
 	}
 	if n := inboxCount(t, core); n != 0 {
@@ -268,71 +374,128 @@ func TestInboxAcceptCollisionAndUndo(t *testing.T) {
 	if len(evs) != 1 || evs[0].Origin != domain.MoveOriginInbox || evs[0].NodeUUID != id {
 		t.Fatalf("journal after accept = %+v", evs)
 	}
-	// A decided item cannot be accepted again.
-	if _, err := core.Spaces.AcceptInbox(ctx, s.ID, id, &dest); !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrConflict) {
+	// An accepted entry cannot be accepted again (it is not in the folder any more).
+	if _, err := accept(t, core, s.ID, id, "", &dest); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("second accept: %v", err)
 	}
 
-	// Undo puts the file back in the root (its name is free there) and into the inbox.
-	writeFile(t, root, "doc (1).pdf", "squatter") // the undo has to suffix the name
-	res, err = core.Spaces.UndoInbox(ctx, s.ID, id)
+	// Undo puts the file back in the receiving folder (the name is taken: it gets a suffix) and into the inbox.
+	writeFile(t, root, toSort+"/doc (1).pdf", "squatter")
+	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true})
+	undone, err := core.Spaces.UndoInbox(context.Background(), s.ID, id)
 	if err != nil {
 		t.Fatalf("undo: %v", err)
 	}
-	if res.Path != "doc (1) (1).pdf" || res.Node.UUID != id {
-		t.Fatalf("undo result = %+v", res)
+	if undone.Path != toSort+"/doc (1) (1).pdf" || undone.Node.UUID != id {
+		t.Fatalf("undo result = %+v", undone)
 	}
-	if got := readDisk(t, root, "doc (1) (1).pdf"); got != "from the inbox" || exists(root, "Docs/doc (1).pdf") {
+	if got := readDisk(t, root, toSort+"/doc (1) (1).pdf"); got != "from the inbox" || exists(root, "Docs/doc (1).pdf") {
 		t.Fatalf("undone file: %q", got)
 	}
-	if got := inboxNames(t, core); len(got) != 1 || got[0] != "doc (1) (1).pdf" {
+	if got := inboxNames(t, core); !sameSet(got, []string{"doc (1).pdf", "doc (1) (1).pdf"}) {
 		t.Fatalf("inbox after undo = %v", got)
 	}
 	if evs := moveEvents(t, core, s, "pdf"); len(evs) != 0 {
 		t.Fatalf("journal after undo = %+v", evs)
 	}
-	if _, err := core.Spaces.UndoInbox(ctx, s.ID, id); !errors.Is(err, domain.ErrConflict) {
+	if _, err := core.Spaces.UndoInbox(context.Background(), s.ID, id); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("undo of a pending item: %v", err)
 	}
 	// ... and can be accepted again.
-	if _, err := core.Spaces.AcceptInbox(ctx, s.ID, id, &dest); err != nil {
+	if _, err := accept(t, core, s.ID, id, "", &dest); err != nil {
 		t.Fatalf("accept again: %v", err)
 	}
 }
 
-func TestInboxAcceptSuggestion(t *testing.T) {
-	ctx := context.Background()
+func TestInboxAcceptAUnitAndASuggestion(t *testing.T) {
 	_, core, s, root := scanned(t)
+	enableReceiving(t, core, s.ID, toSort, true)
 	mustMkdir(t, core, s.ID, "", "Taxes")
-	mustIngest(t, core, s.ID, "", "taxes-2025.txt", "x", "")
-	up := mustIngest(t, core, s.ID, "", "memo.txt", "x", "")
-	// "taxes-2025.txt" matches the folder "Taxes" by name; memo.txt has nothing.
-	taxes := ""
+	mustIngest(t, core, s.ID, toSort, "taxes-2025.txt", "x", "")
+	up := mustIngest(t, core, s.ID, toSort, "memo.txt", "x", "")
+	mustMkdir(t, core, s.ID, toSort, "Scans")
+	mustIngest(t, core, s.ID, toSort+"/Scans", "one.pdf", "x", "")
+
+	var taxes, scans string
 	for _, it := range inboxItems(t, core) {
-		if it.Entry.Node.Name == "taxes-2025.txt" {
-			taxes = it.Entry.Node.UUID
+		switch it.Node.Name {
+		case "taxes-2025.txt":
+			taxes = it.Node.UUID
 			if it.Suggestion == nil || it.Suggestion.Path != "Taxes" {
 				t.Fatalf("suggestion = %+v", it.Suggestion)
 			}
+		case "Scans":
+			scans = it.Node.UUID
 		}
 	}
-	if _, err := core.Spaces.AcceptInbox(ctx, s.ID, up.Node.UUID, nil); !errors.Is(err, domain.ErrInvalid) {
+	if _, err := accept(t, core, s.ID, up.Node.UUID, "", nil); !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("accept without suggestion: %v", err)
 	}
-	res, err := core.Spaces.AcceptInbox(ctx, s.ID, taxes, nil)
-	if err != nil || res.Path != "Taxes/taxes-2025.txt" || !exists(root, "Taxes/taxes-2025.txt") {
+	res, err := accept(t, core, s.ID, taxes, "", nil)
+	if err != nil || res.Move == nil || res.Move.Path != "Taxes/taxes-2025.txt" || !exists(root, "Taxes/taxes-2025.txt") {
 		t.Fatalf("accept by suggestion: %+v %v", res, err)
+	}
+	// A unit moves whole.
+	dest := "Taxes"
+	if res, err = accept(t, core, s.ID, scans, "", &dest); err != nil || res.Move == nil || !exists(root, "Taxes/Scans/one.pdf") || exists(root, toSort+"/Scans") {
+		t.Fatalf("accept of a unit: %+v %v", res, err)
+	}
+}
+
+func TestInboxAcceptToAnotherSpaceKeepsIdentity(t *testing.T) {
+	core, s1, root1, s2, root2 := twoSpaces(t)
+	ctx := context.Background()
+	enableReceiving(t, core, s1.ID, toSort, true)
+	mustMkdir(t, core, s2.ID, "", "Vacation 2027")
+	up := mustIngest(t, core, s1.ID, toSort, "vacation 2027 plan.txt", "plan", "")
+	if err := core.Spaces.SetFavorite(ctx, s1.ID, up.Node.UUID); err != nil {
+		t.Fatal(err)
+	}
+
+	// The suggestion is a folder of the other space.
+	sug := suggestionFor(t, core, "vacation 2027 plan.txt")
+	if sug == nil || sug.SpaceID != s2.ID || sug.SpaceName != "hd2" || sug.Path != "Vacation 2027" {
+		t.Fatalf("suggestion = %+v", sug)
+	}
+	res, err := accept(t, core, s1.ID, up.Node.UUID, "", nil)
+	if err != nil || res.Job == nil || res.Move != nil {
+		t.Fatalf("accept: %+v %v", res, err)
+	}
+	if res.Job.Origin != domain.MoveOriginInbox {
+		t.Fatalf("job = %+v", res.Job)
+	}
+	j := waitMove(t, core, res.Job.ID)
+	if j.State != domain.MoveDone || j.Failed != 0 {
+		t.Fatalf("job = %+v", j)
+	}
+	if got := readDisk(t, root2, "Vacation 2027/vacation 2027 plan.txt"); got != "plan" || exists(root1, toSort+"/vacation 2027 plan.txt") {
+		t.Fatalf("moved file: %q", got)
+	}
+	n := mustNode(t, core, s2.ID, "Vacation 2027/vacation 2027 plan.txt")
+	if n.UUID != up.Node.UUID {
+		t.Fatalf("identity lost: %s != %s", n.UUID, up.Node.UUID)
+	}
+	if lst, _ := core.Spaces.Browse(ctx, s2.ID, "Vacation 2027"); !lst.Favorites[n.UUID] {
+		t.Fatal("favourite lost")
+	}
+	if n := inboxCount(t, core); n != 0 {
+		t.Fatalf("inbox after accept = %v", inboxNames(t, core))
+	}
+	// The destination space learned from it.
+	if evs := moveEvents(t, core, s2, "txt"); len(evs) != 1 || evs[0].Origin != domain.MoveOriginInbox {
+		t.Fatalf("journal = %+v", evs)
 	}
 }
 
 func TestInboxDismiss(t *testing.T) {
 	ctx := context.Background()
 	_, core, s, root := scanned(t)
-	up := mustIngest(t, core, s.ID, "", "keep-here.txt", "x", "")
+	enableReceiving(t, core, s.ID, toSort, false)
+	up := mustIngest(t, core, s.ID, toSort, "keep-here.txt", "x", "")
 	if err := core.Spaces.DismissInbox(ctx, s.ID, up.Node.UUID); err != nil {
 		t.Fatal(err)
 	}
-	if n := inboxCount(t, core); n != 0 || !exists(root, "keep-here.txt") {
+	if n := inboxCount(t, core); n != 0 || !exists(root, toSort+"/keep-here.txt") {
 		t.Fatalf("after dismiss: %v", inboxNames(t, core))
 	}
 	if err := core.Spaces.DismissInbox(ctx, s.ID, up.Node.UUID); err != nil { // idempotent
@@ -357,20 +520,24 @@ func TestInboxDismiss(t *testing.T) {
 func TestInboxItemVanishes(t *testing.T) {
 	ctx := context.Background()
 	_, core, s, root := scanned(t)
+	enableReceiving(t, core, s.ID, toSort, false)
 	mustMkdir(t, core, s.ID, "", "Docs")
-	a := mustIngest(t, core, s.ID, "", "trashed.txt", "x", "")
-	mustIngest(t, core, s.ID, "", "moved.txt", "x", "")
-	mustIngest(t, core, s.ID, "", "deleted.txt", "x", "")
-	mustIngest(t, core, s.ID, "", "stays.txt", "x", "")
+	a := mustIngest(t, core, s.ID, toSort, "trashed.txt", "x", "")
+	mustIngest(t, core, s.ID, toSort, "moved.txt", "x", "")
+	mustIngest(t, core, s.ID, toSort, "deleted.txt", "x", "")
+	mustIngest(t, core, s.ID, toSort, "stays.txt", "x", "")
 	if n := inboxCount(t, core); n != 4 {
 		t.Fatalf("inbox = %v", inboxNames(t, core))
 	}
-
-	if _, err := core.Spaces.Trash(ctx, s.ID, "trashed.txt"); err != nil {
+	if err := core.Spaces.DismissInbox(ctx, s.ID, mustNode(t, core, s.ID, toSort+"/deleted.txt").UUID); err != nil {
 		t.Fatal(err)
 	}
-	mustMove(t, core, s.ID, "moved.txt", "Docs")
-	if err := os.Remove(osPath(root, "deleted.txt")); err != nil {
+
+	if _, err := core.Spaces.Trash(ctx, s.ID, toSort+"/trashed.txt"); err != nil {
+		t.Fatal(err)
+	}
+	mustMove(t, core, s.ID, toSort+"/moved.txt", "Docs")
+	if err := os.Remove(osPath(root, toSort+"/deleted.txt")); err != nil {
 		t.Fatal(err)
 	}
 	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true})

@@ -815,18 +815,20 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the files waiting to be sorted in every space
-         * @description The inbox holds the files that landed directly in the root of a space and have not
-         *     been sorted: uploads whose target is the root, and files a scan finds there (not
-         *     during the very first full scan of a space, which adopts the existing content).
-         *     Folders never enter the inbox. A file that is trashed, deleted or moved out of the
-         *     root leaves it. Newest first. Spaces that are not active are not queried and are
-         *     listed in `skipped_spaces`.
+         * List what waits to be sorted in the receiving folder
+         * @description The inbox is the content of the receiving folder (see `getReceivingFolder`) and nothing else: the loose
+         *     files in it one by one and, when the folder includes its subfolders, each subfolder as one unit (a `folder`
+         *     node with `children`) that `parent` expands. Files that land elsewhere (found by a scan, uploaded to
+         *     a space root) are not part of it. Newest first. An entry that was dismissed, or moved out of the folder, is
+         *     not listed.
          *
-         *     `suggestion` is computed on each call: the folder most often used for files with the
-         *     same extension and a common word in their name (at least two past moves made
-         *     through e-drive), else a folder whose name appears in the file name. It is `null`
-         *     when nothing fits.
+         *     While the feature is off the answer is `enabled: false` with no items. When the space of the folder is not
+         *     available `problem` says why and the list is empty.
+         *
+         *     `suggestion` is computed on each call, among the folders of every writable space: the folder most often used
+         *     for files with the same extension and a common word in their name (at least two past moves made through
+         *     e-drive), else a folder whose name appears in the entry name. The receiving folder itself is never suggested.
+         *     It is `null` when nothing fits.
          */
         get: operations["listInbox"];
         put?: never;
@@ -845,11 +847,44 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Number of files waiting to be sorted
-         * @description Cheap (no suggestions are computed); meant for a badge. Spaces that are not active count for nothing.
+         * Number of entries waiting to be sorted
+         * @description Cheap (no suggestions are computed); meant for a badge. Counts the first level of the receiving folder; 0 while
+         *     the feature is off or its space is not available.
          */
         get: operations["inboxCount"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/receiving-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The receiving folder ("To sort")
+         * @description An opt-in feature, off by default. The instance has one single receiving folder, somewhere in a space (a folder,
+         *     or the root of a dedicated space). It receives what has no other destination (the uploads of a phone that name
+         *     none) and what the user drops there to deal with later; the inbox applies to it and to nothing else.
+         *     `proposed` is the writable, online space with the most free room, to offer when the feature is turned on.
+         *     The location is kept while the feature is off.
+         */
+        get: operations["getReceivingFolder"];
+        /**
+         * Turn the receiving folder on or off
+         * @description Turning it on checks the space (404 unknown, 409 `offline`, 409 `read_only`) and creates the folder, and the
+         *     folders above it, when they do not exist; a path that is a file, or goes through the `.vault` folder, is 400.
+         *     The root of a space is a valid place (`path` `/`). Turning it off (`enabled: false`) touches nothing on disk:
+         *     the files stay, the folder becomes an ordinary folder again, and the place is remembered (`space_id` and `path`
+         *     are ignored then).
+         */
+        put: operations["setReceivingFolder"];
         post?: never;
         delete?: never;
         options?: never;
@@ -867,15 +902,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Move a file of the inbox to a folder
-         * @description Moves the file like `moveNode` does, except that a taken name never fails: the file
-         *     gets a ` (n)` suffix and nothing is overwritten. The move is recorded in the move
+         * Move an entry of the inbox to a folder
+         * @description Moves a file or a unit (subfolder) of the receiving folder like `moveNode` does, except that a taken name never
+         *     fails: it gets a ` (n)` suffix and nothing is overwritten. The move is recorded in the move
          *     journal with the origin `inbox`. The item becomes accepted and remembers the folder
          *     it came from, so that `undoInboxItem` can move it back. Without `destination_path`
-         *     the suggested folder is used: 400 if there is none. 409 `scan_running` while a scan
-         *     or another change of the space is running; 409 when the space is read-only, offline
-         *     or suspended, or when the item is already decided. 404 when the item or its file is
-         *     gone, or no longer in the root of the space.
+         *     the suggested folder is used (in the suggested space): 400 if there is none. A destination inside the receiving
+         *     folder is 400.
+         *
+         *     When `destination_space_id` is another space than the one of the item, the answer is 202 with a move job
+         *     (`startMoveJob`): the entry keeps its identity (id, albums, favourite, shares) and cannot be undone.
+         *     409 `scan_running` while a scan or another change of the space is running; 409 when the space is read-only,
+         *     offline or suspended, or when the item is already decided; 409 `receiving_disabled` while the feature is off.
+         *     404 when the item is not (or no longer) in the receiving folder.
          */
         post: operations["acceptInboxItem"];
         delete?: never;
@@ -894,7 +933,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Leave a file where it is and remove it from the inbox
+         * Leave an entry where it is and remove it from the inbox
          * @description Idempotent. 409 when the item was already accepted.
          */
         post: operations["dismissInboxItem"];
@@ -919,8 +958,85 @@ export interface paths {
          *     ` (n)` suffix) and its journal entry is dropped, so the undone move does not
          *     influence suggestions; a dismissed file returns to the inbox. The item is pending
          *     again. 409 when the item is still pending, plus the conflicts of `acceptInboxItem`.
+         *     An entry accepted to another space cannot be undone.
          */
         post: operations["undoInboxItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the moves between spaces
+         * @description The last 100 jobs, newest first. Finished jobs are kept for 30 days.
+         */
+        get: operations["listMoveJobs"];
+        put?: never;
+        /**
+         * Move files and folders to another space
+         * @description Starts a background job (progress in `getMoveJob`) that moves the entries to a folder of another space.
+         *     Each file is copied, read back and verified (size and BLAKE3) before its source is removed, and the nodes keep
+         *     their identity: the `id` of a file or folder, its album memberships, favourite, public links, shares, hidden or
+         *     archived flag, extracted text and archived versions follow it to the destination space. A name taken in the
+         *     destination folder gets a ` (n)` suffix and nothing is overwritten. A file that changes while it is being moved
+         *     stays in the source and is counted in `failed`. The job is persisted and resumed after a restart.
+         *
+         *     Both spaces must be active and writable (409 `offline`, `read_only`), the destination folder and the sources must
+         *     exist (404). To move inside one space use `moveNode`, which stays instant.
+         */
+        post: operations["startMoveJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        /** Progress of a move between spaces */
+        get: operations["getMoveJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/move-jobs/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a move between spaces
+         * @description Stops the job after the file being moved. What was already moved stays moved; the rest stays in the source.
+         *     409 when the job is already finished.
+         */
+        post: operations["cancelMoveJob"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4032,7 +4148,13 @@ export interface components {
         };
         InboxSuggestion: {
             /**
-             * @description Existing folder of the space.
+             * Format: uuid
+             * @description Space of the suggested folder (not always the space of the receiving folder).
+             */
+            space_id: string;
+            space_name: string;
+            /**
+             * @description Existing folder of that space.
              * @example /Admin/Bank
              */
             path: string;
@@ -4055,17 +4177,59 @@ export interface components {
             /** @description The space is read-only; the item is listed but cannot be accepted (409 `read_only`). */
             read_only: boolean;
             node: components["schemas"]["Node"];
-            /** @enum {string} */
-            source: "upload" | "scan";
+            /** @description Number of entries of a folder (a unit); 0 for a file. */
+            children: number;
             /** Format: date-time */
             added_at: string;
             suggestion: components["schemas"]["InboxSuggestion"] | null;
         };
         InboxResult: {
+            /** @description False while the receiving folder is off: there is no inbox then. */
+            enabled: boolean;
+            /** @description Space of the receiving folder (empty when it was never set). */
+            space_id: string;
+            /** @description The receiving folder. */
+            path: string;
+            /** @description The listed subfolder, relative to the receiving folder (`/` for the folder itself). */
+            parent: string;
+            include_subfolders: boolean;
+            /**
+             * @description Why nothing was listed (the space of the folder is not available), else null.
+             * @enum {string|null}
+             */
+            problem: "offline" | null;
             items: components["schemas"]["InboxItem"][];
             count: number;
-            /** @description Spaces that were not read, so their files are missing from `items`. */
-            skipped_spaces: components["schemas"]["SkippedSpace"][];
+        };
+        InboxAcceptResult: {
+            /** @description The entry at its new path, when it moved inside its space. */
+            node: components["schemas"]["Node"] | null;
+            /** @description The move to another space, when it is one. */
+            job: components["schemas"]["MoveJob"] | null;
+        };
+        ReceivingFolder: {
+            enabled: boolean;
+            /** @description Space of the folder (empty when it was never set). */
+            space_id: string;
+            space_name: string;
+            /** @description Folder of the space (`/` for the root of the space). */
+            path: string;
+            include_subfolders: boolean;
+            /**
+             * @description Why uploads would be refused now (only while enabled), else null.
+             * @enum {string|null}
+             */
+            problem: "offline" | "read_only" | null;
+            /** @description Entries waiting to be sorted. */
+            pending: number;
+            /** @description The writable, online space with the most free room, to offer when turning the feature on (null when none qualifies). */
+            proposed: null | {
+                /** Format: uuid */
+                space_id: string;
+                space_name: string;
+                /** Format: int64 */
+                free_bytes: number;
+            };
         };
         ScanStats: {
             added: number;
@@ -4826,6 +4990,43 @@ export interface components {
             role: "viewer" | "editor";
             issuer_name?: string;
         };
+        MoveJob: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            src_space_id: string;
+            /** Format: uuid */
+            dest_space_id: string;
+            dest_path: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "done" | "failed" | "canceled";
+            /** @description Entries (files or folders) chosen by the user. */
+            total: number;
+            /** @description Files moved. */
+            files: number;
+            /** @description Folders moved (counted once their content is done). */
+            folders: number;
+            /** @description Files left in the source because they could not be moved. */
+            failed: number;
+            /** Format: int64 */
+            bytes: number;
+            /** @description English text of the cause. */
+            error?: string;
+            /**
+             * @description Stable code of `error` when the server wrote it itself: `move.someFailed` (param `count`),
+             *     `move.unavailable` (a space went offline, read-only or full; param `error`), `move.interrupted` (param `error`).
+             */
+            error_code?: string;
+            error_params?: components["schemas"]["MessageParams"];
+            /** @description `inbox` when the job is the acceptance of an inbox item, empty for a manual move. */
+            origin: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
         CopyJob: {
             /** Format: uuid */
             id: string;
@@ -5255,7 +5456,7 @@ export interface operations {
                     parent_path?: string;
                     /**
                      * Format: uuid
-                     * @description Destination space. Only the space of the path is supported for now.
+                     * @description Destination space. Only the space of the path is supported here (see startMoveJob).
                      */
                     space_id?: string;
                     /** @default false */
@@ -6399,7 +6600,10 @@ export interface operations {
     };
     listInbox: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Subfolder of the receiving folder to list, relative to it (`/` or absent for the folder itself). 400 unless subfolders are included. */
+                parent?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6415,6 +6619,7 @@ export interface operations {
                     "application/json": components["schemas"]["InboxResult"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             500: components["responses"]["Internal"];
         };
@@ -6443,6 +6648,75 @@ export interface operations {
             500: components["responses"]["Internal"];
         };
     };
+    getReceivingFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setting and its state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivingFolder"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    setReceivingFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    /**
+                     * Format: uuid
+                     * @description Required to turn it on.
+                     */
+                    space_id?: string;
+                    /**
+                     * @description Folder of the space (`/` for the root). Created when missing.
+                     * @example /To sort
+                     */
+                    path?: string;
+                    /**
+                     * @description Propose each subfolder of the folder as one unit of the inbox.
+                     * @default false
+                     */
+                    include_subfolders?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivingFolder"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
     acceptInboxItem: {
         parameters: {
             query?: never;
@@ -6458,7 +6732,12 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description Existing folder of the space. Defaults to the suggestion.
+                     * Format: uuid
+                     * @description Space of the destination folder. Defaults to the space of the item (or of the suggestion).
+                     */
+                    destination_space_id?: string;
+                    /**
+                     * @description Existing folder of the destination space (`/` for its root). Defaults to the suggestion.
                      * @example /Admin/Bank
                      */
                     destination_path?: string;
@@ -6466,13 +6745,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The file, at its new path (possibly suffixed). */
+            /** @description The entry was moved inside its space, at its new path (possibly suffixed). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Node"];
+                    "application/json": components["schemas"]["InboxAcceptResult"];
+                };
+            };
+            /** @description The entry is being moved to another space. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxAcceptResult"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -6533,6 +6821,129 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listMoveJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The jobs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MoveJob"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    startMoveJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Source space.
+                     */
+                    space_id: string;
+                    /** @description Paths of the files and folders to move in the source space. */
+                    paths: string[];
+                    /**
+                     * Format: uuid
+                     * @description Destination space, other than the source.
+                     */
+                    dest_space_id: string;
+                    /** @description Destination folder (`/` is the root of the space). */
+                    dest_path: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The job. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveJob"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getMoveJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveJob"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    cancelMoveJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id of a grant (federation), or of a copy job. */
+                id: components["parameters"]["FedId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. Cancellation is asynchronous, so poll the job. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveJob"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
             404: components["responses"]["NotFound"];
@@ -6741,8 +7152,12 @@ export interface operations {
                 "Tus-Resumable": "1.0.0";
                 "Upload-Length": number;
                 /**
-                 * @description tus metadata: comma-separated `key base64(value)` pairs. Required keys:
-                 *     `space_id`, `parent_path` (an existing folder, e.g. `/Photos`), `filename`.
+                 * @description tus metadata: comma-separated `key base64(value)` pairs. Required key: `filename`.
+                 *     The destination is `space_id` and `parent_path` (an existing folder, e.g. `/Photos`),
+                 *     given together. An upload that names neither goes to the receiving folder (see
+                 *     `getReceivingFolder`): it is refused with 409 and the tus code `ERR_RECEIVING_DISABLED` when the user has
+                 *     not enabled the folder, and with 409 and `ERR_RECEIVING_OFFLINE` when its space is offline (the client
+                 *     keeps the file and retries later). Naming only one of the two is refused (400).
                  *     Optional: `allow_case_collision` (`true`). The file name is stored in Unicode
                  *     NFC. A name that differs from an existing sibling only by case or Unicode
                  *     normalization is refused (409, tus code `ERR_CASE_COLLISION`) unless
@@ -6788,7 +7203,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The space is read-only, suspended or offline, or the name collides with another one by case. */
+            /**
+             * @description The space is read-only, suspended or offline, or the name collides with another one by case; or the
+             *     upload names no destination and the receiving folder is disabled or offline (see above).
+             */
             409: {
                 headers: {
                     [name: string]: unknown;

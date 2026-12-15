@@ -78,7 +78,7 @@ func TestReadOnlyMountIsDetectedAndRefusesChanges(t *testing.T) {
 	if err := core.Spaces.SetFavorite(ctx, sp.ID, x.UUID); err != nil {
 		t.Errorf("favourite: %v", err)
 	}
-	if res, err := core.Spaces.Inbox(ctx); err != nil || len(res.Skipped) != 0 {
+	if res, err := core.Spaces.Inbox(ctx, ""); err != nil || res.Problem != "" {
 		t.Errorf("inbox: %+v, %v", res, err)
 	}
 

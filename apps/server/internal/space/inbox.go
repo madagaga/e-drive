@@ -4,71 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
-	"time"
 
 	"e-drive/internal/domain"
 	"e-drive/internal/inbox"
-	"e-drive/internal/scan"
 )
 
-// The inbox ("À ranger") lists the files that landed in the root of a space and
-// have not been sorted yet: uploads whose target is the root, and files a scan
-// finds there (except during the first full scan of a space). It lives in the
-// per-space database (table inbox_items) and never writes anything in the space.
-// Moves made through e-drive are journaled (table move_events) and feed the
-// suggestions, see package inbox.
+// The inbox ("To sort") is the live content of the receiving folder (see receiving.go): the loose files in it one by
+// one and, when the setting asks for it, each subfolder as one unit that can be expanded. Nothing is recorded about an
+// entry until the user decides: a row of inbox_items in the per-space database only says that an entry was accepted
+// (moved out) or dismissed (left where it is). Files that a scan finds elsewhere, and the roots of the spaces, are not
+// part of it. Moves made through e-drive are journaled (table move_events) and feed the suggestions, see package inbox.
+// Nothing is ever written in a space by the inbox itself.
 
 // maxSuffixTries bounds the " (n)" suffixes tried when a move meets a taken name.
 const maxSuffixTries = 1000
-
-// rootSnapshot is the state of the root of a space before a scan.
-type rootSnapshot struct {
-	ids   map[int64]struct{}
-	start time.Time
-}
-
-// snapshotRoot remembers the visible children of the root (nil on failure: the
-// scan then simply feeds nothing to the inbox).
-func (s *Service) snapshotRoot(ctx context.Context, ns domain.NodeStore) *rootSnapshot {
-	root, err := ns.Root(ctx)
-	if err != nil {
-		return nil
-	}
-	kids, err := ns.ListChildren(ctx, root.ID)
-	if err != nil {
-		return nil
-	}
-	snap := &rootSnapshot{ids: make(map[int64]struct{}, len(kids)), start: time.Now()}
-	for _, k := range kids {
-		snap.ids[k.ID] = struct{}{}
-	}
-	return snap
-}
-
-// inboxScanFound adds to the inbox the files a scan created directly in the
-// root. A node that existed before (revived, or moved in from elsewhere) keeps
-// its older creation time and is not new.
-func (s *Service) inboxScanFound(ctx context.Context, spaceID string, ns domain.NodeStore, snap *rootSnapshot) {
-	root, err := ns.Root(ctx)
-	if err == nil {
-		var kids []domain.Node
-		if kids, err = ns.ListChildren(ctx, root.ID); err == nil {
-			for _, k := range kids {
-				if _, known := snap.ids[k.ID]; known || k.Kind != domain.KindFile || k.CreatedAt.Before(snap.start) {
-					continue
-				}
-				if err = ns.AddInboxItem(ctx, k.UUID, domain.InboxSourceScan, s.cfg.Now().UTC()); err != nil {
-					break
-				}
-			}
-		}
-	}
-	if err != nil {
-		s.cfg.Log.Warn("cannot feed the inbox from a scan", "space_id", spaceID, "err", err)
-	}
-}
 
 // journalMove records a move of a file to another folder in the move journal.
 // Best effort: the move itself is done.
@@ -100,10 +52,13 @@ func (s *Service) journalMove(ctx context.Context, ns domain.NodeStore, src, dst
 	}
 }
 
-// suggester computes suggestions for the files of one space, loading the
-// folders once and the journal once per extension.
+// suggester computes suggestions for the entries of the inbox in one space, loading the folders once and the journal
+// once per extension.
 type suggester struct {
-	ns      domain.NodeStore
+	ns domain.NodeStore
+	// skip, when set, drops the folders it says yes to from the candidates (the receiving folder itself and what is
+	// in it).
+	skip    func(folderPath string) bool
 	folders []domain.FolderRef
 	loaded  bool
 	events  map[string][]domain.MoveEvent
@@ -111,9 +66,14 @@ type suggester struct {
 
 func (g *suggester) suggest(ctx context.Context, name, uuid string) (*inbox.Suggestion, error) {
 	if !g.loaded {
-		var err error
-		if g.folders, err = g.ns.ListFolders(ctx); err != nil {
+		all, err := g.ns.ListFolders(ctx)
+		if err != nil {
 			return nil, err
+		}
+		for _, f := range all {
+			if g.skip == nil || !g.skip(f.Path) {
+				g.folders = append(g.folders, f)
+			}
 		}
 		g.loaded, g.events = true, map[string][]domain.MoveEvent{}
 	}
@@ -132,130 +92,266 @@ func (g *suggester) suggest(ctx context.Context, name, uuid string) (*inbox.Sugg
 	return inbox.Suggest(name, uuid, evs, g.folders), nil
 }
 
-// InboxItem is a pending inbox entry of a space with its suggestion (nil when none).
+// InboxSuggestion is a proposed destination: a folder of some space.
+type InboxSuggestion struct {
+	inbox.Suggestion
+	SpaceID   string
+	SpaceName string
+}
+
+// InboxItem is an entry of the receiving folder waiting to be sorted, with its suggestion (nil when none).
 type InboxItem struct {
 	SpaceID   string
 	SpaceName string
-	// ReadOnlyReason is why the space refuses changes ("" when writable): such an
-	// item can be listed but not sorted.
+	// ReadOnlyReason is why the space refuses changes ("" when writable): such an item can be listed but not sorted.
 	ReadOnlyReason string
-	Entry          domain.InboxEntry
-	Suggestion     *inbox.Suggestion
+	Node           domain.Node
+	Path           string // logical path in the space, without leading slash
+	// Children is the number of entries of a folder (a unit); 0 for a file.
+	Children   int
+	Suggestion *InboxSuggestion
 }
 
-// InboxSkipped is a space whose inbox could not be read.
-type InboxSkipped struct {
-	SpaceID   string
-	SpaceName string
-	// Reason is the status of the space (offline, suspended) or "error".
-	Reason string
-}
-
-// InboxResult is the inbox over all the spaces.
+// InboxResult is the content of the receiving folder (or of one of its subfolders) that waits to be sorted.
 type InboxResult struct {
+	// Enabled is false when the user has not turned the receiving folder on: there is no inbox then.
+	Enabled bool
+	SpaceID string
+	// Path is the receiving folder, Parent the listed subfolder relative to it ("" for the folder itself).
+	Path              string
+	Parent            string
+	IncludeSubfolders bool
+	// Problem is why nothing could be listed (ReceivingProblemOffline), "" when the folder was read.
+	Problem string
 	Items   []InboxItem // newest first
-	Skipped []InboxSkipped
 }
 
-// Inbox lists the files waiting to be sorted in every active space, newest
-// first, each with the destination suggested for it. The other spaces are
-// reported as skipped. Suggestions are computed here, at listing time.
-func (s *Service) Inbox(ctx context.Context) (InboxResult, error) {
+// suggestTarget is a space that can receive sorted files, with its suggester.
+type suggestTarget struct {
+	sp domain.Space
+	g  *suggester
+}
+
+// suggestTargets opens the active, writable spaces for suggestions. The receiving folder is excluded from the
+// candidates of its own space.
+func (s *Service) suggestTargets(ctx context.Context, cfg ReceivingConfig) []suggestTarget {
 	spaces, err := s.cfg.Spaces.ListSpaces(ctx)
 	if err != nil {
-		return InboxResult{}, fmt.Errorf("list spaces: %w", err)
+		return nil
 	}
-	var res InboxResult
+	var out []suggestTarget
 	for _, sp := range spaces {
-		if err := ctx.Err(); err != nil {
-			return InboxResult{}, err
-		}
-		if sp.Status != domain.SpaceActive {
-			res.Skipped = append(res.Skipped, InboxSkipped{SpaceID: sp.ID, SpaceName: sp.Name, Reason: sp.Status})
+		sp = s.withMount(ctx, sp)
+		if sp.Status != domain.SpaceActive || sp.IsReadOnly() {
 			continue
 		}
-		items, err := s.spaceInbox(ctx, s.withMount(ctx, sp))
+		ns, err := s.cfg.Nodes.For(ctx, sp)
 		if err != nil {
-			s.cfg.Log.Warn("cannot read the inbox of a space; skipping it", "space_id", sp.ID, "err", err)
-			res.Skipped = append(res.Skipped, InboxSkipped{SpaceID: sp.ID, SpaceName: sp.Name, Reason: "error"})
+			s.cfg.Log.Warn("cannot open a space for suggestions", "space_id", sp.ID, "err", err)
 			continue
 		}
-		res.Items = append(res.Items, items...)
-	}
-	sort.SliceStable(res.Items, func(i, j int) bool {
-		a, b := res.Items[i].Entry, res.Items[j].Entry
-		if !a.Item.AddedAt.Equal(b.Item.AddedAt) {
-			return a.Item.AddedAt.After(b.Item.AddedAt)
+		g := &suggester{ns: ns}
+		if sp.ID == cfg.SpaceID {
+			g.skip = func(p string) bool { _, in := within(cfg.Path, p); return in }
 		}
-		return strings.ToLower(a.Node.Name) < strings.ToLower(b.Node.Name)
-	})
-	return res, nil
+		out = append(out, suggestTarget{sp: sp, g: g})
+	}
+	// The space of the folder first: it wins a tie.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].sp.ID == cfg.SpaceID && out[j].sp.ID != cfg.SpaceID })
+	return out
 }
 
-func (s *Service) spaceInbox(ctx context.Context, sp domain.Space) ([]InboxItem, error) {
-	ns, err := s.cfg.Nodes.For(ctx, sp)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := ns.ListPendingInbox(ctx)
-	if err != nil {
-		return nil, err
-	}
-	g := &suggester{ns: ns}
-	out := make([]InboxItem, 0, len(entries))
-	for _, e := range entries {
-		sug, err := g.suggest(ctx, e.Node.Name, e.Node.UUID)
+// bestSuggestion returns the best destination for an entry among all the targets.
+func (s *Service) bestSuggestion(ctx context.Context, targets []suggestTarget, name, uuid string) (*InboxSuggestion, error) {
+	var best *InboxSuggestion
+	for _, t := range targets {
+		sug, err := t.g.suggest(ctx, name, uuid)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, InboxItem{SpaceID: sp.ID, SpaceName: sp.Name, ReadOnlyReason: sp.ReadOnlyReason(), Entry: e, Suggestion: sug})
+		if sug != nil && (best == nil || sug.Score > best.Score) {
+			best = &InboxSuggestion{Suggestion: *sug, SpaceID: t.sp.ID, SpaceName: t.sp.Name}
+		}
+	}
+	return best, nil
+}
+
+// within reports whether logical path p is the folder base or inside it, and p relative to base.
+func within(base, p string) (rel string, ok bool) {
+	switch {
+	case p == base:
+		return "", true
+	case base == "":
+		return p, true
+	case strings.HasPrefix(p, base+"/"):
+		return p[len(base)+1:], true
+	}
+	return "", false
+}
+
+// pending lists the entries of a folder of the receiving folder that wait to be sorted: not decided, not hidden, and
+// only files unless subfolders are included.
+func (s *Service) pending(ctx context.Context, cfg ReceivingConfig, ns domain.NodeStore, nodes []domain.Node) ([]domain.Node, error) {
+	decided, err := ns.InboxDecisions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []domain.Node
+	for _, n := range nodes {
+		if _, done := decided[n.UUID]; done || (n.Kind == domain.KindFolder && !cfg.IncludeSubfolders) {
+			continue
+		}
+		out = append(out, n)
 	}
 	return out, nil
 }
 
-// InboxCount returns the number of files waiting to be sorted in the active
-// spaces (a space that cannot be read counts for nothing).
-func (s *Service) InboxCount(ctx context.Context) (int, error) {
-	spaces, err := s.cfg.Spaces.ListSpaces(ctx)
+// Inbox lists what waits to be sorted in the receiving folder (parent "") or, when subfolders are included, in one of
+// its subfolders (parent, relative to the folder), newest first, each entry with the destination suggested for it.
+// Suggestions are computed here, at listing time, among the folders of every writable space. When the feature is off
+// the result says so and is empty; when the space of the folder is not available the result says why.
+func (s *Service) Inbox(ctx context.Context, parent string) (InboxResult, error) {
+	cfg, err := s.receivingConfig(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("list spaces: %w", err)
+		return InboxResult{}, err
 	}
-	total := 0
-	for _, sp := range spaces {
-		if err := ctx.Err(); err != nil {
-			return 0, err
+	res := InboxResult{Enabled: cfg.Enabled, SpaceID: cfg.SpaceID, Path: cfg.Path, IncludeSubfolders: cfg.IncludeSubfolders, Items: []InboxItem{}}
+	if !cfg.Enabled {
+		return res, nil
+	}
+	rel, err := NormalizePath(parent)
+	if err != nil {
+		return InboxResult{}, err
+	}
+	if rel != "" && (!cfg.IncludeSubfolders || reserved(rel)) {
+		return InboxResult{}, fmt.Errorf("subfolder %q is not part of the inbox: %w", rel, domain.ErrInvalid)
+	}
+	res.Parent = rel
+	sp, err := s.cfg.Spaces.GetSpace(ctx, cfg.SpaceID)
+	if err != nil || sp.Status != domain.SpaceActive {
+		res.Problem = ReceivingProblemOffline
+		return res, nil
+	}
+	sp = s.withMount(ctx, sp)
+	lst, err := s.Browse(ctx, cfg.SpaceID, path.Join(cfg.Path, rel))
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) && rel == "" {
+			return res, nil // the folder was deleted: nothing waits (an upload creates it again)
 		}
-		if sp.Status != domain.SpaceActive {
-			continue
+		if errors.Is(err, domain.ErrOffline) || errors.Is(err, domain.ErrSuspended) {
+			res.Problem = ReceivingProblemOffline
+			return res, nil
 		}
-		ns, err := s.cfg.Nodes.For(ctx, sp)
-		if err == nil {
-			var n int
-			if n, err = ns.CountPendingInbox(ctx); err == nil {
-				total += n
-				continue
+		return InboxResult{}, err
+	}
+	ns, err := s.cfg.Nodes.For(ctx, sp)
+	if err != nil {
+		return InboxResult{}, err
+	}
+	nodes, err := s.pending(ctx, cfg, ns, lst.Nodes)
+	if err != nil {
+		return InboxResult{}, err
+	}
+	targets := s.suggestTargets(ctx, cfg)
+	for _, n := range nodes {
+		it := InboxItem{
+			SpaceID: sp.ID, SpaceName: sp.Name, ReadOnlyReason: sp.ReadOnlyReason(), Node: n, Path: path.Join(cfg.Path, rel, n.Name),
+		}
+		if n.Kind == domain.KindFolder {
+			kids, err := ns.ListChildren(ctx, n.ID)
+			if err != nil {
+				return InboxResult{}, err
 			}
+			it.Children = len(kids)
 		}
-		s.cfg.Log.Warn("cannot count the inbox of a space; ignoring it", "space_id", sp.ID, "err", err)
+		if it.Suggestion, err = s.bestSuggestion(ctx, targets, n.Name, n.UUID); err != nil {
+			return InboxResult{}, err
+		}
+		res.Items = append(res.Items, it)
 	}
-	return total, nil
+	sort.SliceStable(res.Items, func(i, j int) bool {
+		a, b := res.Items[i].Node, res.Items[j].Node
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
+	return res, nil
 }
 
-// inboxFile resolves a pending-or-decided item and its node, which must still
-// be a file of the root.
-func (s *Service) inboxFile(ctx context.Context, ns domain.NodeStore, nodeUUID string) (domain.InboxItem, domain.Node, string, error) {
-	it, err := ns.GetInboxItem(ctx, nodeUUID)
+// InboxCount returns the number of entries waiting at the first level of the receiving folder (0 when the feature
+// is off or the space cannot be read). No suggestion is computed.
+func (s *Service) InboxCount(ctx context.Context) (int, error) {
+	cfg, err := s.receivingConfig(ctx)
+	if err != nil || !cfg.Enabled {
+		return 0, err
+	}
+	sp, err := s.cfg.Spaces.GetSpace(ctx, cfg.SpaceID)
+	if err != nil || sp.Status != domain.SpaceActive {
+		return 0, nil
+	}
+	ns, err := s.cfg.Nodes.For(ctx, sp)
 	if err != nil {
-		return it, domain.Node{}, "", err
+		return 0, nil
+	}
+	root, err := folderNode(ctx, ns, cfg.Path)
+	if err != nil {
+		return 0, nil // the folder does not exist (yet)
+	}
+	kids, err := ns.ListChildren(ctx, root.ID)
+	if err != nil {
+		s.cfg.Log.Warn("cannot count the inbox", "space_id", sp.ID, "err", err)
+		return 0, nil
+	}
+	nodes, err := s.pending(ctx, cfg, ns, kids)
+	return len(nodes), err
+}
+
+// folderNode returns the index node of the folder at logical path p.
+func folderNode(ctx context.Context, ns domain.NodeStore, p string) (domain.Node, error) {
+	cur, err := ns.Root(ctx)
+	if err != nil || p == "" {
+		return cur, err
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if cur, err = ns.GetChild(ctx, cur.ID, seg); err != nil {
+			return domain.Node{}, err
+		}
+		if cur.MissingSince != nil {
+			return domain.Node{}, fmt.Errorf("folder %q: %w", p, domain.ErrNotFound)
+		}
+		if cur.Kind != domain.KindFolder {
+			return domain.Node{}, fmt.Errorf("%q is not a folder: %w", p, domain.ErrInvalid)
+		}
+	}
+	return cur, nil
+}
+
+// inboxEntry resolves a node of the receiving folder (anywhere in it) for a decision. domain.ErrNotFound when the
+// node is not in the folder: only the entries of the inbox can be decided about.
+func (s *Service) inboxEntry(ctx context.Context, id, nodeUUID string) (ReceivingConfig, domain.NodeStore, domain.Node, string, error) {
+	cfg, err := s.receivingConfig(ctx)
+	if err != nil {
+		return cfg, nil, domain.Node{}, "", err
+	}
+	if !cfg.Enabled {
+		return cfg, nil, domain.Node{}, "", domain.ErrReceivingDisabled
+	}
+	if id != cfg.SpaceID {
+		return cfg, nil, domain.Node{}, "", fmt.Errorf("the item is not in the receiving folder: %w", domain.ErrNotFound)
+	}
+	_, ns, err := s.trashStore(ctx, id)
+	if err != nil {
+		return cfg, nil, domain.Node{}, "", err
 	}
 	node, p, err := ns.NodeByUUID(ctx, nodeUUID)
 	if err != nil {
-		return it, node, "", err
+		return cfg, nil, node, "", err
 	}
-	if node.Kind != domain.KindFile {
-		return it, node, "", fmt.Errorf("%q is not a file: %w", p, domain.ErrInvalid)
+	if rel, in := within(cfg.Path, p); !in || rel == "" {
+		return cfg, nil, node, p, fmt.Errorf("%q is not in the receiving folder: %w", p, domain.ErrNotFound)
 	}
-	return it, node, p, nil
+	return cfg, ns, node, p, nil
 }
 
 // MoveFree moves the file at req.Path like Move, but a taken name gets a " (n)" suffix instead of failing
@@ -291,75 +387,98 @@ func (s *Service) moveFree(ctx context.Context, id string, req MoveRequest) (Mov
 	return MoveResult{}, fmt.Errorf("no free name for %q: %w", name, domain.ErrConflict)
 }
 
-// AcceptInbox moves a pending file to destPath (a folder of the space) or, when
-// destPath is nil or empty, to the suggested folder (domain.ErrInvalid if there
-// is none). The move goes through Move (scan lock, never overwrites: a taken
-// name gets a suffix), is journaled with the origin "inbox", and the item becomes
-// accepted with the folder it came from, so that UndoInbox can move it back.
-func (s *Service) AcceptInbox(ctx context.Context, id, nodeUUID string, destPath *string) (MoveResult, error) {
-	_, ns, err := s.trashStore(ctx, id)
-	if err != nil {
-		return MoveResult{}, err
-	}
-	it, node, p, err := s.inboxFile(ctx, ns, nodeUUID)
-	if err != nil {
-		return MoveResult{}, err
-	}
-	if it.Status != domain.InboxPending {
-		return MoveResult{}, fmt.Errorf("inbox item is already %s: %w", it.Status, domain.ErrConflict)
-	}
-	if p != node.Name { // not directly in the root any more
-		return MoveResult{}, fmt.Errorf("%q is no longer in the root of the space: %w", p, domain.ErrNotFound)
-	}
-	root, err := ns.Root(ctx)
-	if err != nil {
-		return MoveResult{}, err
-	}
-	var dest, parentUUID, reason string
-	if destPath != nil && strings.Trim(*destPath, "/") != "" {
-		if dest, err = NormalizePath(*destPath); err != nil {
-			return MoveResult{}, err
-		}
-		folder, err := scan.Lookup(ctx, ns, dest)
-		if err != nil {
-			return MoveResult{}, fmt.Errorf("destination folder %q: %w", dest, err)
-		}
-		if !folder.IsFolder() {
-			return MoveResult{}, fmt.Errorf("destination %q is not a folder: %w", dest, domain.ErrInvalid)
-		}
-		parentUUID = folder.UUID
-	} else {
-		sug, err := (&suggester{ns: ns}).suggest(ctx, node.Name, node.UUID)
-		if err != nil {
-			return MoveResult{}, err
-		}
-		if sug == nil {
-			return MoveResult{}, fmt.Errorf("no destination given and no suggestion for %q: %w", node.Name, domain.ErrInvalid)
-		}
-		dest, parentUUID, reason = sug.Path, sug.ParentUUID, sug.Reason
-	}
-	res, err := s.moveFree(ctx, id, MoveRequest{Path: p, ParentPath: &dest, Origin: domain.MoveOriginInbox})
-	if err != nil {
-		return MoveResult{}, err
-	}
-	now := s.cfg.Now().UTC()
-	it.Status, it.FromParent, it.SuggestedParent, it.Reason, it.DecidedAt = domain.InboxAccepted, root.UUID, parentUUID, reason, &now
-	if err := ns.UpdateInboxItem(ctx, it); err != nil {
-		// The file is moved; only the undo is lost.
-		s.cfg.Log.Warn("cannot record the acceptance of an inbox item", "space_id", id, "node", nodeUUID, "err", err)
-	}
-	return res, nil
+// InboxDestination says where an accepted entry goes. A nil Path means the suggested destination (domain.ErrInvalid
+// when there is none); SpaceID "" means the space of the receiving folder.
+type InboxDestination struct {
+	SpaceID string
+	Path    *string
 }
 
-// DismissInbox marks a pending item as dismissed: the file stays where it is
-// and leaves the inbox. Dismissing a dismissed item is a no-op.
+// AcceptResult is the outcome of AcceptInbox: the move that was made inside the space, or the job that moves the
+// entry to another space in the background.
+type AcceptResult struct {
+	Move *MoveResult
+	Job  *domain.MoveJob
+}
+
+// AcceptInbox moves an entry of the receiving folder to its destination. Inside the space the move goes through
+// Move (scan lock, never overwrites: a taken name gets a suffix), is journaled with the origin "inbox", and the entry
+// is recorded as accepted with the folder it came from, so that UndoInbox can move it back. To another space it is a
+// move job (see crossmove.go), which keeps the identity of the node; that cannot be undone.
+func (s *Service) AcceptInbox(ctx context.Context, id, nodeUUID string, dest InboxDestination) (AcceptResult, error) {
+	cfg, ns, node, p, err := s.inboxEntry(ctx, id, nodeUUID)
+	if err != nil {
+		return AcceptResult{}, err
+	}
+	if it, err := ns.GetInboxItem(ctx, nodeUUID); err == nil && it.Status != domain.InboxPending {
+		return AcceptResult{}, fmt.Errorf("inbox item is already %s: %w", it.Status, domain.ErrConflict)
+	} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return AcceptResult{}, err
+	}
+	destSpace, destPath, reason, parentUUID := dest.SpaceID, "", "", ""
+	if destSpace == "" {
+		destSpace = id
+	}
+	if dest.Path != nil {
+		if destPath, err = NormalizePath(*dest.Path); err != nil {
+			return AcceptResult{}, err
+		}
+	} else {
+		sug, err := s.bestSuggestion(ctx, s.suggestTargets(ctx, cfg), node.Name, node.UUID)
+		if err != nil {
+			return AcceptResult{}, err
+		}
+		if sug == nil {
+			return AcceptResult{}, fmt.Errorf("no destination given and no suggestion for %q: %w", node.Name, domain.ErrInvalid)
+		}
+		destSpace, destPath, reason, parentUUID = sug.SpaceID, sug.Path, sug.Reason, sug.ParentUUID
+	}
+	if _, in := within(cfg.Path, destPath); destSpace == id && in {
+		return AcceptResult{}, fmt.Errorf("the destination is inside the receiving folder: %w", domain.ErrInvalid)
+	}
+	if destSpace != id {
+		job, err := s.StartMove(ctx, id, CrossMoveRequest{Paths: []string{p}, DestSpaceID: destSpace, DestPath: destPath, Origin: domain.MoveOriginInbox})
+		if err != nil {
+			return AcceptResult{}, err
+		}
+		return AcceptResult{Job: &job}, nil
+	}
+	if parentUUID == "" && destPath != "" {
+		folder, err := folderNode(ctx, ns, destPath)
+		if err != nil {
+			return AcceptResult{}, fmt.Errorf("destination folder %q: %w", destPath, err)
+		}
+		parentUUID = folder.UUID
+	}
+	var from string
+	if node.ParentID != nil {
+		if ps, err := ns.GetNodes(ctx, []int64{*node.ParentID}); err == nil && len(ps) == 1 {
+			from = ps[0].UUID
+		}
+	}
+	res, err := s.moveFree(ctx, id, MoveRequest{Path: p, ParentPath: &destPath, Origin: domain.MoveOriginInbox})
+	if err != nil {
+		return AcceptResult{}, err
+	}
+	now := s.cfg.Now().UTC()
+	it := domain.InboxItem{NodeUUID: nodeUUID, Status: domain.InboxAccepted, FromParent: from, SuggestedParent: parentUUID, Reason: reason, DecidedAt: &now}
+	if err := ns.AddInboxItem(ctx, nodeUUID, domain.InboxSourceUpload, now); err == nil {
+		err = ns.UpdateInboxItem(ctx, it)
+	} else {
+		s.cfg.Log.Warn("cannot record the acceptance of an inbox item", "space_id", id, "node", nodeUUID, "err", err)
+	}
+	return AcceptResult{Move: &res}, nil
+}
+
+// DismissInbox marks an entry as dismissed: it stays where it is and leaves the inbox. Dismissing a dismissed
+// entry is a no-op.
 func (s *Service) DismissInbox(ctx context.Context, id, nodeUUID string) error {
-	_, ns, err := s.trashStore(ctx, id)
+	_, ns, _, _, err := s.inboxEntry(ctx, id, nodeUUID)
 	if err != nil {
 		return err
 	}
 	it, err := ns.GetInboxItem(ctx, nodeUUID)
-	if err != nil {
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
 	switch it.Status {
@@ -369,19 +488,38 @@ func (s *Service) DismissInbox(ctx context.Context, id, nodeUUID string) error {
 		return fmt.Errorf("inbox item is already accepted: %w", domain.ErrConflict)
 	}
 	now := s.cfg.Now().UTC()
-	it.Status, it.DecidedAt = domain.InboxDismissed, &now
-	return ns.UpdateInboxItem(ctx, it)
+	if err := ns.AddInboxItem(ctx, nodeUUID, domain.InboxSourceUpload, now); err != nil {
+		return err
+	}
+	return ns.UpdateInboxItem(ctx, domain.InboxItem{NodeUUID: nodeUUID, Status: domain.InboxDismissed, DecidedAt: &now})
 }
 
-// UndoInbox reverts a decision: an accepted file is moved back to the folder it
-// came from (a taken name gets a suffix) and a dismissed one returns to the
-// inbox; both become pending again. domain.ErrConflict for a pending item.
+// UndoInbox reverts a decision: an accepted file is moved back to the folder it came from (a taken name gets a
+// suffix) and a dismissed one returns to the inbox; both become pending again. domain.ErrConflict for a pending
+// entry. An entry accepted to another space cannot be undone (it is no longer in this space).
 func (s *Service) UndoInbox(ctx context.Context, id, nodeUUID string) (MoveResult, error) {
+	cfg, err := s.receivingConfig(ctx)
+	if err != nil {
+		return MoveResult{}, err
+	}
+	if !cfg.Enabled {
+		return MoveResult{}, domain.ErrReceivingDisabled
+	}
+	if id != cfg.SpaceID {
+		return MoveResult{}, fmt.Errorf("the item is not in the receiving folder: %w", domain.ErrNotFound)
+	}
 	_, ns, err := s.trashStore(ctx, id)
 	if err != nil {
 		return MoveResult{}, err
 	}
-	it, node, p, err := s.inboxFile(ctx, ns, nodeUUID)
+	it, err := ns.GetInboxItem(ctx, nodeUUID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return MoveResult{}, fmt.Errorf("inbox item is still pending, nothing to undo: %w", domain.ErrConflict)
+		}
+		return MoveResult{}, err
+	}
+	node, p, err := ns.NodeByUUID(ctx, nodeUUID)
 	if err != nil {
 		return MoveResult{}, err
 	}
@@ -393,21 +531,11 @@ func (s *Service) UndoInbox(ctx context.Context, id, nodeUUID string) (MoveResul
 		if err != nil {
 			return MoveResult{}, err
 		}
-		dest, ok := "", it.FromParent == root.UUID
-		if !ok {
-			folders, err := ns.ListFolders(ctx)
-			if err != nil {
-				return MoveResult{}, err
+		dest := ""
+		if it.FromParent != root.UUID {
+			if _, dest, err = ns.NodeByUUID(ctx, it.FromParent); err != nil {
+				return MoveResult{}, fmt.Errorf("the folder the file came from no longer exists: %w", domain.ErrNotFound)
 			}
-			for _, f := range folders {
-				if f.UUID == it.FromParent {
-					dest, ok = f.Path, true
-					break
-				}
-			}
-		}
-		if !ok {
-			return MoveResult{}, fmt.Errorf("the folder the file came from no longer exists: %w", domain.ErrNotFound)
 		}
 		if res, err = s.moveFree(ctx, id, MoveRequest{Path: p, ParentPath: &dest, noJournal: true}); err != nil {
 			return MoveResult{}, err
