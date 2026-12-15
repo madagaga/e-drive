@@ -99,6 +99,10 @@ func (d *SpaceDB) photoClauseFor(ctx context.Context, f domain.PhotoFilter, with
 	if f.Camera != "" {
 		c.add("TRIM(COALESCE(m.camera_make, '') || ' ' || COALESCE(m.camera_model, '')) = ?", f.Camera)
 	}
+	// A free-text search: every word is a prefix of a word of the name (FTS index) or a part of the camera.
+	for _, w := range searchWords(f.Text) {
+		c.add("(n.id IN (SELECT rowid FROM nodes_fts WHERE nodes_fts MATCH ?) OR (COALESCE(m.camera_make, '') || ' ' || COALESCE(m.camera_model, '')) LIKE ?)", `"`+w+`"*`, "%"+w+"%")
+	}
 	if f.From != nil {
 		c.add("m.taken_at >= ?", f.From.UnixNano())
 	}

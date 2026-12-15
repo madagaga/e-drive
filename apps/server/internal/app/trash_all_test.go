@@ -56,7 +56,7 @@ func TestUnifiedTrashMergesSpacesInDateOrderWithPagination(t *testing.T) {
 	f2 := trashAt(t, core, setNow, 50, s1.ID, "/f2.txt")
 	g2 := trashAt(t, core, setNow, 50, s2.ID, "/g2.txt")
 
-	page, err := core.Spaces.ListAllTrash(ctx, "", "", 0)
+	page, err := core.Spaces.ListAllTrash(ctx, "", "", 0, "")
 	if err != nil || len(page.Items) != 6 || page.Next != "" || len(page.Skipped) != 0 {
 		t.Fatalf("full page: %+v, %v", page, err)
 	}
@@ -82,7 +82,7 @@ func TestUnifiedTrashMergesSpacesInDateOrderWithPagination(t *testing.T) {
 			if pages > 20 {
 				t.Fatalf("limit %d: does not terminate", size)
 			}
-			p, err := core.Spaces.ListAllTrash(ctx, "", cursor, size)
+			p, err := core.Spaces.ListAllTrash(ctx, "", cursor, size, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,14 +102,14 @@ func TestUnifiedTrashMergesSpacesInDateOrderWithPagination(t *testing.T) {
 	}
 
 	// A space filter, and an invalid cursor.
-	p, err := core.Spaces.ListAllTrash(ctx, s2.ID, "", 0)
+	p, err := core.Spaces.ListAllTrash(ctx, s2.ID, "", 0, "")
 	if err != nil || len(p.Items) != 3 || p.Items[0].SpaceID != s2.ID {
 		t.Fatalf("filter: %+v, %v", p, err)
 	}
-	if _, err := core.Spaces.ListAllTrash(ctx, "", "garbage!", 0); err == nil {
+	if _, err := core.Spaces.ListAllTrash(ctx, "", "garbage!", 0, ""); err == nil {
 		t.Fatal("invalid cursor must fail")
 	}
-	if _, err := core.Spaces.ListAllTrash(ctx, "nope", "", 0); err == nil {
+	if _, err := core.Spaces.ListAllTrash(ctx, "nope", "", 0, ""); err == nil {
 		t.Fatal("unknown space must fail")
 	}
 
@@ -117,7 +117,7 @@ func TestUnifiedTrashMergesSpacesInDateOrderWithPagination(t *testing.T) {
 	if err := core.Store.SetSpaceStatus(ctx, s2.ID, domain.SpaceOffline); err != nil {
 		t.Fatal(err)
 	}
-	p, err = core.Spaces.ListAllTrash(ctx, "", "", 0)
+	p, err = core.Spaces.ListAllTrash(ctx, "", "", 0, "")
 	if err != nil || len(p.Items) != 3 || len(p.Skipped) != 1 || p.Skipped[0].SpaceID != s2.ID || p.Skipped[0].Reason != domain.SpaceOffline {
 		t.Fatalf("offline: %+v, %v", p, err)
 	}
@@ -148,7 +148,7 @@ func TestUnifiedTrashBulkRestoreAndPurgeReportPartialFailures(t *testing.T) {
 	if err != nil || len(failed) != 1 || failed[0].TrashID != f0.ID {
 		t.Fatalf("purge: %+v, %v", failed, err)
 	}
-	if p, _ := core.Spaces.ListAllTrash(ctx, "", "", 0); len(p.Items) != 0 {
+	if p, _ := core.Spaces.ListAllTrash(ctx, "", "", 0, ""); len(p.Items) != 0 {
 		t.Fatalf("trash not empty: %+v", p.Items)
 	}
 
@@ -173,7 +173,7 @@ func TestUnifiedTrashEmptyAllAndOneSpace(t *testing.T) {
 	if err != nil || res.Purged != 2 || len(res.Failed) != 0 {
 		t.Fatalf("one space: %+v, %v", res, err)
 	}
-	if p, _ := core.Spaces.ListAllTrash(ctx, "", "", 0); len(p.Items) != 2 || p.Items[0].SpaceID != s2.ID {
+	if p, _ := core.Spaces.ListAllTrash(ctx, "", "", 0, ""); len(p.Items) != 2 || p.Items[0].SpaceID != s2.ID {
 		t.Fatalf("after emptying one space: %+v", p.Items)
 	}
 
@@ -191,7 +191,7 @@ func TestUnifiedTrashEmptyAllAndOneSpace(t *testing.T) {
 	if err != nil || res.Purged != 2 || len(res.Skipped) != 0 {
 		t.Fatalf("all: %+v, %v", res, err)
 	}
-	if p, _ := core.Spaces.ListAllTrash(ctx, "", "", 0); len(p.Items) != 0 {
+	if p, _ := core.Spaces.ListAllTrash(ctx, "", "", 0, ""); len(p.Items) != 0 {
 		t.Fatalf("still items: %+v", p.Items)
 	}
 }
@@ -225,6 +225,9 @@ func TestUnifiedTrashRoutesOverHTTP(t *testing.T) {
 	if c != 200 || len(items) != 1 || out["next_cursor"] == "" {
 		t.Fatalf("list: %d %v", c, out)
 	}
+	if c, out := do("GET", "/api/trash?q=f0", ""); c != 200 || len(out["items"].([]any)) != 1 || out["items"].([]any)[0].(map[string]any)["id"] != f0.ID {
+		t.Fatalf("filtered list: %d %v", c, out)
+	}
 	first := items[0].(map[string]any)
 	if first["id"] != g0.ID || first["space_id"] != s2.ID || first["space_name"] != "second" {
 		t.Fatalf("first item: %v", first)
@@ -247,5 +250,55 @@ func TestUnifiedTrashRoutesOverHTTP(t *testing.T) {
 	}
 	if c, out = do("POST", "/api/trash/empty", ``); c != 200 || out["purged"] != float64(0) {
 		t.Fatalf("empty all, no body: %d %v", c, out)
+	}
+}
+
+func TestUnifiedTrashTextFilter(t *testing.T) {
+	ctx := context.Background()
+	core, s1, s2, _, _, setNow := unifiedEnv(t)
+	f0 := trashAt(t, core, setNow, 10, s1.ID, "/f0.txt")
+	trashAt(t, core, setNow, 20, s2.ID, "/g0.txt")
+	f1 := trashAt(t, core, setNow, 30, s1.ID, "/f1.txt")
+	g1 := trashAt(t, core, setNow, 40, s2.ID, "/g1.txt")
+
+	ids := func(p space.TrashPage) []string {
+		var out []string
+		for _, e := range p.Items {
+			out = append(out, e.Item.ID)
+		}
+		return out
+	}
+	p, err := core.Spaces.ListAllTrash(ctx, "", "", 0, "F")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(p), []string{f1.ID, f0.ID}; strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("q=F = %v; want %v", got, want)
+	}
+	// Words combine with AND and match inside the name; the space filter still applies.
+	if p, _ = core.Spaces.ListAllTrash(ctx, "", "", 0, "g1 txt"); strings.Join(ids(p), ",") != g1.ID {
+		t.Errorf("q=g1 txt = %v", ids(p))
+	}
+	if p, _ = core.Spaces.ListAllTrash(ctx, s1.ID, "", 0, "g"); len(p.Items) != 0 {
+		t.Errorf("q=g in space 1 = %v", ids(p))
+	}
+	if p, _ = core.Spaces.ListAllTrash(ctx, "", "", 0, "zzz"); len(p.Items) != 0 || p.Next != "" {
+		t.Errorf("q=zzz = %v", ids(p))
+	}
+	// A filtered page keeps paging: one item per page, in order, nothing lost.
+	var got []string
+	cursor := ""
+	for range 5 {
+		p, err := core.Spaces.ListAllTrash(ctx, "", cursor, 1, "txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, ids(p)...)
+		if cursor = p.Next; cursor == "" {
+			break
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("paged q=txt = %v; want 4 items", got)
 	}
 }

@@ -429,6 +429,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: q
+          in: query
+          description: |
+            Keeps only the items whose name contains every word of this text (case-insensitive; words are the runs of
+            letters and digits). The paging and the order do not change.
+          schema:
+            type: string
+            maxLength: 256
         - name: cursor
           in: query
           description: The `next_cursor` of the previous page.
@@ -588,6 +596,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: path
+          in: query
+          description: |
+            Restrict the search to this folder of `space` (logical path, `/` for the root of the space) and its
+            subfolders. Needs `space` (`400` without it); `404` when the folder does not exist. The scope is resolved
+            in the index (a folder subtree), not by filtering the hits afterwards.
+          schema:
+            type: string
         - name: limit
           in: query
           description: Maximum number of items (default 50, at most 200).
@@ -598,10 +614,10 @@ paths:
             default: 50
         - name: kind
           in: query
-          description: Restrict the type of the results (default any). Pictures, videos and folders are matched by name only.
+          description: Restrict the type of the results (default any). Pictures, videos and folders are matched by name only. `media` is pictures and videos together (what Photos shows).
           schema:
             type: string
-            enum: [documents, images, videos, folders]
+            enum: [documents, images, videos, folders, media]
         - name: content
           in: query
           description: Set to `false` to search the names only (default `true`).
@@ -671,6 +687,7 @@ paths:
         - $ref: "#/components/parameters/PhotosFavorite"
         - $ref: "#/components/parameters/PhotosKind"
         - $ref: "#/components/parameters/PhotosCamera"
+        - $ref: "#/components/parameters/PhotosText"
         - $ref: "#/components/parameters/PhotosAlbum"
         - $ref: "#/components/parameters/PhotosFrom"
         - $ref: "#/components/parameters/PhotosTo"
@@ -731,6 +748,7 @@ paths:
         - $ref: "#/components/parameters/PhotosFavorite"
         - $ref: "#/components/parameters/PhotosKind"
         - $ref: "#/components/parameters/PhotosCamera"
+        - $ref: "#/components/parameters/PhotosText"
         - $ref: "#/components/parameters/PhotosAlbum"
         - $ref: "#/components/parameters/PhotosFrom"
         - $ref: "#/components/parameters/PhotosTo"
@@ -5372,6 +5390,16 @@ components:
       schema:
         type: string
         examples: ["Canon EOS R"]
+    PhotosText:
+      name: q
+      in: query
+      description: |
+        A search: keeps only the media whose name or camera matches every word of this text. A word of the name
+        matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
+        anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+      schema:
+        type: string
+        maxLength: 256
     PhotosAlbum:
       name: album
       in: query

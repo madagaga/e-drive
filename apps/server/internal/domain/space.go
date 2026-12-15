@@ -264,8 +264,9 @@ type TrashStore interface {
 	// ListTrash returns the items, most recently trashed first.
 	ListTrash(ctx context.Context) ([]TrashItem, error)
 	// ListTrashPage returns at most limit items in the order of ListTrash (trashed_at desc, id asc), starting
-	// after the cursor (nil: from the beginning).
-	ListTrashPage(ctx context.Context, after *TrashCursor, limit int) ([]TrashItem, error)
+	// after the cursor (nil: from the beginning). A non-empty text keeps only the items whose name contains every
+	// word of it (case-insensitive).
+	ListTrashPage(ctx context.Context, after *TrashCursor, limit int, text string) ([]TrashItem, error)
 	// ListExpiredTrash returns the items whose PurgeAfter is not after now.
 	ListExpiredTrash(ctx context.Context, now time.Time) ([]TrashItem, error)
 	DeleteTrash(ctx context.Context, id string) error // ErrNotFound

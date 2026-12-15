@@ -27,6 +27,7 @@ import NodeThumb from '../components/NodeThumb.vue'
 import { markDuplicatesSeen, noteGroupResolved, refreshDuplicates, useDuplicates } from '../composables/useDuplicates'
 import { useSpaces } from '../composables/useSpaces'
 import { pushToast } from '../composables/useToasts'
+import { t as ts } from '../i18n/drive'
 import { t } from '../i18n/duplicates'
 import {
   batchPreviewText,
@@ -51,7 +52,8 @@ import {
 import { formatDateTime, formatSize } from '../lib/format'
 import { keepReason } from '../lib/serverReasons'
 import { hiddenUrl } from '../router/routes'
-import { onLinkClick } from '../router/useRoute'
+import { matchesText, normalizeQuery, queryParam } from '../lib/search'
+import { onLinkClick, useRoute } from '../router/useRoute'
 
 // Exact copies and similar pictures, group by group: a list of groups on the left, the side-by-side comparison of
 // the selected one on the right. The suggested original is pre-selected; nothing happens until a button is pressed,
@@ -88,8 +90,12 @@ const thumbs = computed(() => {
   }
   return m
 })
-const selected = computed(() => groups.value.find((g) => g.id === selectedId.value) ?? groups.value[0] ?? null)
-const selectedIndex = computed(() => (selected.value ? groups.value.findIndex((g) => g.id === selected.value?.id) : -1))
+// The header search box filters the loaded groups by the names and paths of their members.
+const { search } = useRoute()
+const text = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? ''))
+const listed = computed(() => (text.value === '' ? groups.value : groups.value.filter((g) => matchesText(text.value, groupName(g), ...g.members.map((m) => m.path)))))
+const selected = computed(() => listed.value.find((g) => g.id === selectedId.value) ?? listed.value[0] ?? null)
+const selectedIndex = computed(() => (selected.value ? listed.value.findIndex((g) => g.id === selected.value?.id) : -1))
 const keep = computed<ReadonlySet<string>>(() => {
   const g = selected.value
   return g ? (choices.value.get(g.id) ?? initialKeep(g)) : new Set()
@@ -147,7 +153,7 @@ function setChoice(key: string): void {
 }
 
 function go(delta: number): void {
-  const g = groups.value[selectedIndex.value + delta]
+  const g = listed.value[selectedIndex.value + delta]
   if (g) selectedId.value = g.id
 }
 
@@ -337,13 +343,17 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
         <div v-else-if="loading && groups.length === 0" class="state" aria-busy="true">
           <Icon name="refresh" :size="24" class="spin" />
         </div>
+        <div v-else-if="groups.length > 0 && listed.length === 0" class="state">
+          <Icon name="search" :size="36" />
+          <p class="big">{{ ts('search.noMatches', { query: text }) }}</p>
+        </div>
         <div v-else-if="groups.length === 0" class="state">
           <Icon name="copy" :size="36" />
           <p class="big">{{ analysing ? t('duplicates.stillLooking') : t('duplicates.nothingToReview') }}</p>
           <p v-if="tab === 'similar'">{{ t('duplicates.similarHint') }}</p>
         </div>
         <ul v-else class="groups" :aria-label="t('duplicates.groupsAria')">
-          <li v-for="g in groups" :key="g.id">
+          <li v-for="g in listed" :key="g.id">
             <button type="button" class="grp" :class="{ sel: selected?.id === g.id }" :aria-current="selected?.id === g.id ? 'true' : undefined" @click="selectedId = g.id">
               <span class="gthumb" aria-hidden="true">
                 <NodeThumb v-if="thumbs.get(g.id)" :space-id="thumbs.get(g.id)!.space_id" :node-id="thumbs.get(g.id)!.id" :media="thumbs.get(g.id)!.media!" />
@@ -368,8 +378,8 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
             <span class="dsub">
               {{
                 selected.similarity !== null
-                  ? t('duplicates.groupSimilar', { n: selectedIndex + 1, total, pct: selected.similarity })
-                  : t('duplicates.groupIdentical', { n: selectedIndex + 1, total })
+                  ? t('duplicates.groupSimilar', { n: selectedIndex + 1, total: text !== '' ? listed.length : total, pct: selected.similarity })
+                  : t('duplicates.groupIdentical', { n: selectedIndex + 1, total: text !== '' ? listed.length : total })
               }}
             </span>
             <h2>{{ t(selected.kind === 'exact' ? 'duplicates.titleCopies' : 'duplicates.titleVersions', { name: groupName(selected), count: selected.members.length }) }}</h2>
@@ -377,7 +387,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
           <button type="button" class="icon-btn bordered" :aria-label="t('duplicates.prev')" :disabled="selectedIndex <= 0" @click="go(-1)">
             <Icon name="chevronLeft" :size="18" />
           </button>
-          <button type="button" class="icon-btn bordered" :aria-label="t('duplicates.next')" :disabled="selectedIndex >= groups.length - 1" @click="go(1)">
+          <button type="button" class="icon-btn bordered" :aria-label="t('duplicates.next')" :disabled="selectedIndex >= listed.length - 1" @click="go(1)">
             <Icon name="chevronRight" :size="18" />
           </button>
         </div>

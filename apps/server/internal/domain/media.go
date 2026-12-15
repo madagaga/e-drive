@@ -256,6 +256,8 @@ type PhotoFilter struct {
 	Kind string
 	// Camera keeps only the media of that camera, as CameraName builds it ("Make Model").
 	Camera string
+	// Text keeps only the media whose name (every word a prefix) or camera matches every word of this free text.
+	Text string
 	// From and To bound the capture time: From <= taken_at < To. Either may be nil.
 	From, To *time.Time
 	// OnlyUUIDs, when not nil, keeps only the nodes with these uuids (the members of an album); an empty

@@ -10,7 +10,7 @@ import VirtualGrid from '../components/VirtualGrid.vue'
 import { pushToast } from '../composables/useToasts'
 import { useSpaces } from '../composables/useSpaces'
 import { daysUntil, formatDateTime, formatSize } from '../lib/format'
-import { queryParam } from '../lib/search'
+import { normalizeQuery, queryParam } from '../lib/search'
 import { afterBatch, appendUnique, pruneSelection, skippedNames, toggleAll, toggleSelected, toRefs, trashKey } from '../lib/trash'
 import { t } from '../i18n/drive'
 import { trashUrl } from '../router/routes'
@@ -27,6 +27,8 @@ const { byId, spaces } = useSpaces()
 
 const filter = computed(() => queryParam(search.value, 'space') ?? '')
 const filterName = computed(() => byId.value.get(filter.value)?.name ?? '')
+// The header search box filters the list by name, through ?q= (the server does the matching).
+const text = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? ''))
 
 const scrollEl = ref<HTMLElement | null>(null)
 const items = shallowRef<TrashEntry[]>([])
@@ -51,7 +53,7 @@ async function load(reset: boolean): Promise<void> {
     selected.value = new Set()
   }
   try {
-    const page = await listAllTrash({ space: filter.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: PAGE }, mine.signal)
+    const page = await listAllTrash({ space: filter.value || undefined, q: text.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: PAGE }, mine.signal)
     if (mine.signal.aborted) return
     items.value = reset ? page.items : appendUnique(items.value, page.items)
     cursor.value = page.next_cursor || null
@@ -65,11 +67,11 @@ async function load(reset: boolean): Promise<void> {
   }
 }
 
-watch(filter, () => void load(true), { immediate: true })
+watch([filter, text], () => void load(true), { immediate: true })
 onBeforeUnmount(() => ctrl?.abort())
 
 function setFilter(id: string): void {
-  navigate(trashUrl(id || undefined), { replace: true })
+  navigate(trashUrl(id || undefined, text.value), { replace: true })
 }
 
 function purgeLabel(it: TrashEntry): string {
@@ -132,7 +134,7 @@ async function empty(): Promise<void> {
           <option value="">{{ t('trash.allSpaces') }}</option>
           <option v-for="s in spaces" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
-        <button type="button" class="btn btn-danger" :disabled="items.length === 0 || busy" @click="confirming = 'empty'">
+        <button type="button" class="btn btn-danger" :disabled="items.length === 0 || busy || text !== ''" :title="text !== '' ? t('trash.emptyFiltered') : undefined" @click="confirming = 'empty'">
           <Icon name="trash" :size="16" />{{ t('trash.empty') }}
         </button>
       </div>
@@ -166,7 +168,7 @@ async function empty(): Promise<void> {
     </div>
     <div v-else-if="items.length === 0" class="state">
       <Icon name="trash" :size="40" />
-      <p class="big">{{ t('trash.isEmpty') }}</p>
+      <p class="big">{{ text !== '' ? t('search.noMatches', { query: text }) : t('trash.isEmpty') }}</p>
     </div>
     <template v-else>
       <VirtualGrid class="list" :items="items" :item-key="trashKey" :scroller="scrollEl" :row-height="ROW" :columns="1">

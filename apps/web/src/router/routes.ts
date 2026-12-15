@@ -130,15 +130,37 @@ export function remoteUrl(diskId: string, path = ''): string {
   return `/r/${encodeURIComponent(diskId)}${tail ? `/${tail}` : ''}`
 }
 
-/** The unified trash, optionally filtered on one space. */
-export function trashUrl(spaceId?: string): string {
-  return spaceId ? `/trash?space=${encodeURIComponent(spaceId)}` : '/trash'
+/** The unified trash, optionally filtered on one space and by name (q, set by the header search box). */
+export function trashUrl(spaceId?: string, q?: string): string {
+  const p = new URLSearchParams()
+  if (spaceId) p.set('space', spaceId)
+  if (q) p.set('q', q)
+  const qs = p.toString().replace(/\+/g, '%20')
+  return qs ? `/trash?${qs}` : '/trash'
 }
 
-/** Search results page; an empty query gives the bare /search page. */
-export function searchUrl(q: string, kind?: string): string {
-  if (q === '') return '/search'
-  return `/search?q=${encodeURIComponent(q)}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`
+/** A folder of a space that a search is restricted to (the folder and its subfolders). */
+export interface SearchFolder {
+  spaceId: string
+  /** Path of the folder in the space; '/' (or empty) for the whole space. */
+  path: string
+}
+
+/**
+ * Search results page; an empty query gives the bare /search page (with its scope, if any).
+ *   /search?q=rep&kind=images&space=S&path=/Docs
+ */
+export function searchUrl(q: string, kind?: string, scope?: SearchFolder): string {
+  const p = new URLSearchParams()
+  if (q !== '') p.set('q', q)
+  if (q !== '' && kind) p.set('kind', kind)
+  if (scope?.spaceId) {
+    p.set('space', scope.spaceId)
+    const path = normalizePath(scope.path)
+    if (path !== '/') p.set('path', path)
+  }
+  const qs = p.toString().replace(/\+/g, '%20')
+  return qs ? `/search?${qs}` : '/search'
 }
 
 export function favoritesUrl(): string {
