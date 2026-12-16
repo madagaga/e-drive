@@ -5,6 +5,39 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-16
+
+Can be installed from Settings > System as a binary-only update when you run the 0.2.1 image. The database gains a
+table for background tasks: to go back to 0.2.x, restore the database copy taken before the update (see
+`docs/upgrading.md`).
+
+### Activity
+
+- Long actions run as background tasks: applying the duplicate suggestions, and restoring, deleting or emptying many
+  trash items at once. An Activity panel next to the uploads shows their progress, lets you cancel them, and offers
+  Undo when they are done. You can leave the page while they run.
+- A task that a restart interrupts is marked as interrupted; what it already moved stays in the trash.
+
+### Search
+
+- The search box follows the page you are on: the current folder and its subfolders in the Drive (with a button to
+  search all spaces), pictures and videos in Photos, the Trash, and the lists of Favourites, Shared links, Duplicates
+  and Albums. The search is kept in the address, so reloading or going back keeps it.
+
+### To sort
+
+- Upload files and folders straight into To sort, with buttons or by dropping them on the page.
+
+### Performance
+
+- Moving files to the trash, or between spaces, when they are on another disk than e-drive's data copies them in
+  large blocks (about 5 times faster), and lets the kernel copy them when both are on the same disk.
+
+### API
+
+- `POST /api/duplicates/apply-suggestions` (except `dry_run`) and `POST /api/trash/restore`, `/purge` and `/empty`
+  now start a background task and answer `202` with it. Follow it with `GET /api/jobs/{id}`.
+
 ## [0.2.1] - 2026-12-15
 
 **Pull the new image** (`docker compose pull && docker compose up -d`): this release fixes the image itself, so it is
