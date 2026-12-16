@@ -22,7 +22,7 @@ const (
 	DefaultTrashPage = 200
 	MaxTrashPage     = 1000
 	// MaxTrashBatch is the maximum number of items of a bulk restore or purge.
-	MaxTrashBatch = 1000
+	MaxTrashBatch = 5000
 )
 
 // TrashEntry is a trash item with the space it belongs to.
@@ -229,13 +229,26 @@ func (s *Service) eachTrashItem(ctx context.Context, refs []TrashRef, f func(Tra
 // EmptyAllTrash permanently deletes the whole trash of every active space, or of spaceID only. Spaces that are
 // not active are reported as skipped, like in ListAllTrash.
 func (s *Service) EmptyAllTrash(ctx context.Context, spaceID string) (EmptyAllResult, error) {
+	return s.EmptyAllTrashProgress(ctx, spaceID, BulkProgress{})
+}
+
+// BulkProgress observes a long bulk operation of the trash; both callbacks are optional.
+type BulkProgress struct {
+	// Total is called, once per space, with the items and bytes about to be processed.
+	Total func(items int, bytes int64)
+	// Item is called after each item with its size.
+	Item func(size int64)
+}
+
+// EmptyAllTrashProgress is EmptyAllTrash that reports its progress.
+func (s *Service) EmptyAllTrashProgress(ctx context.Context, spaceID string, p BulkProgress) (EmptyAllResult, error) {
 	active, skipped, err := s.trashSpaces(ctx, spaceID)
 	if err != nil {
 		return EmptyAllResult{}, err
 	}
 	res := EmptyAllResult{Skipped: skipped}
 	for _, sp := range active {
-		n, err := s.EmptyTrash(ctx, sp.ID)
+		n, err := s.emptyTrash(ctx, sp.ID, p)
 		res.Purged += n
 		if err != nil {
 			if cerr := ctx.Err(); cerr != nil {

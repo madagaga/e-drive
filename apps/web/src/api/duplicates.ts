@@ -1,4 +1,5 @@
 import { request } from './client'
+import type { Job } from './jobs'
 import type { Schemas } from './schema'
 
 export type DuplicateKind = Schemas['DuplicateGroup']['kind']
@@ -59,13 +60,21 @@ export function dismissDuplicates(groupId: string): Promise<void> {
   return request<void>(`/api/duplicates/${encodeURIComponent(groupId)}/dismiss`, { method: 'POST' })
 }
 
-/** Applies the suggested choice to the exact groups; with dryRun it only counts what would be done. */
-export function applySuggestions(opts: { type?: DuplicateType; space?: string; dryRun?: boolean; limit?: number }): Promise<BatchResult> {
-  const json: Record<string, unknown> = { dry_run: opts.dryRun ?? false }
+function suggestionsBody(opts: { type?: DuplicateType; space?: string }, dryRun: boolean): Record<string, unknown> {
+  const json: Record<string, unknown> = { dry_run: dryRun }
   if (opts.type && opts.type !== 'all') json.type = opts.type
   if (opts.space) json.space = opts.space
-  if (opts.limit) json.limit = opts.limit
-  return request<BatchResult>('/api/duplicates/apply-suggestions', { method: 'POST', json })
+  return json
+}
+
+/** Counts what applying the suggested choice to the exact groups would do. */
+export function previewSuggestions(opts: { type?: DuplicateType; space?: string }): Promise<BatchResult> {
+  return request<BatchResult>('/api/duplicates/apply-suggestions', { method: 'POST', json: suggestionsBody(opts, true) })
+}
+
+/** Starts the background job that applies the suggested choice to every matching exact group. */
+export function applySuggestions(opts: { type?: DuplicateType; space?: string }): Promise<Job> {
+  return request<Job>('/api/duplicates/apply-suggestions', { method: 'POST', json: suggestionsBody(opts, false) })
 }
 
 type FlagAction = 'mask' | 'unmask' | 'archive' | 'unarchive'

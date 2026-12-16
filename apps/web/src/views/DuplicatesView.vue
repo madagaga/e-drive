@@ -8,6 +8,7 @@ import {
   trashDuplicateGroup,
   listDuplicates,
   maskNodes,
+  previewSuggestions,
   unarchiveNodes,
   unmaskNodes,
   type BatchResult,
@@ -24,6 +25,7 @@ import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import InfiniteLoader from '../components/InfiniteLoader.vue'
 import NodeThumb from '../components/NodeThumb.vue'
+import { onJobFinished, trackJob } from '../composables/useJobs'
 import { markDuplicatesSeen, noteGroupResolved, refreshDuplicates, useDuplicates } from '../composables/useDuplicates'
 import { useSpaces } from '../composables/useSpaces'
 import { pushToast } from '../composables/useToasts'
@@ -144,7 +146,17 @@ watch([tab, type, spaceFilter], () => {
 })
 // Whoever looks at the page has seen the groups that exist.
 watch(() => summary.value?.groups, (n) => n !== undefined && markDuplicatesSeen(n), { immediate: true })
-onBeforeUnmount(() => ctrl?.abort())
+// A job that moves files to or from the trash changes the groups (the Activity panel follows it).
+const offJobs = onJobFinished((job) => {
+  if (job.kind === 'duplicates.apply' || job.kind.startsWith('trash.')) {
+    void load(true)
+    void refreshDuplicates()
+  }
+})
+onBeforeUnmount(() => {
+  ctrl?.abort()
+  offJobs()
+})
 
 function setChoice(key: string): void {
   const g = selected.value
@@ -251,7 +263,7 @@ function flagDiscarded(kind: 'hide' | 'archive'): Promise<void> {
 
 async function openBatch(): Promise<void> {
   await run(async () => {
-    const preview = await applySuggestions({ type: type.value, space: spaceFilter.value || undefined, dryRun: true })
+    const preview = await previewSuggestions({ type: type.value, space: spaceFilter.value || undefined })
     if (preview.groups === 0) {
       pushToast(t('duplicates.noExactGroup'))
       return
@@ -260,25 +272,10 @@ async function openBatch(): Promise<void> {
   })
 }
 
+// Every matching group is handled by one background job: the Activity panel shows its progress, and its end comes with a
+// toast (Undo restores what it trashed). The user can leave the page meanwhile.
 async function applyBatch(): Promise<void> {
-  const trashed: TrashedCopy[] = []
-  let failed = 0
-  try {
-    for (;;) {
-      const r = await applySuggestions({ type: type.value, space: spaceFilter.value || undefined, limit: 100 })
-      trashed.push(...r.trashed)
-      failed += r.failed
-      if (r.remaining === 0 || r.trashed.length === 0) break
-    }
-  } finally {
-    if (trashed.length > 0) {
-      const n = trashed.length
-      pushToast(t('duplicates.movedToTrash', { count: n }), { kind: 'success', timeout: 15000, action: { label: t('duplicates.undo'), run: () => undoTrash(trashed) } })
-    }
-    if (failed > 0) pushToast(t('duplicates.leftAlone', { count: failed }), { kind: 'error' })
-    await load(true)
-    void refreshDuplicates()
-  }
+  trackJob(await applySuggestions({ type: type.value, space: spaceFilter.value || undefined }))
 }
 
 function when(m: DuplicateMember): string {

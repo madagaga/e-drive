@@ -14,6 +14,7 @@ import type { IconName } from './icons'
 import SearchBox from './SearchBox.vue'
 import SidebarFooter from './SidebarFooter.vue'
 import SidebarNav from './SidebarNav.vue'
+import ActivityPanel from './ActivityPanel.vue'
 import UploadPanel from './UploadPanel.vue'
 import { getVersion } from '../api/client'
 import { t } from '../i18n/shell'
@@ -105,12 +106,26 @@ function themeIcon(): IconName {
       </main>
     </div>
 
-    <UploadPanel />
+    <div class="dock">
+      <ActivityPanel />
+      <UploadPanel />
+    </div>
     <ContextMenu v-if="menu" :menu="menu" @close="close" />
   </div>
 </template>
 
 <style scoped>
+/* The activity and upload panels share the bottom right corner, one above the other. */
+.dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
 .shell {
   display: flex;
   height: 100%;

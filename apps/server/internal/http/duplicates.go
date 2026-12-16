@@ -10,6 +10,7 @@ import (
 
 	"e-drive/internal/dedup"
 	"e-drive/internal/domain"
+	"e-drive/internal/jobs"
 )
 
 // DuplicatesService is what the HTTP layer needs from the duplicates service.
@@ -247,29 +248,35 @@ func (d Deps) dismissDuplicate(w nethttp.ResponseWriter, r *nethttp.Request) {
 	w.WriteHeader(nethttp.StatusNoContent)
 }
 
+// applySuggestions answers the preview (dry_run) at once; otherwise it starts a job that handles every matching
+// group, however many, in the background.
 func (d Deps) applySuggestions(w nethttp.ResponseWriter, r *nethttp.Request) {
 	var body struct {
 		Type   string `json:"type"`
 		Space  string `json:"space"`
 		DryRun bool   `json:"dry_run"`
-		Limit  int    `json:"limit"`
 	}
 	if !d.decode(w, r, &body, true) {
 		return
 	}
-	res, err := d.Duplicates.ApplySuggestions(r.Context(), dedup.BatchRequest{Type: body.Type, Space: body.Space, DryRun: body.DryRun, Limit: body.Limit})
+	if !body.DryRun {
+		if d.Jobs == nil {
+			d.fail(w, r, fmt.Errorf("background jobs are not available: %w", domain.ErrInvalid))
+			return
+		}
+		d.startJob(w, r, jobs.KindDuplicatesApply, jobs.ApplyParams{Type: body.Type, Space: body.Space})
+		return
+	}
+	res, err := d.Duplicates.ApplySuggestions(r.Context(), dedup.BatchRequest{Type: body.Type, Space: body.Space, DryRun: true})
 	if err != nil {
 		d.fail(w, r, err)
 		return
 	}
 	writeJSON(w, nethttp.StatusOK, struct {
-		Groups    int           `json:"groups"`
-		Files     int           `json:"files"`
-		Bytes     int64         `json:"bytes"`
-		Failed    int           `json:"failed"`
-		Remaining int           `json:"remaining"`
-		Trashed   []trashedJSON `json:"trashed"`
-	}{res.Groups, res.Files, res.Bytes, res.Failed, res.Remaining, toTrashedJSON(res.Trashed)})
+		Groups int   `json:"groups"`
+		Files  int   `json:"files"`
+		Bytes  int64 `json:"bytes"`
+	}{res.Groups, res.Files, res.Bytes})
 }
 
 // flagNodes handles mask, unmask, archive and unarchive: {"items": [{"space_id", "node_id"}]}. forget is true for

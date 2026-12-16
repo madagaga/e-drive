@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
-import { emptyAllTrash, listAllTrash, purgeTrashItems, restoreTrashItems, type SkippedSpace, type TrashEntry } from '../api/trash'
+import { startEmptyTrash, startTrashJobs } from '../api/jobs'
+import { listAllTrash, purgeTrashItems, restoreTrashItems, type SkippedSpace, type TrashEntry } from '../api/trash'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import InfiniteLoader from '../components/InfiniteLoader.vue'
 import VirtualGrid from '../components/VirtualGrid.vue'
+import { onJobFinished, trackJob } from '../composables/useJobs'
 import { pushToast } from '../composables/useToasts'
 import { useSpaces } from '../composables/useSpaces'
 import { daysUntil, formatDateTime, formatSize } from '../lib/format'
 import { normalizeQuery, queryParam } from '../lib/search'
-import { afterBatch, appendUnique, pruneSelection, skippedNames, toggleAll, toggleSelected, toRefs, trashKey } from '../lib/trash'
+import { SYNC_MAX, afterBatch, appendUnique, pruneSelection, skippedNames, toggleAll, toggleSelected, toRefs, trashKey } from '../lib/trash'
 import { t } from '../i18n/drive'
 import { trashUrl } from '../router/routes'
 import { useRoute } from '../router/useRoute'
@@ -68,7 +70,14 @@ async function load(reset: boolean): Promise<void> {
 }
 
 watch([filter, text], () => void load(true), { immediate: true })
-onBeforeUnmount(() => ctrl?.abort())
+// A job that changes the trash (this page started it, or another one did) ends: read the list again.
+const offJobs = onJobFinished((job) => {
+  if (job.kind.startsWith('trash.') || job.kind === 'duplicates.apply') void load(true)
+})
+onBeforeUnmount(() => {
+  ctrl?.abort()
+  offJobs()
+})
 
 function setFilter(id: string): void {
   navigate(trashUrl(id || undefined, text.value), { replace: true })
@@ -94,6 +103,19 @@ function toggleEvery(): void {
 // Runs a bulk operation on `targets`: what succeeded leaves the list, what failed stays and is reported.
 async function bulk(targets: TrashEntry[], op: typeof restoreTrashItems, doneKey: 'trash.restoredCount' | 'trash.purgedCount'): Promise<void> {
   if (busy.value || targets.length === 0) return
+  // Many items are a background job: the Activity panel follows it and the list reloads when it ends.
+  if (targets.length > SYNC_MAX) {
+    busy.value = true
+    try {
+      for (const job of await startTrashJobs(op === restoreTrashItems ? 'restore' : 'purge', toRefs(targets))) trackJob(job)
+      selected.value = new Set()
+    } catch (e) {
+      pushToast(describeError(e), { kind: 'error' })
+    } finally {
+      busy.value = false
+    }
+    return
+  }
   busy.value = true
   try {
     const res = await op(toRefs(targets))
@@ -115,10 +137,11 @@ async function purgeChosen(): Promise<void> {
 }
 
 async function empty(): Promise<void> {
-  const res = await emptyAllTrash(filter.value || undefined)
-  pushToast(t('trash.emptied', { count: res.purged }))
-  if (res.failed.length > 0) pushToast(t('trash.emptyFailed', { count: res.failed.length }), { kind: 'error' })
-  await load(true)
+  try {
+    trackJob(await startEmptyTrash(filter.value || undefined))
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  }
 }
 </script>
 

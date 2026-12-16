@@ -236,20 +236,60 @@ func TestUnifiedTrashRoutesOverHTTP(t *testing.T) {
 		t.Fatalf("limit=0: %d", c)
 	}
 
+	// The bulk operations are jobs: 202 with the job, then the outcome once it is done.
+	wait := func(job map[string]any) map[string]any {
+		t.Helper()
+		var j map[string]any
+		for range 500 {
+			_, j = do("GET", "/api/jobs/"+job["id"].(string), "")
+			if st := j["status"]; st != "queued" && st != "running" {
+				return j
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("job did not finish: %v", j)
+		return nil
+	}
 	c, out = do("POST", "/api/trash/restore", `{"items":[{"space_id":"`+s1.ID+`","trash_id":"`+f0.ID+`"},{"space_id":"`+s1.ID+`","trash_id":"zzz"}]}`)
-	failed, _ := out["failed"].([]any)
-	if c != 200 || out["done"] != float64(1) || len(failed) != 1 || !exists(root1, "f0.txt") {
+	if c != 202 || out["kind"] != "trash.restore" {
 		t.Fatalf("restore: %d %v", c, out)
+	}
+	j := wait(out)
+	res := j["result"].(map[string]any)
+	if j["status"] != "done" || res["done"] != float64(1) || res["failed"] != float64(1) || !exists(root1, "f0.txt") {
+		t.Fatalf("restore job: %v", j)
+	}
+	if fs := res["failures"].([]any); len(fs) != 1 || fs[0].(map[string]any)["code"] != "not_found" {
+		t.Fatalf("failures: %v", res["failures"])
+	}
+	if prog := j["progress"].(map[string]any); prog["done"] != float64(2) || prog["total"] != float64(2) {
+		t.Fatalf("progress: %v", prog)
 	}
 	if c, _ = do("POST", "/api/trash/purge", `{"items":[]}`); c != 400 {
 		t.Fatalf("empty purge: %d", c)
 	}
 	c, out = do("POST", "/api/trash/empty", `{"space_id":"`+s2.ID+`"}`)
-	if c != 200 || out["purged"] != float64(1) {
+	if c != 202 {
 		t.Fatalf("empty: %d %v", c, out)
 	}
-	if c, out = do("POST", "/api/trash/empty", ``); c != 200 || out["purged"] != float64(0) {
+	if j = wait(out); j["status"] != "done" || j["result"].(map[string]any)["done"] != float64(1) {
+		t.Fatalf("empty job: %v", j)
+	}
+	c, out = do("POST", "/api/trash/empty", ``)
+	if c != 202 {
 		t.Fatalf("empty all, no body: %d %v", c, out)
+	}
+	if j = wait(out); j["status"] != "done" || j["result"].(map[string]any)["done"] != float64(0) {
+		t.Fatalf("empty all job: %v", j)
+	}
+	if c, out = do("GET", "/api/jobs", ""); c != 200 || len(out["items"].([]any)) != 3 {
+		t.Fatalf("list jobs: %d %v", c, out)
+	}
+	if c, _ = do("GET", "/api/jobs/missing", ""); c != 404 {
+		t.Fatalf("missing job: %d", c)
+	}
+	if c, _ = do("POST", "/api/jobs/"+j["id"].(string)+"/cancel", ""); c != 409 {
+		t.Fatalf("cancel of a finished job: %d", c)
 	}
 }
 

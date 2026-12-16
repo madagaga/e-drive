@@ -216,6 +216,13 @@ type BatchRequest struct {
 	DryRun bool
 	// Limit bounds the groups handled by one call (default 100, at most 500); Remaining tells whether to call again.
 	Limit int
+	// Unlimited lifts the Limit: every matching group is handled by the one call (a background job).
+	Unlimited bool
+	// OnTotal, when set, is told once the number of matching groups and their reclaimable bytes.
+	OnTotal func(groups int, bytes int64)
+	// OnGroup, when set, is called after each group with the files it trashed (possibly none), the reclaimable
+	// bytes of the group (to advance a progress bar) and the number of files that failed.
+	OnGroup func(trashed []Trashed, bytes int64, failed int)
 }
 
 // BatchResult is the outcome (or, for a dry run, the preview) of ApplySuggestions.
@@ -253,6 +260,16 @@ func (s *Service) ApplySuggestions(ctx context.Context, req BatchRequest) (Batch
 		limit = 100
 	}
 	limit = min(limit, 500)
+	if req.Unlimited {
+		limit = len(matching)
+	}
+	if req.OnTotal != nil {
+		var bytes int64
+		for _, g := range matching[:min(limit, len(matching))] {
+			bytes += g.Reclaimable
+		}
+		req.OnTotal(min(limit, len(matching)), bytes)
+	}
 	o := newOpener(s)
 	for i, g := range matching {
 		if i >= limit {
@@ -267,6 +284,9 @@ func (s *Service) ApplySuggestions(ctx context.Context, req BatchRequest) (Batch
 			return res, err
 		}
 		if !ok {
+			if req.OnGroup != nil {
+				req.OnGroup(nil, g.Reclaimable, 0)
+			}
 			continue
 		}
 		res.Groups++
@@ -275,8 +295,13 @@ func (s *Service) ApplySuggestions(ctx context.Context, req BatchRequest) (Batch
 		res.Files += len(r.Trashed)
 		res.Bytes += r.FreedBytes
 		res.Failed += len(r.Failed)
+		failed := len(r.Failed)
 		if err != nil && len(r.Trashed) == 0 && len(r.Failed) == 0 {
 			res.Failed++ // the suggested original itself could not be verified
+			failed++
+		}
+		if req.OnGroup != nil {
+			req.OnGroup(r.Trashed, g.Reclaimable, failed)
 		}
 	}
 	return res, nil

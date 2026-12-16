@@ -13,6 +13,7 @@ import { useDriveOperations, type DriveContext } from '../composables/drive/useD
 import { useDriveUpload } from '../composables/drive/useDriveUpload'
 import { useFolderListing } from '../composables/drive/useFolderListing'
 import { clearLightboxContext, openLightbox, setLightboxContext, type LightboxChange } from '../composables/useLightbox'
+import { jobFinishedTick } from '../composables/useJobs'
 import { moveFinishedTick } from '../composables/useMoveJobs'
 import { loadPhotoExclusions } from '../composables/usePhotoExclusions'
 import { showHidden, sortDir, sortKey, viewMode } from '../composables/usePrefs'
@@ -202,6 +203,8 @@ const { dialog, scanning } = ops
 
 // A move to another space ends in the background: reload the folder then.
 watch(moveFinishedTick, () => void load(true))
+// A background job that moved files to or from the trash (duplicates, bulk restore) changes the folder.
+watch(jobFinishedTick, () => void load(true))
 
 const upload = useDriveUpload({ spaceId: () => props.spaceId, path: () => props.path, nodes: () => nodes.value, canWrite: () => canWrite.value, reload: () => void load(true) })
 const { fileInput, folderInput, dragging, conflict } = upload
