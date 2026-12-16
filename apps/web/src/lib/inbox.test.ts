@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InboxItem } from '../api/types'
-import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, relativeTime, relativeToFolder } from './inbox'
+import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, landsInReceiving, relativeTime, relativeToFolder } from './inbox'
 
 const NOW = Date.parse('2026-06-10T12:00:00Z')
 
@@ -70,5 +70,21 @@ describe('acceptable', () => {
   })
   it('skips the items of read-only spaces', () => {
     expect(acceptable([item({ suggestion: sug, read_only: true })], new Set())).toEqual([])
+  })
+})
+
+describe('landsInReceiving', () => {
+  const folder = { space_id: 's1', path: '/To sort' }
+  it('matches the folder and its subfolders of the same space', () => {
+    expect(landsInReceiving({ spaceId: 's1', parentPath: '/To sort' }, folder)).toBe(true)
+    expect(landsInReceiving({ spaceId: 's1', parentPath: '/To sort/Trip/2024' }, folder)).toBe(true)
+  })
+  it('rejects other spaces, siblings and lookalike names', () => {
+    expect(landsInReceiving({ spaceId: 's2', parentPath: '/To sort' }, folder)).toBe(false)
+    expect(landsInReceiving({ spaceId: 's1', parentPath: '/To sort 2' }, folder)).toBe(false)
+    expect(landsInReceiving({ spaceId: 's1', parentPath: '/' }, folder)).toBe(false)
+  })
+  it('accepts everything of the space when the folder is its root', () => {
+    expect(landsInReceiving({ spaceId: 's1', parentPath: '/a/b' }, { space_id: 's1', path: '/' })).toBe(true)
   })
 })

@@ -54,6 +54,8 @@ type Narrow struct {
 	Kind string
 	// Camera keeps only the media of that camera, as listed by Cameras.
 	Camera string
+	// Text keeps only the media whose name or camera matches every word of this free text (a search).
+	Text string
 	// From and To bound the capture time (From <= taken_at < To).
 	From, To *time.Time
 	// Album keeps only the members of that virtual album (ErrNotFound when it does not exist).
@@ -356,7 +358,7 @@ func (f *FanOut) filters(ctx context.Context, n Narrow) (func(spaceID string) do
 	if err := n.validate(); err != nil {
 		return nil, err
 	}
-	base := domain.PhotoFilter{Favorite: n.Favorite, Kind: n.Kind, Camera: n.Camera, From: n.From, To: n.To}
+	base := domain.PhotoFilter{Favorite: n.Favorite, Kind: n.Kind, Camera: n.Camera, Text: n.Text, From: n.From, To: n.To}
 	var members map[string][]string
 	if n.Album != "" {
 		if f.Albums == nil {

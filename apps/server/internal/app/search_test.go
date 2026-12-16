@@ -587,3 +587,59 @@ func TestSearchAndFavoritesOverHTTP(t *testing.T) {
 	c, b = do("DELETE", "/api/spaces/nope/favorites/"+id)
 	expect(404, `"error"`, c, b)
 }
+
+func TestSearchScopedToFolderAndMedia(t *testing.T) {
+	_, core, s, root := searchEnv(t)
+	writeFile(t, root, "projects/alpha/deep/Report-deep.md", "x")
+	writeFile(t, root, "projects/beta/Report-beta.md", "x")
+	writeFile(t, root, "projects/beta/report-photo.jpg", "x")
+	writeFile(t, root, "Report-clip.mp4", "x")
+	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true})
+
+	run := func(q, kind string, folder *string) []string {
+		t.Helper()
+		res, err := core.Search.Search(context.Background(), search.Request{Query: q, SpaceID: s.ID, Folder: folder, Kind: kind})
+		if err != nil {
+			t.Fatalf("Search(%q, %q): %v", q, kind, err)
+		}
+		var out []string
+		for _, h := range res.Hits {
+			out = append(out, h.Path)
+		}
+		return out
+	}
+	p := func(v string) *string { return &v }
+
+	// A folder scope covers the folder and its subfolders, nothing else.
+	if got, want := run("report", "", p("/projects/alpha")), []string{"projects/alpha/Report-draft.md", "projects/alpha/deep/Report-deep.md"}; !sameSet(got, want) {
+		t.Errorf("alpha scope = %v; want %v", got, want)
+	}
+	if got, want := run("report", "", p("projects")), []string{"projects/alpha/Report-draft.md", "projects/alpha/deep/Report-deep.md", "projects/beta/Report-beta.md", "projects/beta/report-photo.jpg"}; !sameSet(got, want) {
+		t.Errorf("projects scope = %v; want %v", got, want)
+	}
+	// "" and "/" are the root: the whole space.
+	if got := run("report", "", p("/")); len(got) != 6 {
+		t.Errorf("root scope = %v; want 6 hits", got)
+	}
+	// No scope is the whole space too; a path with a trailing or leading slash is the same folder.
+	if a, b := run("report", "", nil), run("report", "", p("")); !sameSet(a, b) {
+		t.Errorf("nil scope %v differs from root scope %v", a, b)
+	}
+	if got := run("report", "", p("/projects/alpha/")); len(got) != 2 {
+		t.Errorf("trailing slash scope = %v", got)
+	}
+	// Media only: pictures and videos, no document, no folder.
+	if got, want := run("report", "media", nil), []string{"projects/beta/report-photo.jpg", "Report-clip.mp4"}; !sameSet(got, want) {
+		t.Errorf("media = %v; want %v", got, want)
+	}
+	if got, want := run("report", "media", p("projects/beta")), []string{"projects/beta/report-photo.jpg"}; !sameSet(got, want) {
+		t.Errorf("media in beta = %v; want %v", got, want)
+	}
+	// Errors: unknown folder; a folder without a space.
+	if _, err := core.Search.Search(context.Background(), search.Request{Query: "report", SpaceID: s.ID, Folder: p("nope")}); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("unknown folder: %v; want ErrNotFound", err)
+	}
+	if _, err := core.Search.Search(context.Background(), search.Request{Query: "report", Folder: p("projects")}); !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("folder without space: %v; want ErrInvalid", err)
+	}
+}

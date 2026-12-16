@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as api from '../api/trash'
 import type { TrashEntry } from '../api/trash'
 import * as spacesApi from '../api/spaces'
+import { navigate } from '../router/useRoute'
 import { installIntersectionObserver, removeIntersectionObserver } from '../test/intersectionObserver'
 import TrashView from './TrashView.vue'
 
@@ -48,5 +49,22 @@ describe('TrashView', () => {
     await btn!.trigger('click')
     await flushPromises()
     expect(restore).toHaveBeenCalledWith([{ space_id: 's2', trash_id: 't2' }])
+  })
+
+  it('filters by the name typed in the header search box (?q=) and cannot empty a filtered list', async () => {
+    installIntersectionObserver()
+    vi.spyOn(spacesApi, 'listSpaces').mockResolvedValue([])
+    const list = vi.spyOn(api, 'listAllTrash').mockResolvedValue({ items: [entry(1)], next_cursor: '', skipped_spaces: [] })
+    navigate('/trash?q=file%20%201', { replace: true })
+    const w = mount(TrashView)
+    await flushPromises()
+    expect(list).toHaveBeenCalledWith({ space: undefined, q: 'file 1', cursor: undefined, limit: 200 }, expect.anything())
+    const empty = w.findAll('button').find((b) => b.text().includes('Empty trash'))
+    expect(empty?.attributes('disabled')).toBeDefined()
+    // The text changes (the box rewrites the URL): the list is loaded again.
+    navigate('/trash?q=zzz', { replace: true })
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith({ space: undefined, q: 'zzz', cursor: undefined, limit: 200 }, expect.anything())
+    navigate('/', { replace: true })
   })
 })

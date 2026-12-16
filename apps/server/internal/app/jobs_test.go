@@ -76,7 +76,7 @@ func TestApplySuggestionsJobTrashesEveryGroupAndCarriesTheUndo(t *testing.T) {
 	if r := jobResult(t, rj); rj.Status != domain.JobDone || r.Done != groups || r.Failed != 0 {
 		t.Fatalf("restore job = %s %+v", rj.Status, r)
 	}
-	items, _ := d.core.Spaces.ListAllTrash(d.ctx, "", "", 0)
+	items, _ := d.core.Spaces.ListAllTrash(d.ctx, "", "", 0, "")
 	if len(items.Items) != 0 {
 		t.Fatalf("%d items left in the trash", len(items.Items))
 	}

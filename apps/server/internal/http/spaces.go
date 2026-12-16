@@ -45,7 +45,7 @@ type SpaceService interface {
 	PurgeTrashItem(ctx context.Context, id, trashID string) error
 	EmptyTrash(ctx context.Context, id string) (int, error)
 	// The unified trash: every space at once.
-	ListAllTrash(ctx context.Context, spaceID, cursor string, limit int) (space.TrashPage, error)
+	ListAllTrash(ctx context.Context, spaceID, cursor string, limit int, text string) (space.TrashPage, error)
 	SetFavorite(ctx context.Context, id, nodeID string) error
 	UnsetFavorite(ctx context.Context, id, nodeID string) error
 	// SetMasked hides or shows a file in the e-drive views; SetArchived archives or unarchives a picture.

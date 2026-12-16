@@ -106,6 +106,7 @@ export const t = defineMessages(
 
     // Trash view
     'trash.title': 'Trash',
+    'trash.emptyFiltered': 'Clear the search to empty the whole trash',
     'trash.empty': 'Empty trash',
     'trash.note': 'Items stay here for 30 days, then they are deleted permanently.',
     'trash.isEmpty': 'The trash is empty',
@@ -157,6 +158,10 @@ export const t = defineMessages(
     'search.kindImages': 'Images',
     'search.kindVideos': 'Videos',
     'search.kindFolders': 'Folders',
+    'search.scopeGroup': 'Where to search',
+    'search.scopeIn': 'In {name}',
+    'search.scopeAll': 'All spaces',
+    'search.noMatches': 'Nothing matches “{query}”.',
     'search.prompt': 'Search your files and folders',
     'search.noText': 'Nothing to search for',
     'search.promptHint': 'Type a name, part of a name or a word from a document in the box above. Press / to jump to it.',
@@ -309,6 +314,7 @@ export const t = defineMessages(
     'drive.uploadFolder': 'Téléverser un dossier',
 
     'trash.title': 'Corbeille',
+    'trash.emptyFiltered': 'Effacez la recherche pour vider toute la corbeille',
     'trash.empty': 'Vider la corbeille',
     'trash.note': 'Les éléments restent ici 30 jours, puis ils sont supprimés définitivement.',
     'trash.isEmpty': 'La corbeille est vide',
@@ -359,6 +365,10 @@ export const t = defineMessages(
     'search.kindImages': 'Images',
     'search.kindVideos': 'Vidéos',
     'search.kindFolders': 'Dossiers',
+    'search.scopeGroup': 'Où rechercher',
+    'search.scopeIn': 'Dans {name}',
+    'search.scopeAll': 'Tous les espaces',
+    'search.noMatches': 'Rien ne correspond à « {query} ».',
     'search.prompt': 'Recherchez dans vos fichiers et dossiers',
     'search.noText': 'Rien à rechercher',
     'search.promptHint': 'Saisissez un nom, une partie de nom ou un mot d’un document dans la zone ci-dessus. Appuyez sur / pour y accéder.',

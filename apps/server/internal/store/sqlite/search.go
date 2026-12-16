@@ -17,8 +17,14 @@ const nodeColumnsN = `n.id, n.uuid, n.parent_id, n.kind, n.name, n.size, n.mtime
 
 // nameSearchSQL and contentSearchSQL build the search statements; kind is "" or a condition on n
 // built from constants (never from user input).
-func nameSearchSQL(kind string) string {
-	return maskedTree + ` SELECT ` + nodeColumnsN + `, bm25(nodes_fts), '',
+// scopeTree adds the folder subtree scopeCond restricts a search to; its one argument is the folder id.
+const scopeTree = `, scope(id) AS (SELECT CAST(? AS INTEGER) UNION SELECT n.id FROM nodes n JOIN scope s ON n.parent_id = s.id WHERE n.kind = 'folder')`
+
+// scopeCond keeps the nodes directly in a folder of the scope (the folder and its subfolders).
+const scopeCond = ` AND n.parent_id IN (SELECT id FROM scope) `
+
+func nameSearchSQL(kind string, scoped bool) string {
+	return withScope(scoped) + ` SELECT ` + nodeColumnsN + `, bm25(nodes_fts), '',
 	          EXISTS (SELECT 1 FROM favorites f WHERE f.node_uuid = n.uuid)
 	        FROM nodes_fts JOIN nodes n ON n.id = nodes_fts.rowid
 	        WHERE nodes_fts MATCH ? AND n.missing_since IS NULL AND n.masked_at IS NULL
@@ -26,10 +32,18 @@ func nameSearchSQL(kind string) string {
 	        ORDER BY bm25(nodes_fts), n.name, n.id LIMIT ? OFFSET ?`
 }
 
+// withScope is the WITH clause of a search statement: the masked folders, and the scope when scoped.
+func withScope(scoped bool) string {
+	if scoped {
+		return maskedTree + scopeTree
+	}
+	return maskedTree
+}
+
 // contentSearchSQL ranks the files whose extracted text matches. snippet() wraps the matching
 // words in control characters (0x02/0x03), which the extraction strips from the text itself.
-func contentSearchSQL(kind string) string {
-	return maskedTree + ` SELECT ` + nodeColumnsN + `, bm25(node_fts), snippet(node_fts, 0, char(2), char(3), '…', 14),
+func contentSearchSQL(kind string, scoped bool) string {
+	return withScope(scoped) + ` SELECT ` + nodeColumnsN + `, bm25(node_fts), snippet(node_fts, 0, char(2), char(3), '…', 14),
 	          EXISTS (SELECT 1 FROM favorites f WHERE f.node_uuid = n.uuid)
 	        FROM node_fts JOIN node_text t ON t.rowid = node_fts.rowid JOIN nodes n ON n.uuid = t.node_uuid
 	        WHERE node_fts MATCH ? AND t.status = 'done' AND n.missing_since IS NULL AND n.masked_at IS NULL
@@ -44,7 +58,11 @@ var kindConds = map[string]string{
 	domain.KindFilterDocuments: `AND n.kind = 'file' AND ` + likeAny("n.name", domain.DocumentExtensions()),
 	domain.KindFilterImages:    `AND n.kind = 'file' AND ` + likeAny("n.name", domain.MediaExtensionsOf(domain.MediaImage)),
 	domain.KindFilterVideos:    `AND n.kind = 'file' AND ` + likeAny("n.name", domain.MediaExtensionsOf(domain.MediaVideo)),
+	domain.KindFilterMedia:     `AND n.kind = 'file' AND ` + likeAny("n.name", append(domain.MediaExtensionsOf(domain.MediaImage), domain.MediaExtensionsOf(domain.MediaVideo)...)),
 }
+
+// scopedSuffix marks, in the statement maps, the variants restricted to a folder subtree.
+const scopedSuffix = "@scope"
 
 var (
 	searchSQLNames = map[string]string{}
@@ -53,8 +71,10 @@ var (
 
 func init() {
 	for k, c := range kindConds {
-		searchSQLNames[k] = nameSearchSQL(c)
-		searchSQLTexts[k] = contentSearchSQL(c)
+		searchSQLNames[k] = nameSearchSQL(c, false)
+		searchSQLTexts[k] = contentSearchSQL(c, false)
+		searchSQLNames[k+scopedSuffix] = nameSearchSQL(c+scopeCond, true)
+		searchSQLTexts[k+scopedSuffix] = contentSearchSQL(c+scopeCond, true)
 	}
 }
 
@@ -79,18 +99,24 @@ const (
 // maxSearchTerms bounds the number of words of a query (the rest is ignored).
 const maxSearchTerms = 8
 
-// ftsQuery turns free user text into a safe FTS5 expression: the text is cut
-// into words (runs of letters, digits and combining marks, which is also how the
-// unicode61 tokenizer sees names), and every word becomes a quoted prefix term;
-// all must match. Quoting neutralises FTS syntax (NEAR, AND, OR, NOT, column
-// filters, parentheses, "-", "*", ...). It returns "" when there is no word.
-func ftsQuery(q string) string {
+// searchWords cuts free user text into its words (at most maxSearchTerms).
+func searchWords(q string) []string {
 	words := strings.FieldsFunc(q, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r)
 	})
 	if len(words) > maxSearchTerms {
 		words = words[:maxSearchTerms]
 	}
+	return words
+}
+
+// ftsQuery turns free user text into a safe FTS5 expression: the text is cut
+// into words (runs of letters, digits and combining marks, which is also how the
+// unicode61 tokenizer sees names), and every word becomes a quoted prefix term;
+// all must match. Quoting neutralises FTS syntax (NEAR, AND, OR, NOT, column
+// filters, parentheses, "-", "*", ...). It returns "" when there is no word.
+func ftsQuery(q string) string {
+	words := searchWords(q)
 	var b strings.Builder
 	for i, w := range words {
 		if i > 0 {
@@ -132,14 +158,24 @@ func (d *SpaceDB) Search(ctx context.Context, q domain.SearchQuery) ([]domain.Hi
 	if _, ok := searchSQLNames[q.Kind]; !ok {
 		return nil, fmt.Errorf("unknown search kind %q: %w", q.Kind, domain.ErrInvalid)
 	}
+	key := q.Kind
+	var pre []any
+	if q.Folder != nil {
+		id, err := d.folderID(ctx, *q.Folder)
+		if err != nil {
+			return nil, err
+		}
+		key += scopedSuffix
+		pre = []any{id}
+	}
 	seen := map[string]struct{}{}
-	out, err := d.collectHits(ctx, searchSQLNames[q.Kind], expr, q.Limit, domain.MatchName, seen)
+	out, err := d.collectHits(ctx, searchSQLNames[key], pre, expr, q.Limit, domain.MatchName, seen)
 	if err != nil {
 		return nil, err
 	}
 	// Folders and pictures have no text: only documents (or everything) are looked up in it.
 	if q.Content && len(out) < q.Limit && (q.Kind == "" || q.Kind == domain.KindFilterDocuments) {
-		more, err := d.collectHits(ctx, searchSQLTexts[q.Kind], expr, q.Limit-len(out), domain.MatchContent, seen)
+		more, err := d.collectHits(ctx, searchSQLTexts[key], pre, expr, q.Limit-len(out), domain.MatchContent, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -151,11 +187,11 @@ func (d *SpaceDB) Search(ctx context.Context, q domain.SearchQuery) ([]domain.Hi
 // collectHits runs a search statement page after page until limit visible hits that are not in seen
 // are found. A node below a tombstoned folder is not tombstoned itself, so candidates are checked in
 // Go (pathOf).
-func (d *SpaceDB) collectHits(ctx context.Context, stmt, expr string, limit int, match string, seen map[string]struct{}) ([]domain.Hit, error) {
+func (d *SpaceDB) collectHits(ctx context.Context, stmt string, pre []any, expr string, limit int, match string, seen map[string]struct{}) ([]domain.Hit, error) {
 	pageSize := max(limit*2, 20)
 	var out []domain.Hit
 	for page := 0; page < 20 && len(out) < limit; page++ {
-		cands, err := d.searchPage(ctx, stmt, expr, pageSize, page*pageSize)
+		cands, err := d.searchPage(ctx, stmt, pre, expr, pageSize, page*pageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -183,8 +219,8 @@ func (d *SpaceDB) collectHits(ctx context.Context, stmt, expr string, limit int,
 	return out, nil
 }
 
-func (d *SpaceDB) searchPage(ctx context.Context, stmt, expr string, limit, offset int) ([]candidate, error) {
-	rows, err := d.reader.QueryContext(ctx, stmt, expr, limit, offset)
+func (d *SpaceDB) searchPage(ctx context.Context, stmt string, pre []any, expr string, limit, offset int) ([]candidate, error) {
+	rows, err := d.reader.QueryContext(ctx, stmt, append(append([]any(nil), pre...), expr, limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("search nodes: %w", err)
 	}

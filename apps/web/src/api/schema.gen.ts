@@ -5525,6 +5525,12 @@ export interface components {
         PhotosKind: "image" | "video";
         /** @description Keeps only the media of that camera, as named by `listPhotoCameras` (make and model). */
         PhotosCamera: string;
+        /**
+         * @description A search: keeps only the media whose name or camera matches every word of this text. A word of the name
+         *     matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
+         *     anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+         */
+        PhotosText: string;
         /** @description Keeps only the members of that virtual album (`404` when it does not exist). */
         PhotosAlbum: string;
         /** @description Keeps only the media captured at or after this time (start of the period). */
@@ -5948,6 +5954,11 @@ export interface operations {
             query?: {
                 /** @description Only the trash of this space. */
                 space?: string;
+                /**
+                 * @description Keeps only the items whose name contains every word of this text (case-insensitive; words are the runs of
+                 *     letters and digits). The paging and the order do not change.
+                 */
+                q?: string;
                 /** @description The `next_cursor` of the previous page. */
                 cursor?: string;
                 /** @description Page size (default 200, at most 1000). */
@@ -6149,10 +6160,16 @@ export interface operations {
                 q: string;
                 /** @description Restrict the search to this space. */
                 space?: string;
+                /**
+                 * @description Restrict the search to this folder of `space` (logical path, `/` for the root of the space) and its
+                 *     subfolders. Needs `space` (`400` without it); `404` when the folder does not exist. The scope is resolved
+                 *     in the index (a folder subtree), not by filtering the hits afterwards.
+                 */
+                path?: string;
                 /** @description Maximum number of items (default 50, at most 200). */
                 limit?: number;
-                /** @description Restrict the type of the results (default any). Pictures, videos and folders are matched by name only. */
-                kind?: "documents" | "images" | "videos" | "folders";
+                /** @description Restrict the type of the results (default any). Pictures, videos and folders are matched by name only. `media` is pictures and videos together (what Photos shows). */
+                kind?: "documents" | "images" | "videos" | "folders" | "media";
                 /** @description Set to `false` to search the names only (default `true`). */
                 content?: boolean;
             };
@@ -6215,6 +6232,12 @@ export interface operations {
                 kind?: components["parameters"]["PhotosKind"];
                 /** @description Keeps only the media of that camera, as named by `listPhotoCameras` (make and model). */
                 camera?: components["parameters"]["PhotosCamera"];
+                /**
+                 * @description A search: keeps only the media whose name or camera matches every word of this text. A word of the name
+                 *     matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
+                 *     anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+                 */
+                q?: components["parameters"]["PhotosText"];
                 /** @description Keeps only the members of that virtual album (`404` when it does not exist). */
                 album?: components["parameters"]["PhotosAlbum"];
                 /** @description Keeps only the media captured at or after this time (start of the period). */
@@ -6269,6 +6292,12 @@ export interface operations {
                 kind?: components["parameters"]["PhotosKind"];
                 /** @description Keeps only the media of that camera, as named by `listPhotoCameras` (make and model). */
                 camera?: components["parameters"]["PhotosCamera"];
+                /**
+                 * @description A search: keeps only the media whose name or camera matches every word of this text. A word of the name
+                 *     matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
+                 *     anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+                 */
+                q?: components["parameters"]["PhotosText"];
                 /** @description Keeps only the members of that virtual album (`404` when it does not exist). */
                 album?: components["parameters"]["PhotosAlbum"];
                 /** @description Keeps only the media captured at or after this time (start of the period). */

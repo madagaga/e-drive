@@ -11,11 +11,13 @@ package search
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"e-drive/internal/domain"
 )
@@ -33,7 +35,10 @@ const (
 type Request struct {
 	Query   string
 	SpaceID string // restrict to one space; "" = all
-	Limit   int    // DefaultLimit when <= 0, capped at MaxLimit
+	// Folder, when not nil, restricts the search to that folder of SpaceID (logical path) and its subfolders;
+	// it needs SpaceID.
+	Folder *string
+	Limit  int // DefaultLimit when <= 0, capped at MaxLimit
 	// Kind restricts the type of the results (domain.KindFilter*), "" = any.
 	Kind string
 	// NoContent restricts the search to names (by default the extracted text of documents is searched too).
@@ -91,6 +96,9 @@ func (f *FanOut) Search(ctx context.Context, req Request) (Result, error) {
 		limit = DefaultLimit
 	}
 	limit = min(limit, MaxLimit)
+	if req.Folder != nil && req.SpaceID == "" {
+		return Result{}, fmt.Errorf("path needs a space: %w", domain.ErrInvalid)
+	}
 	spaces, err := f.targets(ctx, req.SpaceID)
 	if err != nil {
 		return Result{}, err
@@ -98,10 +106,21 @@ func (f *FanOut) Search(ctx context.Context, req Request) (Result, error) {
 	if !domain.ValidSearchKind(req.Kind) {
 		return Result{}, fmt.Errorf("unknown kind %q: %w", req.Kind, domain.ErrInvalid)
 	}
-	sq := domain.SearchQuery{Text: q, Kind: req.Kind, Limit: limit, Content: !req.NoContent}
-	res := f.fan(ctx, spaces, func(ns domain.NodeStore) ([]domain.Hit, error) { return ns.Search(ctx, sq) })
+	sq := domain.SearchQuery{Text: q, Kind: req.Kind, Folder: req.Folder, Limit: limit, Content: !req.NoContent}
+	// A scope folder that does not exist is the caller's mistake, not a space failure to skip over.
+	var missing atomic.Pointer[error]
+	res := f.fan(ctx, spaces, func(ns domain.NodeStore) ([]domain.Hit, error) {
+		hits, err := ns.Search(ctx, sq)
+		if req.Folder != nil && errors.Is(err, domain.ErrNotFound) {
+			missing.Store(&err)
+		}
+		return hits, err
+	})
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+	if e := missing.Load(); e != nil {
+		return Result{}, *e
 	}
 	sort.SliceStable(res.Hits, func(i, j int) bool {
 		a, b := res.Hits[i], res.Hits[j]
