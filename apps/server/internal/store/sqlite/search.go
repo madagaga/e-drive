@@ -59,6 +59,18 @@ var kindConds = map[string]string{
 	domain.KindFilterImages:    `AND n.kind = 'file' AND ` + likeAny("n.name", domain.MediaExtensionsOf(domain.MediaImage)),
 	domain.KindFilterVideos:    `AND n.kind = 'file' AND ` + likeAny("n.name", domain.MediaExtensionsOf(domain.MediaVideo)),
 	domain.KindFilterMedia:     `AND n.kind = 'file' AND ` + likeAny("n.name", append(domain.MediaExtensionsOf(domain.MediaImage), domain.MediaExtensionsOf(domain.MediaVideo)...)),
+	domain.KindFilterAudio:     `AND n.kind = 'file' AND ` + likeAny("n.name", domain.AudioExtensions()),
+	domain.KindFilterArchives:  `AND n.kind = 'file' AND ` + likeAny("n.name", domain.ArchiveExtensions()),
+	domain.KindFilterOther:     `AND n.kind = 'file' AND NOT ` + likeAny("n.name", allClassExtensions()),
+}
+
+// allClassExtensions lists the extensions of every class but "other".
+func allClassExtensions() []string {
+	var out []string
+	for _, c := range domain.FileClasses {
+		out = append(out, domain.FileClassExtensions(c)...)
+	}
+	return out
 }
 
 // scopedSuffix marks, in the statement maps, the variants restricted to a folder subtree.

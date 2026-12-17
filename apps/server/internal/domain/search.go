@@ -42,6 +42,11 @@ const (
 	KindFilterImages    = "images"
 	KindFilterVideos    = "videos"
 	KindFilterFolders   = "folders"
+	// KindFilterAudio, KindFilterArchives and KindFilterOther complete the file classes (see FileKindOf): "other" is
+	// every file that is none of documents, images, videos, audio or archives.
+	KindFilterAudio    = "audio"
+	KindFilterArchives = "archives"
+	KindFilterOther    = "other"
 	// KindFilterMedia is the pictures and the videos together (what Photos shows).
 	KindFilterMedia = "media"
 )
@@ -49,7 +54,8 @@ const (
 // ValidSearchKind reports whether k is an accepted search kind ("" = any).
 func ValidSearchKind(k string) bool {
 	switch k {
-	case "", KindFilterDocuments, KindFilterImages, KindFilterVideos, KindFilterFolders, KindFilterMedia:
+	case "", KindFilterDocuments, KindFilterImages, KindFilterVideos, KindFilterFolders, KindFilterMedia,
+		KindFilterAudio, KindFilterArchives, KindFilterOther:
 		return true
 	}
 	return false
