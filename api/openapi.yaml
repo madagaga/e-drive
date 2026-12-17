@@ -11,6 +11,10 @@ info:
     `GET /api/auth/me`, `POST /api/auth/login` and `POST /api/auth/setup/*`; unauthenticated
     requests get `401 {"error":"unauthenticated"}`. `/healthz` and the web interface are public.
 
+    **Devices.** The mobile app has no cookie: it is paired by scanning a QR code shown in the web UI
+    (`/api/devices/pairings`, `/api/devices/pair/*`; also public: `claim` and `poll`) and then sends
+    `Authorization: Bearer <device token>` instead of the cookie (`bearerAuth`), without the CSRF header.
+
     **CSRF.** Every `POST`, `PUT`, `PATCH` and `DELETE` request to `/api` (including login and
     the tus upload requests) must carry the header `X-Requested-With: edrive`. When the request
     has an `Origin` header it must match the served host. Otherwise: `403 {"error":"csrf"}`.
@@ -24,6 +28,7 @@ servers:
 security:
   - cookieAuth: []
     csrfHeader: []
+  - bearerAuth: []
 paths:
   /healthz:
     get:
@@ -2786,6 +2791,261 @@ paths:
           $ref: "#/components/responses/CsrfRejected"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/devices/pairings:
+    post:
+      operationId: createDevicePairing
+      summary: Start pairing a phone
+      description: |
+        Creates a pairing valid for 5 minutes and returns what the web UI shows as a QR code. `qr` is the string to
+        encode: `edrive://pair?u=<instance base URL>&c=<code>` (both values URL-encoded). `code` is a one-time
+        128-bit secret (unpadded base32); only its hash is stored. Browser session only.
+      responses:
+        "201":
+          description: The pairing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevicePairingStart"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+  /api/devices/pairings/{id}:
+    get:
+      operationId: getDevicePairing
+      summary: State of a pairing (polled by the web dialog)
+      description: Browser session only.
+      parameters:
+        - $ref: "#/components/parameters/PairingId"
+      responses:
+        "200":
+          description: The pairing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DevicePairing"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/devices/pairings/{id}/approve:
+    post:
+      operationId: approveDevicePairing
+      summary: Let the claimed phone in
+      description: Browser session only. `409` (`pairing_not_pending`) unless the pairing is claimed and not expired.
+      parameters:
+        - $ref: "#/components/parameters/PairingId"
+      responses:
+        "204":
+          description: Approved; the phone collects its token with its next poll.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/devices/pairings/{id}/deny:
+    post:
+      operationId: denyDevicePairing
+      summary: Refuse the claimed phone
+      description: Browser session only. `409` (`pairing_not_pending`) unless the pairing is claimed and not expired.
+      parameters:
+        - $ref: "#/components/parameters/PairingId"
+      responses:
+        "204":
+          description: Denied.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/devices/pair/claim:
+    post:
+      operationId: claimDevicePairing
+      summary: Claim a pairing with the scanned code (phone)
+      description: |
+        Unauthenticated, and exempt from the CSRF header (the app has no cookie). An unknown, expired or already
+        used code answers `404` (`invalid_pairing_code`) and counts as a failure of the caller's address: like
+        login, 5 failures in 15 minutes lock it for a minute, doubling up to an hour (`429`). The pairing then
+        waits for the owner's decision in the web UI.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, platform]
+              properties:
+                code:
+                  type: string
+                name:
+                  type: string
+                  maxLength: 64
+                  description: Device name shown to the owner.
+                platform:
+                  type: string
+                  description: "Lowercase identifier such as `android` or `ios` (letters, digits, `-`, `_`; 16 at most)."
+      responses:
+        "200":
+          description: Claimed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pairing_id, poll_token]
+                properties:
+                  pairing_id:
+                    type: string
+                  poll_token:
+                    type: string
+                    description: Secret that identifies the pairing for `pollDevicePairing`.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/devices/pair/poll:
+    post:
+      operationId: pollDevicePairing
+      summary: Follow a claimed pairing and collect the device token (phone)
+      description: |
+        Unauthenticated; the phone polls every couple of seconds. `state` is `claimed` (waiting for the
+        owner), `denied`, `expired`, or `approved` with `token` and `device_id`, returned exactly once: the
+        following polls answer `collected`. Only the hash of the token is stored; send it as
+        `Authorization: Bearer <token>`. An unknown poll token answers `404` and counts as a failure of the
+        caller's address (see `claimDevicePairing`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [poll_token]
+              properties:
+                poll_token:
+                  type: string
+      responses:
+        "200":
+          description: The state of the pairing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state]
+                properties:
+                  state:
+                    type: string
+                    enum: [claimed, approved, denied, expired, collected]
+                  token:
+                    type: string
+                  device_id:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/devices:
+    get:
+      operationId: listDevices
+      summary: List the paired devices
+      description: Active (not revoked) devices, newest first. Browser session only.
+      responses:
+        "200":
+          description: The devices.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Device"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/devices/{id}:
+    delete:
+      operationId: revokeDevice
+      summary: Revoke a paired device
+      description: |
+        The token stops working immediately. Allowed with a browser session, or by the device itself (a bearer
+        request whose `id` is its own).
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/uploads/check:
+    post:
+      operationId: checkUploads
+      summary: Which content hashes are already stored
+      description: |
+        For the mobile backup: given up to 1000 content hashes (lowercase or uppercase hex, 64 characters,
+        BLAKE3 as used by the duplicates feature), returns those already stored in any active space, in request
+        order. Only files whose hash is known to the server are matched (hashes are computed progressively for
+        files that share a size with another file), so a hash that is absent may still be a duplicate.
+      security:
+        - cookieAuth: []
+          csrfHeader: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hashes]
+              properties:
+                hashes:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: string
+                    pattern: "^[0-9a-fA-F]{64}$"
+      responses:
+        "200":
+          description: The hashes already stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [present]
+                properties:
+                  present:
+                    type: array
+                    items:
+                      type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
   /api/duplicates:
     get:
       operationId: listDuplicates
@@ -5369,6 +5629,16 @@ components:
       in: cookie
       name: edrive_session
       description: Session cookie set by `login` or `finishSetup`.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Device token of a paired phone (`edv_...`, see `pollDevicePairing`), sent as `Authorization: Bearer <token>`.
+        Such a request is authenticated by the token alone (a cookie is ignored) and does not need the CSRF header.
+        A revoked or unknown token answers `401`. Device tokens are refused (`403`, `forbidden_for_device`) on the
+        owner-only routes: `/api/auth/*`, `/api/account*`, `/api/devices*` (except `DELETE /api/devices/{own id}`),
+        `/api/admin/*`, `/api/audit`, `/api/backup*`, `/api/imports*`, `/api/settings*`, `/api/system*`,
+        `/api/storage*`, `/api/alerts*`, `/api/peer-grants*` and `/api/remote-disks*`.
     csrfHeader:
       type: apiKey
       in: header
@@ -5377,6 +5647,12 @@ components:
         Must be `edrive` on every POST, PUT, PATCH and DELETE request (harmless on others).
         tus clients must send it too.
   parameters:
+    PairingId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
     NotificationId:
       name: id
       in: path
@@ -6287,6 +6563,57 @@ components:
         recovery_code:
           type: string
           description: A recovery code (case and dashes are ignored). Exclusive with `totp_code`.
+    DevicePairingStart:
+      type: object
+      required: [id, code, expires_at, qr]
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+          description: One-time pairing code (unpadded base32, 128 bits).
+        expires_at:
+          type: string
+          format: date-time
+        qr:
+          type: string
+          description: "The string to encode in the QR code: `edrive://pair?u=<base URL>&c=<code>`."
+    DevicePairing:
+      type: object
+      required: [id, state, expires_at]
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum: [pending, claimed, approved, denied, expired]
+        expires_at:
+          type: string
+          format: date-time
+        device_name:
+          type: string
+          description: Set once a phone claimed the pairing.
+        device_platform:
+          type: string
+    Device:
+      type: object
+      required: [id, name, platform, created_at, last_seen_at, current]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        platform:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: Whether the request was made with this device's token.
     Session:
       type: object
       required: [id, label, user_agent, ip, created_at, last_seen_at, expires_at, current]

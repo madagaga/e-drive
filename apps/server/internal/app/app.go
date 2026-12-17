@@ -20,6 +20,7 @@ import (
 	"e-drive/internal/backup"
 	"e-drive/internal/config"
 	"e-drive/internal/dedup"
+	"e-drive/internal/devices"
 	"e-drive/internal/doctext"
 	"e-drive/internal/domain"
 	"e-drive/internal/federation"
@@ -51,8 +52,10 @@ type Core struct {
 	Store  *sqlite.Store
 	Spaces *space.Service
 	Auth   *auth.Service
-	Search search.Searcher
-	Photos photos.Service
+	// Devices pairs the mobile apps and authenticates their tokens.
+	Devices *devices.Service
+	Search  search.Searcher
+	Photos  photos.Service
 	// lastGC is when the thumbnail cache was last cleaned up (Maintain runs in one goroutine).
 	lastGC time.Time
 	Media  *media.Service
@@ -234,7 +237,8 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Settings: set,
 		Text:     textSvc, Dedup: dedupSvc,
 		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
-		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
+		Devices: devices.New(devices.Config{Store: st, Now: o.space.Now, Log: log}),
+		Search:  &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
 		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log, Albums: st},
 		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Log: log, Now: o.space.Now}),
 		Audit:  audit.New(st, log, o.space.Now),
@@ -358,6 +362,9 @@ func startupSettings(cfg config.Config) []admin.StartupSetting {
 // Maintain purges what has outlived its retention: expired sessions, old audit events, links that ended long
 // ago. It runs hourly while the server is up.
 func (c *Core) Maintain(ctx context.Context) {
+	if err := c.Devices.Cleanup(ctx); err != nil {
+		c.log.Warn("device pairing cleanup failed", "err", err)
+	}
 	if err := c.Auth.Cleanup(ctx); err != nil {
 		c.log.Warn("session cleanup failed", "err", err)
 	}
@@ -461,6 +468,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 	return edhttp.NewHandler(edhttp.Deps{
 		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
 		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup, Jobs: c.Jobs,
+		Devices: c.Devices, Content: contentIndex{spaces: c.Store, nodes: c.nodes},
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
 		Federation: c.Federation, FederationMaxUpload: c.Settings.MaxUploadSize,
