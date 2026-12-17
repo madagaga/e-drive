@@ -36,6 +36,12 @@ async function load(): Promise<void> {
   }
 }
 
+// The device only exists once the phone has collected its token, after the approval: read the list again on close.
+function closeAdding(): void {
+  adding.value = false
+  void load()
+}
+
 void load()
 onBeforeUnmount(() => ctrl?.abort())
 
@@ -76,7 +82,7 @@ async function revoke(): Promise<void> {
       </button>
     </div>
 
-    <AddPhoneDialog v-if="adding" @close="adding = false" @paired="load" />
+    <AddPhoneDialog v-if="adding" @close="closeAdding" @paired="load" />
     <ConfirmDialog
       v-if="revoking"
       :title="t('devices.dialogTitle', { name: revoking.name })"
