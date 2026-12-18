@@ -185,6 +185,7 @@ type NodeStore interface {
 	MediaStore
 	TextStore
 	FingerprintStore
+	ContentHashStore
 	FlagStore
 	SidecarStore
 	ChangeStore

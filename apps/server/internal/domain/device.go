@@ -63,8 +63,18 @@ type DeviceStore interface {
 	RevokeDevice(ctx context.Context, id string, now time.Time) error
 }
 
+// ContentCheck is the answer of ContentIndex.Check.
+type ContentCheck struct {
+	// Present are the hashes (lowercase hex) of files already stored in an active space.
+	Present map[string]bool
+	// Pending is the number of live files that are not hashed yet; while it is not 0 (or a space is not active), an
+	// absent hash is not authoritative.
+	Pending int
+	// Complete is true when every file of every space is hashed and every space was looked at.
+	Complete bool
+}
+
 // ContentIndex tells which content hashes are already stored.
 type ContentIndex interface {
-	// PresentHashes returns the subset of hashes (lowercase hex) already stored in any active space.
-	PresentHashes(ctx context.Context, hashes []string) (map[string]bool, error)
+	Check(ctx context.Context, hashes []string) (ContentCheck, error)
 }

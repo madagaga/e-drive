@@ -10,6 +10,7 @@ package dedup
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -427,7 +428,12 @@ func (s *Service) contentHash(ctx context.Context, rt *spaceRT, c domain.FileCan
 	if err != nil || n.Size != c.Size || rt.drv == nil {
 		return nil
 	}
-	h, err := ContentHash(ctx, rt.drv, p, c.Size)
+	// The content hash of every file is kept by the content hash worker (and by uploads): use it when it is there.
+	if sum, err := rt.ns.FileHash(ctx, c.UUID); err == nil && len(sum) == 32 {
+		_, err := rt.ns.SetContentHash(ctx, c, hex.EncodeToString(sum))
+		return err
+	}
+	sum, err := ContentSum(ctx, rt.drv, p, c.Size)
 	if err != nil {
 		if skippable(ctx, err) {
 			s.cfg.Log.Debug("duplicates: content hash skipped", "space_id", rt.sp.ID, "path", p, "err", err)
@@ -435,8 +441,11 @@ func (s *Service) contentHash(ctx context.Context, rt *spaceRT, c domain.FileCan
 		}
 		return err
 	}
-	if _, err := rt.ns.SetContentHash(ctx, c, h); err != nil {
+	if _, err := rt.ns.SetContentHash(ctx, c, hex.EncodeToString(sum[:])); err != nil {
 		return err
+	}
+	if _, err := rt.ns.SetFileHash(ctx, c, sum[:]); err != nil { // spares the hash worker the same read
+		s.cfg.Log.Debug("duplicates: cannot share a content hash", "space_id", rt.sp.ID, "err", err)
 	}
 	return nil
 }

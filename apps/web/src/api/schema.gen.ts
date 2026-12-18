@@ -1785,8 +1785,14 @@ export interface paths {
          * Which content hashes are already stored
          * @description For the mobile backup: given up to 1000 content hashes (lowercase or uppercase hex, 64 characters,
          *     BLAKE3 as used by the duplicates feature), returns those already stored in any active space, in request
-         *     order. Only files whose hash is known to the server are matched (hashes are computed progressively for
-         *     files that share a size with another file), so a hash that is absent may still be a duplicate.
+         *     order.
+         *
+         *     The server keeps the BLAKE3 hash of every live file: it is computed while a file is uploaded, and in the
+         *     background (one file at a time, at low priority) for files added or changed on disk and for the files that
+         *     existed before the feature. Until that is done an absent hash is not authoritative: `pending` is the number
+         *     of files not hashed yet and `complete` is true only when it is 0 and every space could be looked at (a space
+         *     that is offline or suspended makes the answer incomplete). A client that wants to be sure should ask again
+         *     later, or upload the file anyway.
          */
         post: operations["checkUploads"];
         delete?: never;
@@ -8705,6 +8711,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         present: string[];
+                        /** @description Number of live files, in the active spaces, whose hash is not known yet. */
+                        pending: number;
+                        /** @description Whether an absent hash means that no such file is stored. */
+                        complete: boolean;
                     };
                 };
             };

@@ -2,17 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 
 	"e-drive/internal/domain"
 )
 
-// contentHashLookup is implemented by the per-space node stores that index content hashes.
-type contentHashLookup interface {
-	PresentContentHashes(ctx context.Context, hashes []string) ([]string, error)
-}
-
-// contentIndex answers which content hashes are already stored in any active space.
+// contentIndex answers which content hashes are already stored in any space.
 type contentIndex struct {
 	spaces domain.SpaceStore
 	nodes  domain.NodeStores
@@ -20,32 +16,46 @@ type contentIndex struct {
 
 var _ domain.ContentIndex = contentIndex{}
 
-// PresentHashes implements domain.ContentIndex. Spaces that are not active are skipped.
-func (c contentIndex) PresentHashes(ctx context.Context, hashes []string) (map[string]bool, error) {
-	out := make(map[string]bool)
+// Check implements domain.ContentIndex. A space that is not active cannot be looked at, so the answer is not
+// complete while there is one, nor while files are still waiting for their hash.
+func (c contentIndex) Check(ctx context.Context, hashes []string) (domain.ContentCheck, error) {
+	res := domain.ContentCheck{Present: make(map[string]bool), Complete: true}
+	raw := make([][]byte, 0, len(hashes))
+	for _, h := range hashes {
+		b, err := hex.DecodeString(h)
+		if err != nil || len(b) != 32 {
+			return res, fmt.Errorf("invalid content hash %q: %w", h, domain.ErrInvalid)
+		}
+		raw = append(raw, b)
+	}
 	spaces, err := c.spaces.ListSpaces(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list spaces: %w", err)
+		return res, fmt.Errorf("list spaces: %w", err)
 	}
 	for _, sp := range spaces {
 		if sp.Status != domain.SpaceActive {
+			res.Complete = false
 			continue
 		}
 		ns, err := c.nodes.For(ctx, sp)
 		if err != nil {
-			return nil, fmt.Errorf("open space %q: %w", sp.Name, err)
+			return res, fmt.Errorf("open space %q: %w", sp.Name, err)
 		}
-		l, ok := ns.(contentHashLookup)
-		if !ok {
-			continue
-		}
-		found, err := l.PresentContentHashes(ctx, hashes)
+		found, err := ns.PresentHashes(ctx, raw)
 		if err != nil {
-			return nil, err
+			return res, err
 		}
-		for _, h := range found {
-			out[h] = true
+		for _, b := range found {
+			res.Present[hex.EncodeToString(b)] = true
 		}
+		n, err := ns.CountUnhashed(ctx)
+		if err != nil {
+			return res, err
+		}
+		res.Pending += n
 	}
-	return out, nil
+	if res.Pending > 0 {
+		res.Complete = false
+	}
+	return res, nil
 }

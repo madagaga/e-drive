@@ -42,6 +42,24 @@ type PictureHash struct {
 	ContentHash string
 }
 
+// ContentHashStore persists the BLAKE3 hash (32 bytes) of every live file of one space (per-space database). A row
+// belongs to a node and records the size and mtime the hash was computed for: when the node has other values the row
+// is stale and ignored (the file is hashed again).
+type ContentHashStore interface {
+	// ListUnhashed returns up to limit live files with an id above afterID, in id order, without a fresh hash.
+	ListUnhashed(ctx context.Context, afterID int64, limit int) ([]FileCandidate, error)
+	// CountUnhashed counts the live files without a fresh hash.
+	CountUnhashed(ctx context.Context) (int, error)
+	// SetFileHash stores the hash of the file, unless it changed meanwhile (the node no longer has c's size and mtime).
+	SetFileHash(ctx context.Context, c FileCandidate, hash []byte) (bool, error)
+	// FileHash returns the fresh hash of a node, or nil when it has none.
+	FileHash(ctx context.Context, nodeUUID string) ([]byte, error)
+	// PruneContentHashes drops the rows whose node is gone.
+	PruneContentHashes(ctx context.Context) error
+	// PresentHashes returns the subset of hashes that belong to a live file with a fresh row.
+	PresentHashes(ctx context.Context, hashes [][]byte) ([][]byte, error)
+}
+
 // FingerprintStore persists the progressive content fingerprints of the files of one space (per-space database).
 // Every listing only covers visible files: not tombstoned, not below a tombstoned or hidden folder, not
 // a hidden file (name starting with "."), not masked.

@@ -19,6 +19,7 @@ import (
 	"e-drive/internal/auth"
 	"e-drive/internal/backup"
 	"e-drive/internal/config"
+	"e-drive/internal/contenthash"
 	"e-drive/internal/dedup"
 	"e-drive/internal/devices"
 	"e-drive/internal/doctext"
@@ -62,6 +63,8 @@ type Core struct {
 	Text   *doctext.Service
 	Albums *albums.Service
 	Dedup  *dedup.Service
+	// Hasher keeps the content hash of every file up to date (uploads/check, duplicates).
+	Hasher *contenthash.Service
 	// Jobs runs the long actions (bulk duplicate decisions, bulk trash operations) in the background.
 	Jobs  *jobs.Runner
 	Links *links.Service
@@ -222,6 +225,8 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	o.dedup.Log, o.dedup.Now, o.dedup.Notify = log, o.space.Now, notifySvc.Notify
 	dedupSvc = dedup.New(o.dedup)
 	o.space.DedupKick = dedupSvc.Kick
+	hashSvc := contenthash.New(contenthash.Config{Spaces: st, Nodes: nodes, Drivers: o.space.Drivers, Log: log})
+	o.space.HashKick = hashSvc.Kick
 	spaceSvc, authSvc := space.New(o.space), auth.New(o.auth)
 	late.s = spaceSvc
 	set.OnChange(func(ch settings.Change) {
@@ -229,13 +234,17 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 			dedupSvc.Recompute()
 		}
 	})
+	hashSvc.SetScanning(func(ctx context.Context, id string) bool {
+		st, err := spaceSvc.ScanStatus(ctx, id)
+		return err == nil && st.Running
+	})
 	dedupSvc.SetScanning(func(ctx context.Context, id string) bool {
 		st, err := spaceSvc.ScanStatus(ctx, id)
 		return err == nil && st.Running
 	})
 	core := &Core{
 		Settings: set,
-		Text:     textSvc, Dedup: dedupSvc,
+		Text:     textSvc, Dedup: dedupSvc, Hasher: hashSvc,
 		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
 		Devices: devices.New(devices.Config{Store: st, Now: o.space.Now, Log: log}),
 		Search:  &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
@@ -542,6 +551,21 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 		case <-textDone:
 		case <-time.After(shutdownTimeout):
 			log.Warn("document text worker did not stop in time")
+		}
+	}()
+	// The content hash of every file is kept up to date in the background until shutdown.
+	hashCtx, stopHash := context.WithCancel(ctx)
+	hashDone := make(chan struct{})
+	go func() {
+		defer close(hashDone)
+		core.Hasher.Run(hashCtx)
+	}()
+	defer func() {
+		stopHash()
+		select {
+		case <-hashDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("content hash worker did not stop in time")
 		}
 	}()
 	// Duplicate fingerprints and groups are computed in the background until shutdown.

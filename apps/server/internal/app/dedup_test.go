@@ -57,18 +57,21 @@ type dedupEnv struct {
 	read *atomic.Int64
 	ro   *atomic.Bool
 	ctx  context.Context
+	// drivers is the driver factory of the core: local drivers that count the bytes read.
+	drivers storage.Factory
 }
 
 func newDedupEnv(t *testing.T) *dedupEnv {
 	t.Helper()
 	d := &dedupEnv{t: t, e: newEnv(t), read: new(atomic.Int64), ro: new(atomic.Bool), ctx: context.Background()}
-	d.core = d.e.openWith(t, WithDrivers(func(s domain.Space) (storage.Driver, error) {
+	d.drivers = func(s domain.Space) (storage.Driver, error) {
 		drv, err := local.Factory(s)
 		if err != nil {
 			return nil, err
 		}
 		return testDriver{Driver: drv.(*local.Driver), ro: d.ro, read: d.read}, nil
-	}))
+	}
+	d.core = d.e.openWith(t, WithDrivers(d.drivers))
 	return d
 }
 

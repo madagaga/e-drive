@@ -714,6 +714,9 @@ func (r *moveRun) register(ctx context.Context, destDrv storage.Driver, srcObj s
 	if r.s.cfg.MediaKick != nil {
 		r.s.cfg.MediaKick(sp.ID)
 	}
+	if r.s.cfg.HashKick != nil {
+		r.s.cfg.HashKick(sp.ID)
+	}
 	if r.s.cfg.TextKick != nil {
 		r.s.cfg.TextKick(sp.ID)
 	}

@@ -189,40 +189,6 @@ func (d *SpaceDB) SetContentHash(ctx context.Context, c domain.FileCandidate, ha
 	return ok, err
 }
 
-// PresentContentHashes returns the subset of hashes (lowercase hex BLAKE3) that belong to a visible file of the
-// space with a fresh fingerprint. The hashes are looked up in batches through the fingerprints_content index.
-func (d *SpaceDB) PresentContentHashes(ctx context.Context, hashes []string) ([]string, error) {
-	const batch = 400
-	var out []string
-	for start := 0; start < len(hashes); start += batch {
-		chunk := hashes[start:min(start+batch, len(hashes))]
-		args := make([]any, len(chunk))
-		for i, h := range chunk {
-			args[i] = h
-		}
-		q := photoHidden + ` SELECT DISTINCT f.content_hash FROM fingerprints f JOIN nodes n ON n.uuid = f.node_uuid AND ` + fpFresh +
-			` WHERE n.kind = 'file' AND f.content_hash IN (?` + strings.Repeat(",?", len(chunk)-1) + `) AND ` + photoVisible
-		rows, err := d.reader.QueryContext(ctx, q, args...)
-		if err != nil {
-			return nil, fmt.Errorf("look up content hashes: %w", err)
-		}
-		for rows.Next() {
-			var h string
-			if err := rows.Scan(&h); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("scan content hash: %w", err)
-			}
-			out = append(out, h)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
 // ForEachFingerprint implements domain.FingerprintStore.
 func (d *SpaceDB) ForEachFingerprint(ctx context.Context, fn func(domain.FileFingerprint) error) error {
 	rows, err := d.reader.QueryContext(ctx, qFpContents)
