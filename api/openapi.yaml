@@ -684,10 +684,14 @@ paths:
             default: 50
         - name: kind
           in: query
-          description: Restrict the type of the results (default any). Pictures, videos and folders are matched by name only. `media` is pictures and videos together (what Photos shows).
+          description: |
+            Restrict the type of the results (default any). Pictures, videos and folders are matched by name only.
+            `media` is pictures and videos together (what Photos shows). `other` is every file that is none of
+            documents, images, videos, audio or archives. The file classes are decided from the extension, the same
+            way as in `getKindStats` and `browseFiles`.
           schema:
             type: string
-            enum: [documents, images, videos, folders, media]
+            enum: [documents, images, videos, folders, media, audio, archives, other]
         - name: content
           in: query
           description: Set to `false` to search the names only (default `true`).
@@ -726,6 +730,152 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SearchResult"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/stats/kinds:
+    get:
+      operationId: getKindStats
+      summary: Number and size of the files per kind
+      description: |
+        For every kind of file (images, videos, documents, audio, archives, other; always all six, in that order, with
+        zeros when there is none), the number of files and their total size in bytes, over every active space or one.
+        The kind is decided from the file extension, like the `kind` filter of `searchNodes` (`other` is every file that
+        is none of the others). Folders, tombstoned files, files hidden by the owner and everything below a hidden or
+        tombstoned folder (or a folder named with a leading dot) are not counted.
+        The figures come from one aggregate pass over the index of each space, kept for a couple of minutes: they can lag
+        behind the latest changes by that long.
+        Spaces that are not active are not queried and are listed in `skipped_spaces`.
+      parameters:
+        - name: space
+          in: query
+          description: Restrict the figures to this space (`404` when it does not exist).
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The figures per kind.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KindStats"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/recent:
+    get:
+      operationId: listRecentFiles
+      summary: Recently added or modified files, grouped by folder
+      description: |
+        The folders that received or changed files lately, newest group first, each with its newest files. "Recent" is
+        the modification time of the files (the time of an upload is the time of its file): the groups and their counts
+        cover the newest 300 files of each space, whatever the size of the library. A group is ordered by its newest
+        file. Hidden files and folders, tombstoned and trashed files are left out. Files carry the same `media` block as
+        folder listings, so thumbnails can be shown.
+        Spaces that are not active are not queried and are listed in `skipped_spaces`.
+      parameters:
+        - name: space
+          in: query
+          description: Restrict the groups to this space (`404` when it does not exist).
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Maximum number of groups (default 10, at most 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+        - name: per_folder
+          in: query
+          description: Maximum number of files returned for each group (default 4, at most 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 4
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: The recent folders.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecentFiles"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/browse:
+    get:
+      operationId: browseFiles
+      summary: The files of a kind, newest first
+      description: |
+        The files of every active space (or one) of a kind, newest modification first (then space id, then node id),
+        paged by an opaque cursor that names a position in that order: files that appear or disappear between two
+        requests never cause duplicates or gaps among the others. A client groups the page by day from `node.mtime`.
+        The visibility rules are those of `getKindStats`. Every item carries the size, the date, the favourite flag
+        and, for images and videos, the `media` block with the thumbnail fields (as in folder listings).
+
+        With `source=inbox` only the files waiting in the receiving folder are listed (see `getReceivingFolder`): none
+        when the feature is off, and the subfolders are included only when the setting says so; a file the owner already
+        accepted or dismissed is not listed.
+        Spaces that are not active are not queried and are listed in `skipped_spaces`.
+      parameters:
+        - name: kind
+          in: query
+          description: |
+            The kind of file (default any file). `media` is images and videos together; `other` is every file that is none
+            of documents, images, videos, audio or archives.
+          schema:
+            type: string
+            enum: [images, videos, documents, audio, archives, other, media]
+        - name: space
+          in: query
+          description: Restrict the listing to this space (`404` when it does not exist).
+          schema:
+            type: string
+            format: uuid
+        - name: source
+          in: query
+          description: Restrict the listing to the files waiting in the receiving folder.
+          schema:
+            type: string
+            enum: [inbox]
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Page size (default 100, at most 500).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "200":
+          description: A page of files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BrowsePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
   /api/photos:
@@ -6740,7 +6890,8 @@ components:
         media:
           description: |
             Media metadata and thumbnail state of an image or a video. Set only in folder
-            listings (`listNodes`); `null` for every other node and in other responses.
+            listings (`listNodes`) and in the files of `listRecentFiles` and `browseFiles`; `null` for every other
+            node and in other responses.
           oneOf:
             - $ref: "#/components/schemas/Media"
             - type: "null"
@@ -6876,6 +7027,112 @@ components:
         skipped_spaces:
           type: array
           description: Spaces that were not queried, so their entries are missing from `items`.
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    FileKind:
+      type: string
+      enum: [images, videos, documents, audio, archives, other]
+    KindTotal:
+      type: object
+      required: [kind, count, bytes]
+      properties:
+        kind:
+          $ref: "#/components/schemas/FileKind"
+        count:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+    KindStats:
+      type: object
+      required: [kinds, skipped_spaces]
+      properties:
+        kinds:
+          type: array
+          description: One entry per kind, always all six, in the order of `FileKind`.
+          items:
+            $ref: "#/components/schemas/KindTotal"
+        skipped_spaces:
+          type: array
+          description: Spaces that were not queried, so their files are missing from `kinds`.
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    BrowseItem:
+      type: object
+      required: [space_id, space_name, parent_path, file_kind, node]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        space_name:
+          type: string
+        parent_path:
+          type: string
+          description: Path of the folder that contains the file (`/` for the root of the space).
+        file_kind:
+          $ref: "#/components/schemas/FileKind"
+        node:
+          $ref: "#/components/schemas/Node"
+    RecentGroup:
+      type: object
+      required: [space_id, space_name, folder_path, folder_name, kind_summary, count, updated_at, items]
+      properties:
+        space_id:
+          type: string
+          format: uuid
+        space_name:
+          type: string
+        folder_path:
+          type: string
+          description: Path of the folder (`/` for the root of the space).
+        folder_name:
+          type: string
+          description: Name of the folder (the name of the space for its root).
+        kind_summary:
+          type: object
+          description: Number of recent files of the folder per kind; the kinds without a file are absent.
+          additionalProperties:
+            type: integer
+        count:
+          type: integer
+          description: Number of recent files in the folder (among the newest files of the space).
+        updated_at:
+          type: string
+          format: date-time
+          description: Modification time of the newest file of the group.
+        items:
+          type: array
+          description: The newest files of the group, newest first (at most `per_folder`).
+          items:
+            $ref: "#/components/schemas/BrowseItem"
+    RecentFiles:
+      type: object
+      required: [groups, skipped_spaces]
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/RecentGroup"
+        skipped_spaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkippedSpace"
+    BrowsePage:
+      type: object
+      required: [items, next_cursor, skipped_spaces]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BrowseItem"
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Cursor of the next page; `null` on the last one.
+        skipped_spaces:
+          type: array
           items:
             $ref: "#/components/schemas/SkippedSpace"
     Photo:

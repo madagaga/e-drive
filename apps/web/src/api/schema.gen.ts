@@ -425,6 +425,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Number and size of the files per kind
+         * @description For every kind of file (images, videos, documents, audio, archives, other; always all six, in that order, with
+         *     zeros when there is none), the number of files and their total size in bytes, over every active space or one.
+         *     The kind is decided from the file extension, like the `kind` filter of `searchNodes` (`other` is every file that
+         *     is none of the others). Folders, tombstoned files, files hidden by the owner and everything below a hidden or
+         *     tombstoned folder (or a folder named with a leading dot) are not counted.
+         *     The figures come from one aggregate pass over the index of each space, kept for a couple of minutes: they can lag
+         *     behind the latest changes by that long.
+         *     Spaces that are not active are not queried and are listed in `skipped_spaces`.
+         */
+        get: operations["getKindStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recently added or modified files, grouped by folder
+         * @description The folders that received or changed files lately, newest group first, each with its newest files. "Recent" is
+         *     the modification time of the files (the time of an upload is the time of its file): the groups and their counts
+         *     cover the newest 300 files of each space, whatever the size of the library. A group is ordered by its newest
+         *     file. Hidden files and folders, tombstoned and trashed files are left out. Files carry the same `media` block as
+         *     folder listings, so thumbnails can be shown.
+         *     Spaces that are not active are not queried and are listed in `skipped_spaces`.
+         */
+        get: operations["listRecentFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The files of a kind, newest first
+         * @description The files of every active space (or one) of a kind, newest modification first (then space id, then node id),
+         *     paged by an opaque cursor that names a position in that order: files that appear or disappear between two
+         *     requests never cause duplicates or gaps among the others. A client groups the page by day from `node.mtime`.
+         *     The visibility rules are those of `getKindStats`. Every item carries the size, the date, the favourite flag
+         *     and, for images and videos, the `media` block with the thumbnail fields (as in folder listings).
+         *
+         *     With `source=inbox` only the files waiting in the receiving folder are listed (see `getReceivingFolder`): none
+         *     when the feature is off, and the subfolders are included only when the setting says so; a file the owner already
+         *     accepted or dismissed is not listed.
+         *     Spaces that are not active are not queried and are listed in `skipped_spaces`.
+         */
+        get: operations["browseFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/photos": {
         parameters: {
             query?: never;
@@ -4268,7 +4349,8 @@ export interface components {
             hidden?: boolean;
             /**
              * @description Media metadata and thumbnail state of an image or a video. Set only in folder
-             *     listings (`listNodes`); `null` for every other node and in other responses.
+             *     listings (`listNodes`) and in the files of `listRecentFiles` and `browseFiles`; `null` for every other
+             *     node and in other responses.
              */
             media?: components["schemas"]["Media"] | null;
         };
@@ -4380,6 +4462,62 @@ export interface components {
             query?: string;
             items: components["schemas"]["SearchHit"][];
             /** @description Spaces that were not queried, so their entries are missing from `items`. */
+            skipped_spaces: components["schemas"]["SkippedSpace"][];
+        };
+        /** @enum {string} */
+        FileKind: "images" | "videos" | "documents" | "audio" | "archives" | "other";
+        KindTotal: {
+            kind: components["schemas"]["FileKind"];
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            bytes: number;
+        };
+        KindStats: {
+            /** @description One entry per kind, always all six, in the order of `FileKind`. */
+            kinds: components["schemas"]["KindTotal"][];
+            /** @description Spaces that were not queried, so their files are missing from `kinds`. */
+            skipped_spaces: components["schemas"]["SkippedSpace"][];
+        };
+        BrowseItem: {
+            /** Format: uuid */
+            space_id: string;
+            space_name: string;
+            /** @description Path of the folder that contains the file (`/` for the root of the space). */
+            parent_path: string;
+            file_kind: components["schemas"]["FileKind"];
+            node: components["schemas"]["Node"];
+        };
+        RecentGroup: {
+            /** Format: uuid */
+            space_id: string;
+            space_name: string;
+            /** @description Path of the folder (`/` for the root of the space). */
+            folder_path: string;
+            /** @description Name of the folder (the name of the space for its root). */
+            folder_name: string;
+            /** @description Number of recent files of the folder per kind; the kinds without a file are absent. */
+            kind_summary: {
+                [key: string]: number;
+            };
+            /** @description Number of recent files in the folder (among the newest files of the space). */
+            count: number;
+            /**
+             * Format: date-time
+             * @description Modification time of the newest file of the group.
+             */
+            updated_at: string;
+            /** @description The newest files of the group, newest first (at most `per_folder`). */
+            items: components["schemas"]["BrowseItem"][];
+        };
+        RecentFiles: {
+            groups: components["schemas"]["RecentGroup"][];
+            skipped_spaces: components["schemas"]["SkippedSpace"][];
+        };
+        BrowsePage: {
+            items: components["schemas"]["BrowseItem"][];
+            /** @description Cursor of the next page; `null` on the last one. */
+            next_cursor: string | null;
             skipped_spaces: components["schemas"]["SkippedSpace"][];
         };
         Photo: {
@@ -6401,8 +6539,13 @@ export interface operations {
                 path?: string;
                 /** @description Maximum number of items (default 50, at most 200). */
                 limit?: number;
-                /** @description Restrict the type of the results (default any). Pictures, videos and folders are matched by name only. `media` is pictures and videos together (what Photos shows). */
-                kind?: "documents" | "images" | "videos" | "folders" | "media";
+                /**
+                 * @description Restrict the type of the results (default any). Pictures, videos and folders are matched by name only.
+                 *     `media` is pictures and videos together (what Photos shows). `other` is every file that is none of
+                 *     documents, images, videos, audio or archives. The file classes are decided from the extension, the same
+                 *     way as in `getKindStats` and `browseFiles`.
+                 */
+                kind?: "documents" | "images" | "videos" | "folders" | "media" | "audio" | "archives" | "other";
                 /** @description Set to `false` to search the names only (default `true`). */
                 content?: boolean;
             };
@@ -6446,6 +6589,101 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getKindStats: {
+        parameters: {
+            query?: {
+                /** @description Restrict the figures to this space (`404` when it does not exist). */
+                space?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The figures per kind. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindStats"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listRecentFiles: {
+        parameters: {
+            query?: {
+                /** @description Restrict the groups to this space (`404` when it does not exist). */
+                space?: string;
+                /** @description Maximum number of groups (default 10, at most 50). */
+                limit?: number;
+                /** @description Maximum number of files returned for each group (default 4, at most 20). */
+                per_folder?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recent folders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentFiles"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    browseFiles: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The kind of file (default any file). `media` is images and videos together; `other` is every file that is none
+                 *     of documents, images, videos, audio or archives.
+                 */
+                kind?: "images" | "videos" | "documents" | "audio" | "archives" | "other" | "media";
+                /** @description Restrict the listing to this space (`404` when it does not exist). */
+                space?: string;
+                /** @description Restrict the listing to the files waiting in the receiving folder. */
+                source?: "inbox";
+                /** @description The `next_cursor` of the previous page. */
+                cursor?: string;
+                /** @description Page size (default 100, at most 500). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of files. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowsePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
         };
     };
