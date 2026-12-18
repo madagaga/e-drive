@@ -180,6 +180,7 @@ type NodeStore interface {
 	TrashStore
 	SearchStore
 	FavoriteStore
+	BrowseStore
 	VersionStore
 	InboxStore
 	MediaStore

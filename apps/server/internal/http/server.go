@@ -10,6 +10,7 @@ import (
 	"net/netip"
 
 	"e-drive/internal/audit"
+	"e-drive/internal/browse"
 	"e-drive/internal/domain"
 	"e-drive/internal/photos"
 	"e-drive/internal/search"
@@ -38,6 +39,7 @@ type Deps struct {
 	Search  search.Searcher // optional: enables /api/search and /api/favorites
 	Media   MediaService    // optional: enables the thumbnail endpoint
 	Photos  photos.Service  // optional: enables /api/photos
+	Browse  browse.Service  // optional: enables /api/stats/kinds, /api/recent and /api/browse
 	Albums  AlbumService    // optional: enables /api/albums
 
 	Duplicates DuplicatesService // optional: enables /api/duplicates and /api/hidden
@@ -94,6 +96,9 @@ func NewHandler(d Deps) nethttp.Handler {
 	}
 	if d.Photos != nil {
 		d.registerPhotos(mux)
+	}
+	if d.Browse != nil {
+		d.registerBrowse(mux)
 	}
 	if d.Albums != nil {
 		d.registerAlbums(mux)

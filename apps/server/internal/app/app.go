@@ -18,6 +18,7 @@ import (
 	"e-drive/internal/audit"
 	"e-drive/internal/auth"
 	"e-drive/internal/backup"
+	"e-drive/internal/browse"
 	"e-drive/internal/config"
 	"e-drive/internal/dedup"
 	"e-drive/internal/doctext"
@@ -53,6 +54,8 @@ type Core struct {
 	Auth   *auth.Service
 	Search search.Searcher
 	Photos photos.Service
+	// Browse answers the mobile home screen: statistics per kind, recent folders and files by kind.
+	Browse browse.Service
 	// lastGC is when the thumbnail cache was last cleaned up (Maintain runs in one goroutine).
 	lastGC time.Time
 	Media  *media.Service
@@ -236,6 +239,10 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
 		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
 		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log, Albums: st},
+		Browse: &browse.FanOut{Spaces: st, Nodes: nodes, Log: log, Inbox: func(ctx context.Context) (browse.Inbox, error) {
+			in, err := spaceSvc.ReceivingFolder(ctx)
+			return browse.Inbox{Enabled: in.Enabled, SpaceID: in.SpaceID, Path: in.Path, IncludeSubfolders: in.IncludeSubfolders}, err
+		}},
 		Albums: albums.New(albums.Config{Store: st, Spaces: st, Nodes: nodes, Files: spaceSvc, Log: log, Now: o.space.Now}),
 		Audit:  audit.New(st, log, o.space.Now),
 		Links: links.New(links.Config{
@@ -460,7 +467,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 	}
 	return edhttp.NewHandler(edhttp.Deps{
 		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
-		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Albums: c.Albums, Duplicates: c.Dedup, Jobs: c.Jobs,
+		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Browse: c.Browse, Albums: c.Albums, Duplicates: c.Dedup, Jobs: c.Jobs,
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
 		Federation: c.Federation, FederationMaxUpload: c.Settings.MaxUploadSize,
