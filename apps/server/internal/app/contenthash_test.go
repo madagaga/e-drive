@@ -20,6 +20,8 @@ import (
 
 	"e-drive/internal/contenthash"
 	"e-drive/internal/domain"
+	"e-drive/internal/space"
+	"e-drive/internal/storage/local"
 )
 
 func blake3Hex(s string) string {
@@ -260,7 +262,7 @@ func TestChangedFileGetsANewHash(t *testing.T) {
 	}
 }
 
-func TestDuplicatesReuseTheStoredHash(t *testing.T) {
+func TestDuplicatesRoundReadsNoFile(t *testing.T) {
 	d := newDedupEnv(t)
 	content := blob(11, 2<<20)
 	d.space("docs", map[string]string{"a.bin": content, "b.bin": content})
@@ -271,8 +273,8 @@ func TestDuplicatesReuseTheStoredHash(t *testing.T) {
 	if len(groups) != 1 || len(groups[0].Members) != 2 || groups[0].Hash != blake3Hex(content) {
 		t.Fatalf("groups = %+v", groups)
 	}
-	// Only the two quick hashes (first and last 64 KiB of each file) were read, not the 4 MiB of content.
-	if n := d.read.Load(); n > 4*64<<10 {
+	// The round itself reads no file: the groups come from the stored hashes.
+	if n := d.read.Load(); n != 0 {
 		t.Fatalf("duplicates read %d bytes although the content hashes were stored", n)
 	}
 }
@@ -322,5 +324,91 @@ func TestContentHashThroughput(t *testing.T) {
 			}
 			mustScan(t, d.core, sp.ID, domain.ScanRequest{Recursive: true})
 		}
+	}
+}
+
+// A rename and a move inside a space, and a move to another space, keep the content hash of the file: nothing has to
+// be read again.
+func TestMovesKeepTheContentHash(t *testing.T) {
+	core, s1, _, s2, _ := twoSpaces(t)
+	ctx := context.Background()
+	h := contenthash.New(contenthash.Config{Spaces: core.Store, Nodes: core.nodes, Drivers: local.Factory, Pause: noPause})
+	h.HashAll(ctx)
+	f, _ := nodeAt(t, core, s1.ID, "f1.txt")
+	x, _ := nodeAt(t, core, s1.ID, "a/x.txt")
+	hashed := func(space domain.Space, uuid string) []byte {
+		t.Helper()
+		ns, err := core.nodes.For(ctx, space)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ns.FileHash(ctx, uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	wantF, wantX := blake3Raw("content 1"), blake3Raw("x")
+	if !bytes.Equal(hashed(s1, f.UUID), wantF) {
+		t.Fatalf("f1.txt is not hashed: %x", hashed(s1, f.UUID))
+	}
+
+	// Same space: renamed and moved into a folder.
+	name, parent := "renamed.txt", "a"
+	if _, err := core.Spaces.Move(ctx, s1.ID, space.MoveRequest{Path: "f1.txt", Name: &name, ParentPath: &parent}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(hashed(s1, f.UUID), wantF) {
+		t.Fatal("the hash was lost by a rename inside the space")
+	}
+
+	// Another space.
+	j := waitMove(t, core, startMove(t, core, s1.ID, s2.ID, "", "a").ID)
+	if j.State != domain.MoveDone || j.Failed != 0 {
+		t.Fatalf("job = %+v", j)
+	}
+	if !bytes.Equal(hashed(s2, f.UUID), wantF) || !bytes.Equal(hashed(s2, x.UUID), wantX) {
+		t.Fatal("the hashes did not travel with the nodes")
+	}
+	ns2, _ := core.nodes.For(ctx, s2)
+	if n, err := ns2.CountUnhashed(ctx); err != nil || n != 0 {
+		t.Fatalf("unhashed files in the destination space: %d (%v)", n, err)
+	}
+}
+
+func blake3Raw(s string) []byte { b := blake3.Sum256([]byte(s)); return b[:] }
+
+// A group the user dismissed stays hidden when the content hashes are computed again (here: the files were touched,
+// which makes their hashes stale).
+func TestDismissedGroupStaysHiddenWhenHashesAreRecomputed(t *testing.T) {
+	d := newDedupEnv(t)
+	sp := d.space("a", map[string]string{"x.dat": blob(1, 5000), "y.dat": blob(1, 5000)})
+	d.refresh()
+	g := d.groups(domain.DupExact)[0]
+	if err := d.core.Dedup.Dismiss(d.ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(2 * time.Hour)
+	for _, f := range []string{"x.dat", "y.dat"} {
+		if err := os.Chtimes(osPath(d.e.data+"/a", f), later, later); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustScan(t, d.core, sp.ID, domain.ScanRequest{Recursive: true})
+	d.refresh()
+	if n := len(d.groups(domain.DupExact)); n != 0 {
+		t.Fatalf("%d groups after the hashes were recomputed", n)
+	}
+}
+
+// The summary of the duplicates reports the files that wait for their hash.
+func TestDuplicatesSummaryReportsHashingPending(t *testing.T) {
+	d := newDedupEnv(t)
+	d.space("a", map[string]string{"x.dat": blob(1, 5000), "y.dat": blob(1, 5000), "z.dat": blob(2, 5000)})
+	if got := d.core.Hasher.Pending(); got != 3 {
+		t.Fatalf("pending = %d, want 3", got)
+	}
+	if sum := d.core.Dedup.Summary(); sum.HashingPending != 3 {
+		t.Fatalf("summary = %+v", sum)
 	}
 }

@@ -111,8 +111,11 @@ func (d *dedupEnv) space(name string, files map[string]string) domain.Space {
 	return sp
 }
 
+// refresh hashes the files that have no content hash yet (the worker of the server), then runs a round of the
+// duplicates service.
 func (d *dedupEnv) refresh() {
 	d.t.Helper()
+	d.hasher(noPause).HashAll(d.ctx)
 	if err := d.core.Dedup.Refresh(d.ctx); err != nil {
 		d.t.Fatalf("Refresh: %v", err)
 	}
@@ -138,7 +141,7 @@ func memberRef(t *testing.T, g dedup.GroupView, spaceName, p string) domain.Node
 	return domain.NodeRef{}
 }
 
-func TestDedupProgressiveHashingReadsOnlyWhatIsNeeded(t *testing.T) {
+func TestDedupGroupsFromContentHashes(t *testing.T) {
 	d := newDedupEnv(t)
 	d.space("a", map[string]string{
 		"u1.bin": blob(1, 3000), "u2.bin": blob(2, 3001), // unique sizes: never read
@@ -150,9 +153,8 @@ func TestDedupProgressiveHashingReadsOnlyWhatIsNeeded(t *testing.T) {
 	})
 	d.read.Store(0)
 	d.refresh()
-	const quick = 2 * 64 << 10
-	// Quick hash of the six files whose size is shared; full hash of the four whose quick hash is shared.
-	if want := int64(6*quick + 4*200_000); d.read.Load() != want {
+	// Every file is read once, by the hash worker (the duplicates round itself reads nothing).
+	if want := int64(3000 + 3001 + 4*200_000 + 2*200_001 + 2*len("tiny file")); d.read.Load() != want {
 		t.Fatalf("read %d bytes, want %d", d.read.Load(), want)
 	}
 	gs := d.groups(domain.DupExact)
@@ -164,7 +166,7 @@ func TestDedupProgressiveHashingReadsOnlyWhatIsNeeded(t *testing.T) {
 			t.Errorf("unexpected member %s", m.Path)
 		}
 	}
-	if sum := d.core.Dedup.Summary(); sum.ExactGroups != 1 || sum.ReclaimableBytes != 200_000 || sum.PendingFingerprints != 0 {
+	if sum := d.core.Dedup.Summary(); sum.ExactGroups != 1 || sum.ReclaimableBytes != 200_000 || sum.HashingPending != 0 {
 		t.Fatalf("summary = %+v", sum)
 	}
 	// Nothing changed: nothing is read again.
@@ -198,7 +200,7 @@ func TestDedupExactGroupsAcrossSpaces(t *testing.T) {
 	}
 }
 
-func TestDedupChangedFileInvalidatesFingerprints(t *testing.T) {
+func TestDedupChangedFileInvalidatesItsHash(t *testing.T) {
 	d := newDedupEnv(t)
 	sp := d.space("a", map[string]string{"x.dat": blob(1, 5000), "y.dat": blob(1, 5000)})
 	d.refresh()

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// FileCandidate names a file of a space for a fingerprint step. ID is the row id of the node (the keyset of the
+// FileCandidate names a file of a space for a hashing step. ID is the row id of the node (the keyset of the
 // paged candidate listings); Size and Mtime are those of the node when it was listed, and guard the stored result.
 type FileCandidate struct {
 	ID    int64
@@ -14,31 +14,23 @@ type FileCandidate struct {
 	Mtime time.Time
 }
 
-// ContentCandidate is a file whose quick hash is known and whose full content hash is not.
-type ContentCandidate struct {
-	FileCandidate
-	QuickHash string
-}
-
-// FileFingerprint is the content identity of a file that has a full content hash.
-type FileFingerprint struct {
+// FileHash is the content identity of a file that has a content hash.
+type FileHash struct {
 	NodeUUID    string
 	Name        string // file name, to tell pictures from documents
 	Size        int64
 	Mtime       time.Time
-	QuickHash   string
-	ContentHash string
+	ContentHash string // BLAKE3 of the whole file, lowercase hex
 }
 
-// PictureHash is the input of the similar-pictures search: a processed picture with its perceptual hash. QuickHash
-// and ContentHash are the fingerprints of the file when it has fresh ones ("" otherwise).
+// PictureHash is the input of the similar-pictures search: a processed picture with its perceptual hash. ContentHash
+// is the content hash of the file when it has a fresh one ("" otherwise).
 type PictureHash struct {
 	NodeUUID    string
 	PHash       uint64
 	Width       int // displayed size (orientation and rotation applied), 0 when unknown
 	Height      int
 	Size        int64
-	QuickHash   string
 	ContentHash string
 }
 
@@ -60,28 +52,11 @@ type ContentHashStore interface {
 	PresentHashes(ctx context.Context, hashes [][]byte) ([][]byte, error)
 }
 
-// FingerprintStore persists the progressive content fingerprints of the files of one space (per-space database).
-// Every listing only covers visible files: not tombstoned, not below a tombstoned or hidden folder, not
-// a hidden file (name starting with "."), not masked.
-type FingerprintStore interface {
-	// PruneFingerprints drops the rows whose node is gone.
-	PruneFingerprints(ctx context.Context) error
-	// ForEachFileSize calls fn with the size of every visible file of at least minSize bytes (unordered, repeated).
-	ForEachFileSize(ctx context.Context, minSize int64, fn func(size int64) error) error
-	// ListQuickCandidates returns up to limit files of at least minSize bytes with an id above afterID, in id order,
-	// that have no fresh fingerprint row (no row, or a row of another size or mtime).
-	ListQuickCandidates(ctx context.Context, afterID, minSize int64, limit int) ([]FileCandidate, error)
-	// SetQuickHash stores the quick hash of the file (and forgets any content hash), unless the file changed meanwhile.
-	SetQuickHash(ctx context.Context, c FileCandidate, quick string) (bool, error)
-	// ForEachQuickKey calls fn with the (size, quick hash) of every visible file that has a fresh fingerprint row.
-	ForEachQuickKey(ctx context.Context, fn func(size int64, quick string) error) error
-	// ListContentCandidates returns up to limit files with an id above afterID, in id order, that have a fresh row
-	// without content hash.
-	ListContentCandidates(ctx context.Context, afterID int64, limit int) ([]ContentCandidate, error)
-	// SetContentHash stores the full content hash, unless the file changed meanwhile (false then).
-	SetContentHash(ctx context.Context, c FileCandidate, hash string) (bool, error)
-	// ForEachFingerprint calls fn with every visible file that has a fresh row with a content hash.
-	ForEachFingerprint(ctx context.Context, fn func(FileFingerprint) error) error
+// DedupStore is what the duplicates feature reads from the per-space database. Every listing only covers visible files:
+// not tombstoned, not below a tombstoned or hidden folder, not a hidden file (name starting with "."), not masked.
+type DedupStore interface {
+	// ForEachFileHash calls fn with every visible file that has a fresh content hash (see ContentHashStore).
+	ForEachFileHash(ctx context.Context, fn func(FileHash) error) error
 	// ForEachPictureHash calls fn with every visible, processed picture (not a video) that has a perceptual hash.
 	ForEachPictureHash(ctx context.Context, fn func(PictureHash) error) error
 	// FilesOfSize returns up to limit files (not tombstoned) of exactly that size: the candidates of an exact

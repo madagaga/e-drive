@@ -18,7 +18,7 @@
 |---|---|
 | [0001](adr/0001-media-metadata.md) | Pure-Go media metadata (EXIF, XMP, MP4/MOV) |
 | [0002](adr/0002-perceptual-hash.md) | Perceptual hash of pictures (pHash) and `golang.org/x/image` |
-| [0003](adr/0003-duplicate-detection.md) | Duplicate detection (fingerprints, groups, decisions) and `lukechampine.com/blake3` |
+| [0003](adr/0003-duplicate-detection.md) | Duplicate detection (content hashes, groups, decisions) and `lukechampine.com/blake3` |
 
 ## Third-party notices and SBOM
 

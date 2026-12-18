@@ -184,7 +184,7 @@ type NodeStore interface {
 	InboxStore
 	MediaStore
 	TextStore
-	FingerprintStore
+	DedupStore
 	ContentHashStore
 	FlagStore
 	SidecarStore

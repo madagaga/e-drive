@@ -7817,7 +7817,7 @@ components:
           description: Groups that match the filters.
     DuplicatesSummary:
       type: object
-      required: [groups, exact_groups, similar_groups, reclaimable_bytes, similar_bytes, pending_fingerprints, working, updated_at]
+      required: [groups, exact_groups, similar_groups, reclaimable_bytes, similar_bytes, hashing_pending, working, updated_at]
       properties:
         groups:
           type: integer
@@ -7834,9 +7834,11 @@ components:
           type: integer
           format: int64
           description: The same estimate for the similar groups.
-        pending_fingerprints:
+        hashing_pending:
           type: integer
-          description: Files still to be hashed in the current round.
+          description: |
+            Files whose content hash is not known yet (the background worker is still reading them). Until it is 0 the
+            exact groups may be incomplete.
         working:
           type: boolean
         updated_at:

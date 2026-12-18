@@ -4962,8 +4962,11 @@ export interface components {
              * @description The same estimate for the similar groups.
              */
             similar_bytes: number;
-            /** @description Files still to be hashed in the current round. */
-            pending_fingerprints: number;
+            /**
+             * @description Files whose content hash is not known yet (the background worker is still reading them). Until it is 0 the
+             *     exact groups may be incomplete.
+             */
+            hashing_pending: number;
             working: boolean;
             /**
              * Format: date-time

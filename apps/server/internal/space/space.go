@@ -60,7 +60,7 @@ type Config struct {
 	// new and changed documents itself.
 	TextKick func(spaceID string)
 	// DedupKick, when set, is called with a space id after a scan or an upload changed its index: it asks the
-	// duplicates service to refresh its fingerprints and groups (debounced there).
+	// duplicates service to refresh its groups (debounced there).
 	DedupKick func(spaceID string)
 	// HashKick, when set, is called with a space id after a scan or an upload changed its index: it wakes the
 	// content hash worker, which hashes the files that have no fresh hash.

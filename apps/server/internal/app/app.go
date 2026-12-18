@@ -223,9 +223,13 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	o.dedup.Spaces, o.dedup.Nodes, o.dedup.Drivers = st, nodes, o.space.Drivers
 	o.dedup.Reviews, o.dedup.Albums, o.dedup.Trash = st, st, late
 	o.dedup.Log, o.dedup.Now, o.dedup.Notify = log, o.space.Now, notifySvc.Notify
+	// The exact groups are built from the content hashes the hash worker keeps: the duplicates page reports how many
+	// files still wait for theirs, and the groups are computed again when the worker is done with a space.
+	var hashSvc *contenthash.Service
+	o.dedup.Pending = func() int { return hashSvc.Pending() }
 	dedupSvc = dedup.New(o.dedup)
 	o.space.DedupKick = dedupSvc.Kick
-	hashSvc := contenthash.New(contenthash.Config{Spaces: st, Nodes: nodes, Drivers: o.space.Drivers, Log: log})
+	hashSvc = contenthash.New(contenthash.Config{Spaces: st, Nodes: nodes, Drivers: o.space.Drivers, Log: log, Done: dedupSvc.Kick})
 	o.space.HashKick = hashSvc.Kick
 	spaceSvc, authSvc := space.New(o.space), auth.New(o.auth)
 	late.s = spaceSvc
@@ -235,10 +239,6 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		}
 	})
 	hashSvc.SetScanning(func(ctx context.Context, id string) bool {
-		st, err := spaceSvc.ScanStatus(ctx, id)
-		return err == nil && st.Running
-	})
-	dedupSvc.SetScanning(func(ctx context.Context, id string) bool {
 		st, err := spaceSvc.ScanStatus(ctx, id)
 		return err == nil && st.Running
 	})
@@ -568,7 +568,7 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 			log.Warn("content hash worker did not stop in time")
 		}
 	}()
-	// Duplicate fingerprints and groups are computed in the background until shutdown.
+	// Duplicate groups are computed in the background until shutdown.
 	dedupCtx, stopDedup := context.WithCancel(ctx)
 	dedupDone := make(chan struct{})
 	go func() {

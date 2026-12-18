@@ -95,7 +95,7 @@ describe('reclaimable space formatting', () => {
   })
 
   it('builds the header line', () => {
-    const s = { groups: 37, exact_groups: 29, similar_groups: 8, reclaimable_bytes: Math.round(4.2 * 1024 ** 3), similar_bytes: 0, pending_fingerprints: 0, working: false, updated_at: null }
+    const s = { groups: 37, exact_groups: 29, similar_groups: 8, reclaimable_bytes: Math.round(4.2 * 1024 ** 3), similar_bytes: 0, hashing_pending: 0, working: false, updated_at: null }
     expect(headerLine(s)).toBe('37 groups · 4.2 GB can be freed')
     expect(headerLine({ ...s, groups: 1 })).toMatch(/^1 group · /)
     expect(headerLine({ ...s, groups: 0 })).toBe('No duplicates found')

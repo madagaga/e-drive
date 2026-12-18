@@ -153,15 +153,15 @@ func (d Deps) listDuplicates(w nethttp.ResponseWriter, r *nethttp.Request) {
 func (d Deps) duplicatesSummary(w nethttp.ResponseWriter, r *nethttp.Request) {
 	s := d.Duplicates.Summary()
 	out := struct {
-		Groups              int     `json:"groups"`
-		ExactGroups         int     `json:"exact_groups"`
-		SimilarGroups       int     `json:"similar_groups"`
-		ReclaimableBytes    int64   `json:"reclaimable_bytes"`
-		SimilarBytes        int64   `json:"similar_bytes"`
-		PendingFingerprints int     `json:"pending_fingerprints"`
-		Working             bool    `json:"working"`
-		UpdatedAt           *string `json:"updated_at"`
-	}{s.ExactGroups + s.SimilarGroups, s.ExactGroups, s.SimilarGroups, s.ReclaimableBytes, s.SimilarBytes, s.PendingFingerprints, s.Working, nil}
+		Groups           int     `json:"groups"`
+		ExactGroups      int     `json:"exact_groups"`
+		SimilarGroups    int     `json:"similar_groups"`
+		ReclaimableBytes int64   `json:"reclaimable_bytes"`
+		SimilarBytes     int64   `json:"similar_bytes"`
+		HashingPending   int     `json:"hashing_pending"`
+		Working          bool    `json:"working"`
+		UpdatedAt        *string `json:"updated_at"`
+	}{s.ExactGroups + s.SimilarGroups, s.ExactGroups, s.SimilarGroups, s.ReclaimableBytes, s.SimilarBytes, s.HashingPending, s.Working, nil}
 	if s.UpdatedAt != nil {
 		v := s.UpdatedAt.UTC().Format(time.RFC3339)
 		out.UpdatedAt = &v

@@ -41,6 +41,8 @@ type Config struct {
 	// Pause returns how long to rest after hashing a file that took the given time. Default: half of it, one second
 	// at most, so the worker never takes the disk or the CPU for itself.
 	Pause func(took time.Duration) time.Duration
+	// Done, when set, is called with the id of a space after the worker hashed files of it.
+	Done func(spaceID string)
 }
 
 // Service hashes the files of the spaces. It is safe for concurrent use.
@@ -53,6 +55,10 @@ type Service struct {
 
 	hashed  atomic.Int64
 	working atomic.Bool
+
+	pendMu   sync.Mutex
+	pendAt   time.Time
+	pendLast int
 }
 
 // New builds the service; call Run to start it.
@@ -79,6 +85,40 @@ func (s *Service) Kick(spaceID string) {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+// pendingTTL is how long a count of the files waiting for their hash is reused.
+const pendingTTL = 5 * time.Second
+
+// Pending is the number of live files, in the active spaces, that have no fresh hash yet. The count is cached for a
+// few seconds (the duplicates page polls it).
+func (s *Service) Pending() int {
+	s.pendMu.Lock()
+	defer s.pendMu.Unlock()
+	if !s.pendAt.IsZero() && time.Since(s.pendAt) < pendingTTL {
+		return s.pendLast
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	total := 0
+	spaces, err := s.cfg.Spaces.ListSpaces(ctx)
+	if err != nil {
+		return s.pendLast
+	}
+	for _, sp := range spaces {
+		if sp.Status != domain.SpaceActive {
+			continue
+		}
+		ns, err := s.cfg.Nodes.For(ctx, sp)
+		if err != nil {
+			continue
+		}
+		if n, err := ns.CountUnhashed(ctx); err == nil {
+			total += n
+		}
+	}
+	s.pendAt, s.pendLast = time.Now(), total
+	return total
 }
 
 // Hashed is the number of files hashed since the server started.
@@ -187,6 +227,9 @@ func (s *Service) space(ctx context.Context, sp domain.Space) {
 		}
 	}
 	if done > 0 {
+		if s.cfg.Done != nil {
+			s.cfg.Done(sp.ID)
+		}
 		log.Info("content hashing: space up to date", "files", done, "duration_ms", time.Since(started).Milliseconds())
 	}
 }

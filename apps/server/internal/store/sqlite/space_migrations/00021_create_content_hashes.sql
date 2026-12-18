@@ -11,10 +11,6 @@ CREATE TABLE content_hashes (
 );
 CREATE INDEX content_hashes_hash ON content_hashes (hash);
 
--- Replaced by the table above (the fingerprints only cover files that share a size with another file).
-DROP INDEX fingerprints_content;
-
 -- +goose Down
-CREATE INDEX fingerprints_content ON fingerprints (content_hash) WHERE content_hash IS NOT NULL;
 DROP INDEX content_hashes_hash;
 DROP TABLE content_hashes;

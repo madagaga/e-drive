@@ -108,20 +108,20 @@ func keyOf(size int64, contentHash string) (exactKey, bool) {
 	return k, true
 }
 
-// FingerprintSource streams the fingerprints of one space.
-type FingerprintSource struct {
+// HashSource streams the content hashes of the files of one space.
+type HashSource struct {
 	Space string
-	Each  func(ctx context.Context, fn func(domain.FileFingerprint) error) error
+	Each  func(ctx context.Context, fn func(domain.FileHash) error) error
 }
 
 // ComputeExact finds the groups of files that have the same size and the same content hash, across the sources
-// (spaces). It reads the fingerprints twice (a first pass counts, a second keeps only the members of the groups), so
+// (spaces). It reads the content hashes twice (a first pass counts, a second keeps only the members of the groups), so
 // the memory is proportional to the number of distinct files in the first pass and to the number of duplicates after.
 // Files smaller than minSize never form groups.
-func ComputeExact(ctx context.Context, srcs []FingerprintSource, minSize int64) ([]*Group, error) {
+func ComputeExact(ctx context.Context, srcs []HashSource, minSize int64) ([]*Group, error) {
 	counts := map[exactKey]uint8{}
 	for _, src := range srcs {
-		err := src.Each(ctx, func(f domain.FileFingerprint) error {
+		err := src.Each(ctx, func(f domain.FileHash) error {
 			if f.Size < minSize {
 				return nil
 			}
@@ -136,7 +136,7 @@ func ComputeExact(ctx context.Context, srcs []FingerprintSource, minSize int64) 
 	}
 	byKey := map[exactKey]*Group{}
 	for _, src := range srcs {
-		err := src.Each(ctx, func(f domain.FileFingerprint) error {
+		err := src.Each(ctx, func(f domain.FileHash) error {
 			k, ok := keyOf(f.Size, f.ContentHash)
 			if !ok || f.Size < minSize || counts[k] < 2 {
 				return nil
@@ -183,12 +183,12 @@ const (
 )
 
 type pic struct {
-	space          int32
-	uuid           string
-	hash           uint64
-	w, h           int32
-	size           int64
-	quick, content string
+	space   int32
+	uuid    string
+	hash    uint64
+	w, h    int32
+	size    int64
+	content string
 }
 
 // exactTwins tells whether two pictures are already known to be copies of one another: those pairs are not
@@ -197,10 +197,7 @@ func exactTwins(a, b *pic) bool {
 	if a.size != b.size {
 		return false
 	}
-	if a.content != "" && a.content == b.content {
-		return true
-	}
-	return a.quick != "" && a.quick == b.quick
+	return a.content != "" && a.content == b.content
 }
 
 func aspectClose(a, b *pic) bool {
@@ -266,7 +263,7 @@ func ComputeSimilar(ctx context.Context, srcs []PictureSource, maxDistance int) 
 		spaces = append(spaces, src.Space)
 		err := src.Each(ctx, func(p domain.PictureHash) error {
 			pics = append(pics, pic{space: int32(si), uuid: p.NodeUUID, hash: p.PHash, w: int32(p.Width), h: int32(p.Height),
-				size: p.Size, quick: p.QuickHash, content: p.ContentHash})
+				size: p.Size, content: p.ContentHash})
 			return nil
 		})
 		if err != nil {

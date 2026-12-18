@@ -35,7 +35,7 @@ import (
 //     (domain.Rehomer).
 //   - in the per-space database, rows keyed by the node uuid: favourites, media rows (taken date, rotation, the
 //     cached derivatives are keyed by content so they stay valid), sidecar metadata, hidden/archived flags, extracted
-//     text, fingerprints, archived versions. They are copied to the destination database (domain.IdentityStore) and
+//     text, content hashes, archived versions. They are copied to the destination database (domain.IdentityStore) and
 //     deleted from the source.
 //   - the node row itself: the destination node is created with the uuid of the source one (NodeStore.SetUUID; uuids
 //     are unique per database, not across databases, so there is no clash).
