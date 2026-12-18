@@ -151,12 +151,7 @@ func TestInterruptedUploadIsHashedByTheWorker(t *testing.T) {
 		r.Body.Close()
 		t.Fatal("interrupted patch succeeded")
 	}
-	off := c.offset(loc)
-	r, err := c.patch(loc, off, data[off:])
-	if err != nil || r.StatusCode != 204 {
-		t.Fatalf("resume: %v %v", r, err)
-	}
-	r.Body.Close()
+	c.resume(loc, data).Body.Close()
 	h := want(data)
 	if got := checkHashes(t, srv, h); len(got.Present) != 0 || got.Complete {
 		t.Fatalf("hash known before the worker ran: %+v", got)

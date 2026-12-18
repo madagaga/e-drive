@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"e-drive/internal/upload"
 )
@@ -82,6 +83,28 @@ func (c tusClient) patch(loc string, offset int, data []byte) (*nethttp.Response
 		"Upload-Offset": strconv.Itoa(offset),
 		"Content-Type":  "application/offset+octet-stream",
 	}, bytes.NewReader(data), int64(len(data)))
+}
+
+// resume sends the rest of data from the offset the server reports. Right after a dropped
+// connection the server may still hold the upload lock for the broken request and refuse the
+// PATCH with 400 (ERR_UPLOAD_INTERRUPTED), so it asks again until the lock is released.
+func (c tusClient) resume(loc string, data []byte) *nethttp.Response {
+	c.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		off := c.offset(loc)
+		r, err := c.patch(loc, off, data[off:])
+		if err == nil && r.StatusCode == 204 {
+			return r
+		}
+		if err == nil {
+			r.Body.Close()
+		}
+		if err != nil || r.StatusCode != 400 || time.Now().After(deadline) {
+			c.t.Fatalf("resume at %d: %v %v", off, r, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // breakingReader yields n bytes, then fails like a dropped connection.
@@ -158,10 +181,7 @@ func TestUploadResumeAfterInterruption(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "a", "report.bin")); err == nil {
 		t.Fatal("partial file visible in the space")
 	}
-	r3, err := c.patch(loc, off, data[off:])
-	if err != nil || r3.StatusCode != 204 {
-		t.Fatalf("patch resume: %v %v", r3, err)
-	}
+	r3 := c.resume(loc, data)
 	r3.Body.Close()
 	if got := r3.Header.Get(upload.PathHeader); got != "a/report.bin" {
 		t.Fatalf("%s = %q", upload.PathHeader, got)
