@@ -52,7 +52,12 @@ func (d Deps) clientInfo(r *nethttp.Request) auth.ClientInfo {
 
 // decodeAuth reads a small JSON body (64 KiB at most).
 func decodeAuth(w nethttp.ResponseWriter, r *nethttp.Request, v any) bool {
-	dec := json.NewDecoder(nethttp.MaxBytesReader(w, r.Body, 1<<16))
+	return decodeLimited(w, r, v, 1<<16)
+}
+
+// decodeLimited reads a JSON body of at most limit bytes, rejecting unknown fields.
+func decodeLimited(w nethttp.ResponseWriter, r *nethttp.Request, v any, limit int64) bool {
+	dec := json.NewDecoder(nethttp.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		msg := "invalid JSON body"
@@ -115,7 +120,8 @@ func (d Deps) authFail(w nethttp.ResponseWriter, r *nethttp.Request, op string, 
 }
 
 func (d Deps) me(w nethttp.ResponseWriter, r *nethttp.Request) {
-	if _, ok := d.session(r); ok {
+	_, isSession := d.session(r)
+	if _, isDevice := d.device(r); isSession || isDevice {
 		writeJSON(w, nethttp.StatusOK, map[string]bool{"authenticated": true, "setup_required": false})
 		return
 	}

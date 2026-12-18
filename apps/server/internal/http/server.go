@@ -45,7 +45,11 @@ type Deps struct {
 	Duplicates DuplicatesService // optional: enables /api/duplicates and /api/hidden
 	Jobs       JobService        // optional: enables /api/jobs and runs the bulk trash and duplicates actions in the background
 	Links      LinkService       // optional: enables /api/links and the public pages under /p/
-	Audit      *audit.Log        // optional: records the security events and enables /api/audit
+	// Devices pairs the mobile apps and authenticates their bearer tokens; optional: enables /api/devices.
+	Devices DeviceService
+	// Content answers POST /api/uploads/check (which content hashes are already stored); optional.
+	Content domain.ContentIndex
+	Audit   *audit.Log // optional: records the security events and enables /api/audit
 
 	Profiles domain.ProfileStore // optional: enables GET and PATCH /api/account
 	Settings SettingsService     // optional: enables /api/settings
@@ -88,6 +92,9 @@ func NewHandler(d Deps) nethttp.Handler {
 		})
 	}
 	d.registerAuth(mux)
+	if d.Devices != nil {
+		d.registerDevices(mux)
+	}
 	if d.Spaces != nil {
 		d.registerSpaces(mux)
 	}

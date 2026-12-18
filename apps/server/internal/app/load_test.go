@@ -1227,7 +1227,7 @@ func TestLoad(t *testing.T) {
 	// --- stop the clients
 	l.stop.Store(true)
 	clients.Wait()
-	// --- duplicates: one round over the whole index (fingerprints, then groups), inside the memory sampling
+	// --- duplicates: one round over the whole index (the groups from the stored hashes), inside the memory sampling
 	tDedup := time.Now()
 	if err := core.Dedup.Refresh(ctx); err != nil {
 		t.Errorf("duplicates round: %v", err)

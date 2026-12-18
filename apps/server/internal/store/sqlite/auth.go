@@ -83,7 +83,7 @@ func (s *Store) DeleteAccount(ctx context.Context) error {
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer tx.Rollback()
-	for _, q := range []string{qDeleteSessions, qDeleteRecovery, qDeleteAccount} {
+	for _, q := range []string{qDeleteSessions, `DELETE FROM device_pairings`, `DELETE FROM devices`, qDeleteRecovery, qDeleteAccount} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("delete auth data: %w", err)
 		}

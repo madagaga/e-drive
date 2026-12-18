@@ -283,7 +283,7 @@ function when(m: DuplicateMember): string {
 }
 
 const showBatch = computed(() => tab.value === 'exact' && (summary.value?.exact_groups ?? 0) > 0)
-const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
+const analysing = computed(() => (summary.value?.hashing_pending ?? 0) > 0)
 </script>
 
 <template>
@@ -294,7 +294,7 @@ const analysing = computed(() => (summary.value?.pending_fingerprints ?? 0) > 0)
         <p class="sub">
           <template v-if="summary">
             <strong>{{ headerLine(summary) }}</strong>
-            <span v-if="analysing"> · {{ t('duplicates.analysing', { count: summary.pending_fingerprints }) }}</span>
+            <span v-if="analysing"> · {{ t('duplicates.analysing', { count: summary.hashing_pending }) }}</span>
           </template>
           <span v-else>{{ t('duplicates.loading') }}</span>
         </p>

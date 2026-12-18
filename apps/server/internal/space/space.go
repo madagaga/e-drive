@@ -60,8 +60,11 @@ type Config struct {
 	// new and changed documents itself.
 	TextKick func(spaceID string)
 	// DedupKick, when set, is called with a space id after a scan or an upload changed its index: it asks the
-	// duplicates service to refresh its fingerprints and groups (debounced there).
+	// duplicates service to refresh its groups (debounced there).
 	DedupKick func(spaceID string)
+	// HashKick, when set, is called with a space id after a scan or an upload changed its index: it wakes the
+	// content hash worker, which hashes the files that have no fresh hash.
+	HashKick func(spaceID string)
 	// Moves persists the jobs that move entries to another space (see crossmove.go); Rehome repoints the
 	// references of the system database (albums, links, ...) at the nodes that changed space. Both are required
 	// for moves between spaces and refused with domain.ErrInvalid when nil.
@@ -572,6 +575,9 @@ type IngestRequest struct {
 	// ModTime, when not zero, becomes the modification time of the stored file (an import keeps the dates of the
 	// source). Only honoured by drivers whose files are plain local files, and when OnConflict is the default.
 	ModTime time.Time
+	// ContentHash, when it has 32 bytes, is the BLAKE3 of the file, computed while it was received: it is recorded
+	// with the node so that the file is not read again to be hashed.
+	ContentHash []byte
 }
 
 // IngestResult is the outcome of Ingest.
@@ -643,7 +649,7 @@ func (s *Service) Ingest(ctx context.Context, req IngestRequest) (IngestResult, 
 			}
 		}
 	}
-	return s.indexIngested(ctx, sp, drv, ns, parent, obj), nil
+	return s.indexIngested(ctx, sp, drv, ns, parent, obj, req.ContentHash), nil
 }
 
 func isConflict(err error) bool {

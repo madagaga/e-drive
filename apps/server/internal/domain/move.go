@@ -98,7 +98,7 @@ type MoveJobStore interface {
 // another space (see NodeIdentity). Derived data that is cheap to rebuild is not listed. The first column of each is
 // the node uuid.
 var IdentityTables = []string{
-	"favorites", "media", "media_sidecar", "photo_exclusions", "node_text", "fingerprints", "file_versions",
+	"favorites", "media", "media_sidecar", "photo_exclusions", "node_text", "content_hashes", "file_versions",
 }
 
 // NodeIdentity is everything the per-space database knows about a node by its uuid, ready to be written to the

@@ -20,7 +20,9 @@ import (
 	"e-drive/internal/backup"
 	"e-drive/internal/browse"
 	"e-drive/internal/config"
+	"e-drive/internal/contenthash"
 	"e-drive/internal/dedup"
+	"e-drive/internal/devices"
 	"e-drive/internal/doctext"
 	"e-drive/internal/domain"
 	"e-drive/internal/federation"
@@ -52,8 +54,10 @@ type Core struct {
 	Store  *sqlite.Store
 	Spaces *space.Service
 	Auth   *auth.Service
-	Search search.Searcher
-	Photos photos.Service
+	// Devices pairs the mobile apps and authenticates their tokens.
+	Devices *devices.Service
+	Search  search.Searcher
+	Photos  photos.Service
 	// Browse answers the mobile home screen: statistics per kind, recent folders and files by kind.
 	Browse browse.Service
 	// lastGC is when the thumbnail cache was last cleaned up (Maintain runs in one goroutine).
@@ -62,6 +66,8 @@ type Core struct {
 	Text   *doctext.Service
 	Albums *albums.Service
 	Dedup  *dedup.Service
+	// Hasher keeps the content hash of every file up to date (uploads/check, duplicates).
+	Hasher *contenthash.Service
 	// Jobs runs the long actions (bulk duplicate decisions, bulk trash operations) in the background.
 	Jobs  *jobs.Runner
 	Links *links.Service
@@ -220,8 +226,14 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 	o.dedup.Spaces, o.dedup.Nodes, o.dedup.Drivers = st, nodes, o.space.Drivers
 	o.dedup.Reviews, o.dedup.Albums, o.dedup.Trash = st, st, late
 	o.dedup.Log, o.dedup.Now, o.dedup.Notify = log, o.space.Now, notifySvc.Notify
+	// The exact groups are built from the content hashes the hash worker keeps: the duplicates page reports how many
+	// files still wait for theirs, and the groups are computed again when the worker is done with a space.
+	var hashSvc *contenthash.Service
+	o.dedup.Pending = func() int { return hashSvc.Pending() }
 	dedupSvc = dedup.New(o.dedup)
 	o.space.DedupKick = dedupSvc.Kick
+	hashSvc = contenthash.New(contenthash.Config{Spaces: st, Nodes: nodes, Drivers: o.space.Drivers, Log: log, Done: dedupSvc.Kick})
+	o.space.HashKick = hashSvc.Kick
 	spaceSvc, authSvc := space.New(o.space), auth.New(o.auth)
 	late.s = spaceSvc
 	set.OnChange(func(ch settings.Change) {
@@ -229,15 +241,16 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 			dedupSvc.Recompute()
 		}
 	})
-	dedupSvc.SetScanning(func(ctx context.Context, id string) bool {
+	hashSvc.SetScanning(func(ctx context.Context, id string) bool {
 		st, err := spaceSvc.ScanStatus(ctx, id)
 		return err == nil && st.Running
 	})
 	core := &Core{
 		Settings: set,
-		Text:     textSvc, Dedup: dedupSvc,
+		Text:     textSvc, Dedup: dedupSvc, Hasher: hashSvc,
 		Store: st, nodes: nodes, cfg: cfg, log: log, Spaces: spaceSvc, Auth: authSvc, Notify: notifySvc,
-		Search: &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
+		Devices: devices.New(devices.Config{Store: st, Now: o.space.Now, Log: log}),
+		Search:  &search.FanOut{Spaces: st, Nodes: nodes, Log: log}, Media: mediaSvc,
 		Photos: &photos.FanOut{Spaces: st, Nodes: nodes, Log: log, Albums: st},
 		Browse: &browse.FanOut{Spaces: st, Nodes: nodes, Log: log, Inbox: func(ctx context.Context) (browse.Inbox, error) {
 			in, err := spaceSvc.ReceivingFolder(ctx)
@@ -365,6 +378,9 @@ func startupSettings(cfg config.Config) []admin.StartupSetting {
 // Maintain purges what has outlived its retention: expired sessions, old audit events, links that ended long
 // ago. It runs hourly while the server is up.
 func (c *Core) Maintain(ctx context.Context) {
+	if err := c.Devices.Cleanup(ctx); err != nil {
+		c.log.Warn("device pairing cleanup failed", "err", err)
+	}
 	if err := c.Auth.Cleanup(ctx); err != nil {
 		c.log.Warn("session cleanup failed", "err", err)
 	}
@@ -468,6 +484,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 	return edhttp.NewHandler(edhttp.Deps{
 		Version: version, Store: c.Store, Web: webHandler, Logger: c.log,
 		Spaces: c.Spaces, Uploads: uploads, Search: c.Search, Media: c.Media, Photos: c.Photos, Browse: c.Browse, Albums: c.Albums, Duplicates: c.Dedup, Jobs: c.Jobs,
+		Devices: c.Devices, Content: contentIndex{spaces: c.Store, nodes: c.nodes},
 		Auth: c.Auth, TrustedProxies: c.cfg.TrustedProxies, InsecureCookies: c.cfg.InsecureCookies,
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
 		Federation: c.Federation, FederationMaxUpload: c.Settings.MaxUploadSize,
@@ -543,7 +560,22 @@ func Serve(ctx context.Context, cfg config.Config, version string, log *slog.Log
 			log.Warn("document text worker did not stop in time")
 		}
 	}()
-	// Duplicate fingerprints and groups are computed in the background until shutdown.
+	// The content hash of every file is kept up to date in the background until shutdown.
+	hashCtx, stopHash := context.WithCancel(ctx)
+	hashDone := make(chan struct{})
+	go func() {
+		defer close(hashDone)
+		core.Hasher.Run(hashCtx)
+	}()
+	defer func() {
+		stopHash()
+		select {
+		case <-hashDone:
+		case <-time.After(shutdownTimeout):
+			log.Warn("content hash worker did not stop in time")
+		}
+	}()
+	// Duplicate groups are computed in the background until shutdown.
 	dedupCtx, stopDedup := context.WithCancel(ctx)
 	dedupDone := make(chan struct{})
 	go func() {

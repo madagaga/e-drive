@@ -341,7 +341,7 @@ func (s *Service) System(ctx context.Context) (SystemReport, error) {
 	}
 	if s.cfg.Dedup != nil {
 		sum := s.cfg.Dedup.Summary()
-		w := Worker{ID: "duplicates", Label: "Duplicates", Queued: sum.PendingFingerprints}
+		w := Worker{ID: "duplicates", Label: "Duplicates", Queued: sum.HashingPending}
 		if sum.Working {
 			w.Running = 1
 		}

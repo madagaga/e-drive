@@ -1,25 +1,21 @@
 // Package dedup finds duplicate files and similar pictures and applies the user's decisions.
 //
-// Fingerprints are progressive: the size is free, a quick hash (xxh3 of the first and last 64 KiB and of the size) is
-// computed only for files whose size is shared with another file, and the full BLAKE3 content hash only for files
-// whose quick hash is shared. They are stored in the space databases (table fingerprints) and computed by one
-// background goroutine, one file at a time, never under a space lock. The groups themselves are derived data: they are
-// recomputed from the fingerprints (exact) and from the perceptual hashes of the media rows (similar) after scans and
+// The exact groups are the files that share a BLAKE3 content hash. The hashes are kept for every file in the space
+// databases (table content_hashes) by the contenthash service, which hashes one file at a time in the background; this
+// package only reads them. The groups themselves are derived data: they are
+// recomputed from the content hashes (exact) and from the perceptual hashes of the media rows (similar) after scans and
 // periodically, and kept in memory. Only the user's reviews ("keep all, don't remind me") are persisted.
 package dedup
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"e-drive/internal/domain"
-	"e-drive/internal/scan"
 	"e-drive/internal/storage"
 )
 
@@ -50,11 +46,11 @@ type Config struct {
 	Reviews domain.DuplicateReviews
 	Albums  AlbumLookup
 	Trash   Trasher
-	// Scanning, when set, tells whether a scan is running on a space: its files are not hashed meanwhile (the scan
-	// kicks the service when it is done).
-	Scanning func(ctx context.Context, spaceID string) bool
-	Log      *slog.Logger
-	Now      func() time.Time
+	Log     *slog.Logger
+	Now     func() time.Time
+	// Pending, when set, returns the number of files whose content hash is not known yet (the files that are not in
+	// the exact groups yet for that reason).
+	Pending func() int
 	// Notify, when set, is told once per round that found groups that were not there before.
 	Notify domain.Notifier
 
@@ -81,8 +77,8 @@ type snapshot struct {
 type Service struct {
 	cfg Config
 
-	roundMu  sync.Mutex // one round at a time: at most one full-file hasher per instance
-	verifyMu sync.Mutex // one verification read at a time (user actions), apart from the background hasher
+	roundMu  sync.Mutex // one round at a time
+	verifyMu sync.Mutex // one verification read at a time (user actions)
 
 	mu   sync.Mutex
 	snap *snapshot
@@ -90,8 +86,7 @@ type Service struct {
 	// recompute asks for a round without the debounce delay (the similarity threshold changed).
 	recompute chan struct{}
 
-	pendingQuick, pendingContent atomic.Int64
-	working                      atomic.Bool
+	working atomic.Bool
 }
 
 // New builds the service; call Run to start it.
@@ -117,13 +112,6 @@ func New(cfg Config) *Service {
 	return &Service{cfg: cfg, kick: make(chan struct{}, 1), recompute: make(chan struct{}, 1), snap: &snapshot{byID: map[string]*Group{}}}
 }
 
-// SetScanning sets Config.Scanning after construction (the space service that answers it is built later).
-func (s *Service) SetScanning(f func(ctx context.Context, spaceID string) bool) {
-	s.mu.Lock()
-	s.cfg.Scanning = f
-	s.mu.Unlock()
-}
-
 // Kick tells the service that the index of a space changed: a round runs after the debounce delay.
 func (s *Service) Kick(string) {
 	select {
@@ -133,7 +121,7 @@ func (s *Service) Kick(string) {
 }
 
 // Recompute asks for a round now, without the debounce delay: the groups are rebuilt with the current similarity
-// threshold (the fingerprints already stored are not computed again).
+// threshold (the stored hashes are kept).
 func (s *Service) Recompute() {
 	select {
 	case s.recompute <- struct{}{}:
@@ -151,7 +139,7 @@ func (s *Service) similarDistance() int {
 	return s.cfg.SimilarDistance
 }
 
-// Run blocks until ctx is canceled, refreshing the fingerprints and the groups in the background.
+// Run blocks until ctx is canceled, refreshing the groups in the background.
 func (s *Service) Run(ctx context.Context) {
 	s.cfg.Log.Info("duplicate detection started")
 	timer := time.NewTimer(s.cfg.Debounce)
@@ -187,16 +175,9 @@ func (s *Service) round(ctx context.Context) {
 }
 
 type spaceRT struct {
-	sp   domain.Space
-	ns   domain.NodeStore
-	drv  storage.Driver // nil when the storage cannot be opened
-	work bool           // its files may be hashed in this round
-}
-
-// alive reports whether the space is still active: hashing stops as soon as it goes offline.
-func (s *Service) alive(ctx context.Context, rt *spaceRT) bool {
-	sp, err := s.cfg.Spaces.GetSpace(ctx, rt.sp.ID)
-	return err == nil && sp.Status == domain.SpaceActive
+	sp  domain.Space
+	ns  domain.NodeStore
+	drv storage.Driver // nil when the storage cannot be opened
 }
 
 func (s *Service) runtimes(ctx context.Context) ([]*spaceRT, error) {
@@ -217,22 +198,13 @@ func (s *Service) runtimes(ctx context.Context) ([]*spaceRT, error) {
 		rt := &spaceRT{sp: sp, ns: ns}
 		if drv, err := s.cfg.Drivers(sp); err == nil {
 			rt.drv = drv
-			s.mu.Lock()
-			scanning := s.cfg.Scanning
-			s.mu.Unlock()
-			rt.work = scanning == nil || !scanning(ctx, sp.ID)
 		}
 		out = append(out, rt)
 	}
 	return out, nil
 }
 
-type quickKey struct {
-	size int64
-	q    uint64
-}
-
-// Refresh brings the fingerprints and the groups up to date and returns when done.
+// Refresh recomputes the groups from the stored content hashes and perceptual hashes and returns when done.
 func (s *Service) Refresh(ctx context.Context) error {
 	s.roundMu.Lock()
 	defer s.roundMu.Unlock()
@@ -244,14 +216,6 @@ func (s *Service) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, rt := range rts {
-		if err := rt.ns.PruneFingerprints(ctx); err != nil {
-			return fmt.Errorf("prune fingerprints of %s: %w", rt.sp.ID, err)
-		}
-	}
-	if err := s.fingerprint(ctx, rts); err != nil {
-		return err
-	}
 	if err := s.rebuild(ctx, rts); err != nil {
 		return err
 	}
@@ -261,193 +225,13 @@ func (s *Service) Refresh(ctx context.Context) error {
 	return nil
 }
 
-// fingerprint runs the two hashing steps. Both only touch files that have a candidate: a size shared with another
-// file (any space), then a quick hash shared with another file.
-func (s *Service) fingerprint(ctx context.Context, rts []*spaceRT) error {
-	// Step 1, free: the sizes that more than one file has.
-	sizes := map[int64]uint8{}
-	for _, rt := range rts {
-		err := rt.ns.ForEachFileSize(ctx, s.cfg.MinSize, func(size int64) error {
-			if sizes[size] < 2 {
-				sizes[size]++
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-	}
-	// Step 2: quick hash of the files of a shared size.
-	candidates := func(rt *spaceRT, fn func(domain.FileCandidate) error) error {
-		var after int64
-		for {
-			page, err := rt.ns.ListQuickCandidates(ctx, after, s.cfg.MinSize, pageSize)
-			if err != nil {
-				return err
-			}
-			if len(page) == 0 {
-				return nil
-			}
-			after = page[len(page)-1].ID
-			for _, c := range page {
-				if sizes[c.Size] >= 2 {
-					if err := fn(c); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-	var total int64
-	for _, rt := range rts {
-		if !rt.work {
-			continue
-		}
-		if err := candidates(rt, func(domain.FileCandidate) error { total++; return nil }); err != nil {
-			return err
-		}
-	}
-	s.pendingQuick.Store(total)
-	defer s.pendingQuick.Store(0)
-	for _, rt := range rts {
-		if !rt.work {
-			continue
-		}
-		done := 0
-		err := candidates(rt, func(c domain.FileCandidate) error {
-			defer s.pendingQuick.Add(-1)
-			if done++; done%100 == 0 && !s.alive(ctx, rt) {
-				return errSpaceGone
-			}
-			return s.quickHash(ctx, rt, c)
-		})
-		if err != nil && !errors.Is(err, errSpaceGone) {
-			return err
-		}
-	}
-
-	// Step 3: full content hash of the files whose quick hash is shared.
-	shared := map[quickKey]uint8{}
-	for _, rt := range rts {
-		err := rt.ns.ForEachQuickKey(ctx, func(size int64, quick string) error {
-			q, err := strconv.ParseUint(quick, 16, 64)
-			if err != nil {
-				return nil
-			}
-			k := quickKey{size, q}
-			if shared[k] < 2 {
-				shared[k]++
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-	}
-	contents := func(rt *spaceRT, fn func(domain.ContentCandidate) error) error {
-		var after int64
-		for {
-			page, err := rt.ns.ListContentCandidates(ctx, after, pageSize)
-			if err != nil {
-				return err
-			}
-			if len(page) == 0 {
-				return nil
-			}
-			after = page[len(page)-1].ID
-			for _, c := range page {
-				q, err := strconv.ParseUint(c.QuickHash, 16, 64)
-				if err == nil && shared[quickKey{c.Size, q}] >= 2 {
-					if err := fn(c); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-	total = 0
-	for _, rt := range rts {
-		if !rt.work {
-			continue
-		}
-		if err := contents(rt, func(domain.ContentCandidate) error { total++; return nil }); err != nil {
-			return err
-		}
-	}
-	s.pendingContent.Store(total)
-	defer s.pendingContent.Store(0)
-	for _, rt := range rts {
-		if !rt.work {
-			continue
-		}
-		done := 0
-		err := contents(rt, func(c domain.ContentCandidate) error {
-			defer s.pendingContent.Add(-1)
-			if done++; done%20 == 0 && !s.alive(ctx, rt) {
-				return errSpaceGone
-			}
-			return s.contentHash(ctx, rt, c.FileCandidate)
-		})
-		if err != nil && !errors.Is(err, errSpaceGone) {
-			return err
-		}
-	}
-	return nil
-}
-
-var errSpaceGone = errors.New("space is not active")
-
-// skippable reports whether an error on one file must not stop the round: the file is gone or changed, or cannot
-// be read right now. A canceled context does stop it.
-func skippable(ctx context.Context, err error) bool {
-	return ctx.Err() == nil && err != nil
-}
-
-func (s *Service) quickHash(ctx context.Context, rt *spaceRT, c domain.FileCandidate) error {
-	n, p, err := rt.ns.NodeByUUID(ctx, c.UUID)
-	if err != nil || n.Size != c.Size || rt.drv == nil {
-		return nil // gone or changed since it was listed: the next round sees it again
-	}
-	q, err := scan.QuickHash(ctx, rt.drv, p, c.Size)
-	if err != nil {
-		if skippable(ctx, err) {
-			s.cfg.Log.Debug("duplicates: quick hash skipped", "space_id", rt.sp.ID, "path", p, "err", err)
-			return nil
-		}
-		return err
-	}
-	if _, err := rt.ns.SetQuickHash(ctx, c, q); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (s *Service) contentHash(ctx context.Context, rt *spaceRT, c domain.FileCandidate) error {
-	n, p, err := rt.ns.NodeByUUID(ctx, c.UUID)
-	if err != nil || n.Size != c.Size || rt.drv == nil {
-		return nil
-	}
-	h, err := ContentHash(ctx, rt.drv, p, c.Size)
-	if err != nil {
-		if skippable(ctx, err) {
-			s.cfg.Log.Debug("duplicates: content hash skipped", "space_id", rt.sp.ID, "path", p, "err", err)
-			return nil
-		}
-		return err
-	}
-	if _, err := rt.ns.SetContentHash(ctx, c, h); err != nil {
-		return err
-	}
-	return nil
-}
-
-// rebuild recomputes the groups from the stored fingerprints and perceptual hashes and swaps the snapshot.
+// rebuild recomputes the groups from the stored content hashes and perceptual hashes and swaps the snapshot.
 func (s *Service) rebuild(ctx context.Context, rts []*spaceRT) error {
-	var fps []FingerprintSource
+	var fps []HashSource
 	var pics []PictureSource
 	for _, rt := range rts {
-		fps = append(fps, FingerprintSource{Space: rt.sp.ID, Each: func(ctx context.Context, fn func(domain.FileFingerprint) error) error {
-			return rt.ns.ForEachFingerprint(ctx, fn)
+		fps = append(fps, HashSource{Space: rt.sp.ID, Each: func(ctx context.Context, fn func(domain.FileHash) error) error {
+			return rt.ns.ForEachFileHash(ctx, fn)
 		}})
 		pics = append(pics, PictureSource{Space: rt.sp.ID, Each: func(ctx context.Context, fn func(domain.PictureHash) error) error {
 			return rt.ns.ForEachPictureHash(ctx, fn)
@@ -599,10 +383,11 @@ type Summary struct {
 	// when the trash is emptied). SimilarBytes is the same estimate for the similar groups (all but the largest).
 	ReclaimableBytes int64
 	SimilarBytes     int64
-	// PendingFingerprints is the number of files still to be hashed in the current round.
-	PendingFingerprints int
-	Working             bool
-	UpdatedAt           *time.Time
+	// HashingPending is the number of files whose content hash is not known yet: until it is 0 the exact groups may
+	// be incomplete.
+	HashingPending int
+	Working        bool
+	UpdatedAt      *time.Time
 }
 
 // Summary implements the badge and the header of the page.
@@ -610,8 +395,10 @@ func (s *Service) Summary() Summary {
 	snap := s.snapshot()
 	sum := Summary{
 		ExactGroups: len(snap.exact), SimilarGroups: len(snap.similar),
-		PendingFingerprints: int(max(s.pendingQuick.Load(), 0) + max(s.pendingContent.Load(), 0)),
-		Working:             s.working.Load(),
+		Working: s.working.Load(),
+	}
+	if s.cfg.Pending != nil {
+		sum.HashingPending = s.cfg.Pending()
 	}
 	for _, g := range snap.exact {
 		sum.ReclaimableBytes += g.Reclaimable

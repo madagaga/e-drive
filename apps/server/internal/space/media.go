@@ -15,6 +15,9 @@ func (s *Service) syncMedia(ctx context.Context, spaceID string, ns domain.NodeS
 	if s.cfg.TextKick != nil {
 		defer s.cfg.TextKick(spaceID)
 	}
+	if s.cfg.HashKick != nil {
+		defer s.cfg.HashKick(spaceID)
+	}
 	if s.cfg.DedupKick != nil {
 		defer s.cfg.DedupKick(spaceID)
 	}

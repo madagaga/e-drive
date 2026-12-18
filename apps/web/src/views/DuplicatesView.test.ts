@@ -36,7 +36,7 @@ function setup(g: DuplicateGroup) {
   vi.spyOn(spacesApi, 'listSpaces').mockResolvedValue([])
   vi.spyOn(api, 'getDuplicatesSummary').mockResolvedValue({
     groups: 1, exact_groups: g.kind === 'exact' ? 1 : 0, similar_groups: g.kind === 'similar' ? 1 : 0, reclaimable_bytes: 0, similar_bytes: 0,
-    pending_fingerprints: 0, working: false, updated_at: null,
+    hashing_pending: 0, working: false, updated_at: null,
   })
   vi.spyOn(api, 'listDuplicates').mockResolvedValue({ items: [g], next_cursor: null, total: 1 })
   const keep = vi.spyOn(api, 'keepDuplicates').mockResolvedValue({ trashed: [], failed: [] } as unknown as api.KeepResult)

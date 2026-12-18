@@ -1,14 +1,15 @@
-# ADR 0003: Duplicate detection (fingerprints, groups, decisions) and `lukechampine.com/blake3`
+# ADR 0003: Duplicate detection (content hashes, groups, decisions) and `lukechampine.com/blake3`
 
 Status: accepted (L4). Context: duplicate and near-duplicate detection. Constraints: a Raspberry Pi 3 with USB 2 disks (about 30 MB/s), a library
 of 100,000+ files over several spaces, no CGO, nothing deleted without the user's decision.
 
 ## Decisions
 
-- **Quick hash: xxh3, already a dependency.** `github.com/zeebo/xxh3` (BSD-2-Clause) is already used by the scanner for the
-  move-detection fallback (`scan.QuickHash`: xxh3 of the first and last 64 KiB and of the size). The duplicates reuse it
-  as is: no new dependency for step 2, and one function to keep correct. It is a pre-filter: it can give false
-  positives, never false negatives for identical files.
+- **No progressive fingerprints (revised with the mobile upload check).** The first design computed a size, then an xxh3
+  quick hash, then the full hash only for files that collided, to avoid reading unique files. The phone backup needs the
+  hash of every file anyway (to know whether an upload is needed), so the table `fingerprints` was dropped: every live
+  file gets its BLAKE3 hash in `content_hashes` (uploads hash while receiving, a background worker does the rest) and
+  the exact groups are simply the files that share a hash. The xxh3 quick hash stays in the scanner (move detection).
 - **Content hash: BLAKE3, `lukechampine.com/blake3` v1.5.3 (MIT).** Pure Go with assembly for amd64 and a portable
   fallback elsewhere (builds with `CGO_ENABLED=0` on arm64, tested by cross-compilation); its only dependency,
   `klauspost/cpuid`, was already in the module graph. It is used through `io.Writer` on a 128 KiB buffer, so a file is
@@ -17,16 +18,15 @@ of 100,000+ files over several spaces, no CGO, nothing deleted without the user'
   "70 %" rule (a library is added only if we use about 70 % of it; otherwise stdlib or a little code of our own) is a
   judgement call here: only the hashing part of the library is used (the Bao verified-streaming and
   XOF parts are not), but the hash itself is exactly what step 3 needs and writing BLAKE3 by hand is out of the question.
-- **Only the hash is stored per file, groups are derived.** Fingerprints live in the space databases (`fingerprints`,
+- **Only the hash is stored per file, groups are derived.** Hashes live in the space databases (`content_hashes`,
   keyed by node uuid like media rows, with the size and mtime of the hashed content as a guard). The groups are
   recomputed in memory from them, by a debounced background round (30 s after a scan) and hourly, and a snapshot is
   swapped atomically. Persisting the groups was rejected: they would be a second copy of the truth to keep consistent
   across per-space databases, trashes, moves, masks and reviews, for a computation that takes under a second per 100,000
   files (measured: 0.8 s for exact groups, 0.9 s for similar ones). Group ids are deterministic (the content hash for
   exact groups, a digest of the members for similar ones), so links and open pages survive a recomputation; the snapshot
-  is lost on restart and rebuilt by the first round, which hashes nothing since the fingerprints are stored.
-- **Memory**: the round keeps a map of the sizes that are shared (`size -> 2-saturating counter`), then of the shared
-  quick hashes, and for the grouping the key of a file is its size and the first 128 bits of its content hash (24 bytes);
+  is lost on restart and rebuilt by the first round, which hashes nothing since the hashes are stored.
+- **Memory**: for the grouping the key of a file is its size and the first 128 bits of its content hash (24 bytes);
   exact groups are built in two passes, so the retained memory is that of the duplicates only (5 MiB for 15,000 groups).
   The similar search keeps one 56-byte record per picture and four compressed band indexes (counting sort, no maps); a
   band value shared by more than 2,000 pictures is skipped and one picture is compared with at most 20,000 others, so
@@ -49,8 +49,7 @@ of 100,000+ files over several spaces, no CGO, nothing deleted without the user'
 
 ## Consequences
 
-- A first round over a large new library reads, for each shared size, 128 KiB per file and, for each shared quick hash,
-  the whole file: on USB 2 that is hours of low-priority background work, reported as `pending_fingerprints` in the
-  summary, and stopped as soon as the space goes offline.
+- The first pass over a large existing library reads every file once: on USB 2 that is hours of low-priority background
+  work, reported as `hashing_pending` in the duplicates summary, and stopped as soon as the space goes offline.
 - The hourly round is a full recomputation of the groups; if it ever matters, the exact groups can be made incremental
   per size class without changing the stores.
