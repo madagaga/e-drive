@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  e-drive is self-hosted, and many instances are reached by their LAN address over plain http (http://192.168.1.20:8080,
+  http://nas.local:8080): Android blocks cleartext traffic by default, so it is permitted here for every host. The
+  device token is a bearer sent on every request; use https whenever the instance is reachable from outside your
+  network. Pairing itself is confirmed by the owner in the web UI.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

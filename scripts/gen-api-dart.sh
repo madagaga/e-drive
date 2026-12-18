@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Regenerates the Dart client of the API (package e_drive_api, a dio client with its models) from api/openapi.yaml
-# into packages/e_drive_api. The Flutter app (apps/mobile, not started yet) depends on it by path.
+# into packages/e_drive_api. The Flutter app (apps/mobile) depends on it by path.
+#
+# Only the operations the app calls are generated (OPERATIONS below): the generator's built_value output for the whole
+# spec is ~700 files and the app does not need it. Add an operationId (and its inline models, see MODELS) to grow it.
+# The committed result is the generator output only; the built_value part (*.g.dart) is produced by
+# `dart run build_runner build` (see apps/mobile/README.md) and is not versioned.
 #
 #   bash scripts/gen-api-dart.sh
 #
@@ -15,6 +20,10 @@ HOST_ROOT="${HOST_ROOT:-$(pwd -W 2>/dev/null || pwd)}"   # the repository path a
 
 IMAGE="${OPENAPI_GENERATOR_IMAGE:-openapitools/openapi-generator-cli:v7.10.0}"
 OUT="${OUT_DIR:-packages/e_drive_api}"                    # relative to the repository root
+OPERATIONS='getVersion|getAuthState|claimDevicePairing|pollDevicePairing|revokeDevice'
+# Schema names as the generator sees them: inline request and response bodies are named <operationId>_request and
+# <operationId>_<status>_response.
+MODELS='Error:inline_object_1:Version:AuthState:claimDevicePairing_request:claimDevicePairing_200_response:pollDevicePairing_request:pollDevicePairing_200_response'
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -28,6 +37,8 @@ docker run --rm "${USER_ARGS[@]}" -v "$HOST_ROOT:/local" "$IMAGE" generate \
   -i /local/api/openapi.yaml \
   -g dart-dio \
   -o "/local/$OUT" \
+  --openapi-normalizer "FILTER=operationId:$OPERATIONS" \
+  --global-property "apis,models=$MODELS,supportingFiles" \
   --additional-properties=pubName=e_drive_api,pubVersion=0.0.0,pubDescription="Client of the e-drive HTTP API (generated from api/openapi.yaml)"
 
 echo "Dart client written to $OUT"
