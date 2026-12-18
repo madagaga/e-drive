@@ -31,3 +31,7 @@ node_modules/
 # Private working documents (kept locally, never versioned)
 /PLAN.md
 /CLAUDE.md
+
+# Flutter app: the built_value output of the generated Dart client is built, not versioned (see scripts/gen-api-dart.sh)
+/packages/e_drive_api/**/*.g.dart
+/packages/e_drive_api/.dart_tool/

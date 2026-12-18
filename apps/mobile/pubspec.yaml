@@ -1,0 +1,35 @@
+name: edrive
+description: "e-drive: the Android companion app of a self-hosted e-drive instance."
+publish_to: 'none'
+
+# versionName+versionCode. The release workflow does not set it yet.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+
+  # HTTP client, and the API client generated from api/openapi.yaml (scripts/gen-api-dart.sh).
+  dio: ^5.9.0
+  e_drive_api:
+    path: ../../packages/e_drive_api
+
+  mobile_scanner: ^7.0.0
+  flutter_secure_storage: ^10.0.0
+  app_links: ^7.0.0
+  device_info_plus: ^12.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true

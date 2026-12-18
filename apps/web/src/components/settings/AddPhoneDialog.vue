@@ -116,6 +116,9 @@ onBeforeUnmount(() => {
       <p class="muted">{{ t('addPhone.scan') }}</p>
       <div class="qr"><QrCode :value="start.qr" :label="t('addPhone.qrLabel')" /></div>
       <p class="muted center" role="timer">{{ t('addPhone.expiresIn', { time: formatCountdown(remaining) }) }}</p>
+      <p class="muted center manual" data-testid="manual-code">
+        {{ t('addPhone.manual') }} <code>{{ start.code }}</code>
+      </p>
     </div>
 
     <div v-else-if="phase === 'claimed'" class="stack" role="status">
@@ -166,6 +169,12 @@ onBeforeUnmount(() => {
 }
 .center {
   text-align: center;
+}
+.manual code {
+  font-family: var(--font-mono);
+  word-break: break-all;
+  user-select: all;
+  color: var(--color-text);
 }
 .ask {
   margin: 0;
