@@ -86,8 +86,9 @@ func (c tusClient) patch(loc string, offset int, data []byte) (*nethttp.Response
 }
 
 // resume sends the rest of data from the offset the server reports. Right after a dropped
-// connection the server may still hold the upload lock for the broken request and refuse the
-// PATCH with 400 (ERR_UPLOAD_INTERRUPTED), so it asks again until the lock is released.
+// connection the server may still be finishing the broken request: it can refuse the PATCH
+// with 400 (ERR_UPLOAD_INTERRUPTED, lock still held) or 409 (the offset moved after the
+// HEAD), so it reads the offset again and retries until the server has settled.
 func (c tusClient) resume(loc string, data []byte) *nethttp.Response {
 	c.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -100,7 +101,7 @@ func (c tusClient) resume(loc string, data []byte) *nethttp.Response {
 		if err == nil {
 			r.Body.Close()
 		}
-		if err != nil || r.StatusCode != 400 || time.Now().After(deadline) {
+		if err != nil || (r.StatusCode != 400 && r.StatusCode != 409) || time.Now().After(deadline) {
 			c.t.Fatalf("resume at %d: %v %v", off, r, err)
 		}
 		time.Sleep(20 * time.Millisecond)
