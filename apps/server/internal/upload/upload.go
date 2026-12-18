@@ -91,6 +91,7 @@ func New(cfg Config) (nethttp.Handler, error) {
 	if cfg.BasePath == "" {
 		cfg.BasePath = BasePath
 	}
+	hashes := newHashTracker()
 	store := filestore.New(cfg.TmpDir)
 	composer := handler.NewStoreComposer()
 	store.UseIn(composer)
@@ -127,13 +128,13 @@ func New(cfg Config) (nethttp.Handler, error) {
 			return handler.HTTPResponse{}, handler.FileInfoChanges{MetaData: meta}, nil
 		},
 		PreFinishResponseCallback: func(hook handler.HookEvent) (handler.HTTPResponse, error) {
-			return finish(cfg, hook)
+			return finish(cfg, hashes, hook)
 		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tusd handler: %w", err)
 	}
-	return h, nil
+	return hashes.wrap(h), nil
 }
 
 // tusLogger returns tusd's own logger. tusd v2 still uses golang.org/x/exp/slog
@@ -180,7 +181,7 @@ func metadata(m handler.MetaData) (spaceID, parent, name string, err error) {
 
 // finish moves the completed upload into its space. It runs before the final
 // PATCH response is sent, so success means the file is in place and indexed.
-func finish(cfg Config, hook handler.HookEvent) (handler.HTTPResponse, error) {
+func finish(cfg Config, hashes *hashTracker, hook handler.HookEvent) (handler.HTTPResponse, error) {
 	spaceID, parent, name, err := metadata(hook.Upload.MetaData)
 	if err != nil {
 		return handler.HTTPResponse{}, toTusError(err)
@@ -192,6 +193,7 @@ func finish(cfg Config, hook handler.HookEvent) (handler.HTTPResponse, error) {
 	res, err := cfg.Ingester.Ingest(hook.Context, space.IngestRequest{
 		SpaceID: spaceID, ParentPath: parent, Filename: name, SrcPath: src,
 		AllowCaseCollision: allowCase(hook.Upload.MetaData), OnConflict: hook.Upload.MetaData[MetaOnConflict],
+		ContentHash: hashes.take(hook.Upload.ID, hook.Upload.Size),
 	})
 	if err != nil {
 		// TODO: completed-but-not-ingested uploads stay in the tmp dir; add a

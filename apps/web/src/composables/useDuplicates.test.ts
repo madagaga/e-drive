@@ -9,7 +9,7 @@ const base: DuplicatesSummary = {
   similar_groups: 2,
   reclaimable_bytes: 1000,
   similar_bytes: 500,
-  pending_fingerprints: 0,
+  hashing_pending: 0,
   working: false,
   updated_at: null,
 }

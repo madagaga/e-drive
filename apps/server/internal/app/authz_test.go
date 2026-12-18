@@ -18,6 +18,8 @@ import (
 var publicAPI = map[string]bool{
 	"GET /api/version": true, "HEAD /api/version": true, "GET /api/auth/me": true,
 	"POST /api/auth/login": true, "POST /api/auth/setup/start": true, "POST /api/auth/setup/finish": true,
+	// The phone has no credential yet while it pairs (see isPublicAPI).
+	"POST /api/devices/pair/claim": true, "POST /api/devices/pair/poll": true,
 }
 
 var (

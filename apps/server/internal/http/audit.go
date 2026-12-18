@@ -72,7 +72,13 @@ var auditRoutes = map[string]auditRoute{
 		}
 		return "", "", "", map[string]any{"session": id}
 	}},
-	"DELETE /api/account/sessions":         {action: "session.revoke_others"},
+	"DELETE /api/account/sessions":            {action: "session.revoke_others"},
+	"POST /api/devices/pair/claim":            {action: "device.pair_claim", failures: true, anonymous: true},
+	"POST /api/devices/pairings/{id}/approve": {action: "device.pair_approve", target: pairingTarget},
+	"POST /api/devices/pairings/{id}/deny":    {action: "device.pair_deny", target: pairingTarget},
+	"DELETE /api/devices/{id}": {action: "device.revoke", target: func(r *nethttp.Request) (string, string, string, map[string]any) {
+		return "", "", "", map[string]any{"device": r.PathValue("id")}
+	}},
 	"PATCH /api/spaces/{id}":               {action: "space.settings", target: spaceTarget},
 	"PATCH /api/account":                   {action: "account.profile_update"},
 	"DELETE /api/storage/thumbnails":       {action: "storage.clear_thumbnails"},
@@ -94,6 +100,10 @@ var auditRoutes = map[string]auditRoute{
 	}},
 	"POST /api/spaces/{id}/nodes/{nodeId}/versions/{v}/restore": {action: "version.restore", target: versionTarget},
 	"DELETE /api/spaces/{id}/nodes/{nodeId}/versions/{v}":       {action: "version.delete", target: versionTarget},
+}
+
+func pairingTarget(r *nethttp.Request) (string, string, string, map[string]any) {
+	return "", "", "", map[string]any{"pairing": r.PathValue("id")}
 }
 
 func photoExclusionTarget(r *nethttp.Request) (string, string, string, map[string]any) {

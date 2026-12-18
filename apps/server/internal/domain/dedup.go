@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// FileCandidate names a file of a space for a fingerprint step. ID is the row id of the node (the keyset of the
+// FileCandidate names a file of a space for a hashing step. ID is the row id of the node (the keyset of the
 // paged candidate listings); Size and Mtime are those of the node when it was listed, and guard the stored result.
 type FileCandidate struct {
 	ID    int64
@@ -14,56 +14,49 @@ type FileCandidate struct {
 	Mtime time.Time
 }
 
-// ContentCandidate is a file whose quick hash is known and whose full content hash is not.
-type ContentCandidate struct {
-	FileCandidate
-	QuickHash string
-}
-
-// FileFingerprint is the content identity of a file that has a full content hash.
-type FileFingerprint struct {
+// FileHash is the content identity of a file that has a content hash.
+type FileHash struct {
 	NodeUUID    string
 	Name        string // file name, to tell pictures from documents
 	Size        int64
 	Mtime       time.Time
-	QuickHash   string
-	ContentHash string
+	ContentHash string // BLAKE3 of the whole file, lowercase hex
 }
 
-// PictureHash is the input of the similar-pictures search: a processed picture with its perceptual hash. QuickHash
-// and ContentHash are the fingerprints of the file when it has fresh ones ("" otherwise).
+// PictureHash is the input of the similar-pictures search: a processed picture with its perceptual hash. ContentHash
+// is the content hash of the file when it has a fresh one ("" otherwise).
 type PictureHash struct {
 	NodeUUID    string
 	PHash       uint64
 	Width       int // displayed size (orientation and rotation applied), 0 when unknown
 	Height      int
 	Size        int64
-	QuickHash   string
 	ContentHash string
 }
 
-// FingerprintStore persists the progressive content fingerprints of the files of one space (per-space database).
-// Every listing only covers visible files: not tombstoned, not below a tombstoned or hidden folder, not
-// a hidden file (name starting with "."), not masked.
-type FingerprintStore interface {
-	// PruneFingerprints drops the rows whose node is gone.
-	PruneFingerprints(ctx context.Context) error
-	// ForEachFileSize calls fn with the size of every visible file of at least minSize bytes (unordered, repeated).
-	ForEachFileSize(ctx context.Context, minSize int64, fn func(size int64) error) error
-	// ListQuickCandidates returns up to limit files of at least minSize bytes with an id above afterID, in id order,
-	// that have no fresh fingerprint row (no row, or a row of another size or mtime).
-	ListQuickCandidates(ctx context.Context, afterID, minSize int64, limit int) ([]FileCandidate, error)
-	// SetQuickHash stores the quick hash of the file (and forgets any content hash), unless the file changed meanwhile.
-	SetQuickHash(ctx context.Context, c FileCandidate, quick string) (bool, error)
-	// ForEachQuickKey calls fn with the (size, quick hash) of every visible file that has a fresh fingerprint row.
-	ForEachQuickKey(ctx context.Context, fn func(size int64, quick string) error) error
-	// ListContentCandidates returns up to limit files with an id above afterID, in id order, that have a fresh row
-	// without content hash.
-	ListContentCandidates(ctx context.Context, afterID int64, limit int) ([]ContentCandidate, error)
-	// SetContentHash stores the full content hash, unless the file changed meanwhile (false then).
-	SetContentHash(ctx context.Context, c FileCandidate, hash string) (bool, error)
-	// ForEachFingerprint calls fn with every visible file that has a fresh row with a content hash.
-	ForEachFingerprint(ctx context.Context, fn func(FileFingerprint) error) error
+// ContentHashStore persists the BLAKE3 hash (32 bytes) of every live file of one space (per-space database). A row
+// belongs to a node and records the size and mtime the hash was computed for: when the node has other values the row
+// is stale and ignored (the file is hashed again).
+type ContentHashStore interface {
+	// ListUnhashed returns up to limit live files with an id above afterID, in id order, without a fresh hash.
+	ListUnhashed(ctx context.Context, afterID int64, limit int) ([]FileCandidate, error)
+	// CountUnhashed counts the live files without a fresh hash.
+	CountUnhashed(ctx context.Context) (int, error)
+	// SetFileHash stores the hash of the file, unless it changed meanwhile (the node no longer has c's size and mtime).
+	SetFileHash(ctx context.Context, c FileCandidate, hash []byte) (bool, error)
+	// FileHash returns the fresh hash of a node, or nil when it has none.
+	FileHash(ctx context.Context, nodeUUID string) ([]byte, error)
+	// PruneContentHashes drops the rows whose node is gone.
+	PruneContentHashes(ctx context.Context) error
+	// PresentHashes returns the subset of hashes that belong to a live file with a fresh row.
+	PresentHashes(ctx context.Context, hashes [][]byte) ([][]byte, error)
+}
+
+// DedupStore is what the duplicates feature reads from the per-space database. Every listing only covers visible files:
+// not tombstoned, not below a tombstoned or hidden folder, not a hidden file (name starting with "."), not masked.
+type DedupStore interface {
+	// ForEachFileHash calls fn with every visible file that has a fresh content hash (see ContentHashStore).
+	ForEachFileHash(ctx context.Context, fn func(FileHash) error) error
 	// ForEachPictureHash calls fn with every visible, processed picture (not a video) that has a perceptual hash.
 	ForEachPictureHash(ctx context.Context, fn func(PictureHash) error) error
 	// FilesOfSize returns up to limit files (not tombstoned) of exactly that size: the candidates of an exact

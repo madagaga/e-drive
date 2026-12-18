@@ -30,7 +30,7 @@ export const t = defineMessages(
 
     // DuplicatesView
     'duplicates.title': 'Duplicates',
-    'duplicates.analysing': { one: 'analysing {count} file…', other: 'analysing {count} files…' },
+    'duplicates.analysing': { one: 'analysis in progress, {count} file left', other: 'analysis in progress, {count} files left' },
     'duplicates.loading': 'Loading…',
     'duplicates.hidden': 'Hidden items',
     'duplicates.applyAll': {
@@ -132,7 +132,7 @@ export const t = defineMessages(
     'duplicates.batchPreview': 'Conserver l’original suggéré de {groups} et déplacer {files} ({size}) vers la corbeille.',
 
     'duplicates.title': 'Doublons',
-    'duplicates.analysing': { one: 'analyse de {count} fichier…', other: 'analyse de {count} fichiers…' },
+    'duplicates.analysing': { one: 'analyse en cours, {count} fichier restant', other: 'analyse en cours, {count} fichiers restants' },
     'duplicates.loading': 'Chargement…',
     'duplicates.hidden': 'Éléments masqués',
     'duplicates.applyAll': {

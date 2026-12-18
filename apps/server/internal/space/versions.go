@@ -179,7 +179,7 @@ func (s *Service) replace(ctx context.Context, req IngestRequest, parent string)
 		if err != nil {
 			return IngestResult{}, fmt.Errorf("store upload: %w", err)
 		}
-		return s.indexIngested(ctx, sp, drv, ns, parent, obj), nil
+		return s.indexIngested(ctx, sp, drv, ns, parent, obj, req.ContentHash), nil
 	case err != nil:
 		return IngestResult{}, err
 	case old.IsDir:
@@ -204,7 +204,7 @@ func (s *Service) replace(ctx context.Context, req IngestRequest, parent string)
 		}
 		return IngestResult{}, fmt.Errorf("store upload: %w", err)
 	}
-	res := s.indexIngested(ctx, sp, drv, ns, parent, obj)
+	res := s.indexIngested(ctx, sp, drv, ns, parent, obj, req.ContentHash)
 	s.enforceRetention(ctx, sp.ID, ns, node.UUID)
 	s.cfg.Log.Info("file replaced", "space_id", sp.ID, "path", obj.Path, "version", ver.VersionNo)
 	return res, nil
@@ -212,7 +212,7 @@ func (s *Service) replace(ctx context.Context, req IngestRequest, parent string)
 
 // indexIngested upserts the node of a freshly stored file. The file is safely
 // on disk and the index is only a cache, so a failure is logged, not returned.
-func (s *Service) indexIngested(ctx context.Context, sp domain.Space, drv storage.Driver, ns domain.NodeStore, parent string, obj storage.Object) IngestResult {
+func (s *Service) indexIngested(ctx context.Context, sp domain.Space, drv storage.Driver, ns domain.NodeStore, parent string, obj storage.Object, hash []byte) IngestResult {
 	res := IngestResult{Path: obj.Path}
 	parentNode, err := scan.EnsureDir(ctx, ns, drv, parent)
 	if err == nil {
@@ -225,6 +225,12 @@ func (s *Service) indexIngested(ctx context.Context, sp domain.Space, drv storag
 		}
 		var change domain.Change
 		res.Node, change, err = ns.Upsert(ctx, n)
+		if err == nil && len(hash) == 32 {
+			c := domain.FileCandidate{ID: res.Node.ID, UUID: res.Node.UUID, Size: res.Node.Size, Mtime: res.Node.Mtime}
+			if _, herr := ns.SetFileHash(ctx, c, hash); herr != nil {
+				s.cfg.Log.Warn("cannot record the content hash of an upload", "space_id", sp.ID, "path", obj.Path, "err", herr)
+			}
+		}
 		if err == nil && change != domain.Unchanged {
 			s.syncMedia(ctx, sp.ID, ns, domain.MediaOriginUpload)
 		}

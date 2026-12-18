@@ -203,18 +203,18 @@ next start when the tool exists. Extractors never write to disk (a PDF on a driv
 Package `internal/dedup`, decisions in [ADR 0003](../../docs/adr/0003-duplicate-detection.md). Nothing is ever
 deleted or merged automatically: every decision is a button, and what is discarded goes to the trash.
 
-- **Progressive fingerprints** (table `fingerprints` of each space database, keyed by node uuid with a size and mtime
-  guard, so a changed file can never keep an old fingerprint): the size is free; the *quick hash* (xxh3 of the first and
-  last 64 KiB and of the size, 128 KiB read at most) is computed only for files whose size is shared with another file of
-  any space; the full **BLAKE3** *content hash* only for files whose quick hash is shared. Files under 1 KiB never form
-  groups (empty and tiny files are everywhere). One background goroutine does all of it, one file at a time, streamed
-  through a 128 KiB buffer, never under a space lock; a space that is scanning is skipped for the round (the scan kicks
-  the service when it ends) and a space that goes offline stops its hashing.
-- **Groups** are derived data, computed in memory from the fingerprints (exact: same size and same content hash, across all
+- **Content hashes** (table `content_hashes` of each space database, keyed by node uuid with a size and mtime guard, so a
+  changed file can never keep an old hash): the BLAKE3 hash (32 bytes) of every live file. Uploads (tus) hash the bytes
+  while they arrive; the `internal/contenthash` worker hashes the rest in the background (files added or changed on disk,
+  and the first pass over an existing library), one file at a time through a 128 KiB buffer, resting between files and
+  giving way to the scan of the space. The same hashes answer `POST /api/uploads/check`. Files under 1 KiB never form
+  groups (empty and tiny files are everywhere); until the worker is done the exact groups can be incomplete, which the
+  summary reports as `hashing_pending`.
+- **Groups** are derived data, computed in memory from the content hashes (exact: same size and same content hash, across all
   spaces) and from the perceptual hashes of the media rows (similar: Hamming distance up to 6 and aspect ratios within
   5 %, with the 16-bit bands of ADR 0002 kept in memory and union-find; pairs that are exact copies and the videos of Live
   Photos are not linked). A round runs 30 s after the last scan or mask/archive change (debounced) and every hour, and
-  recomputes everything from the stored fingerprints: only the hashing is incremental. Group ids are stable (content
+  recomputes everything from the stored hashes: only the hashing is incremental. Group ids are stable (content
   hash, or digest of the members).
 - **Decisions**: *keep these* trashes the others after re-reading them (the full hash must still be the group's; for a
   similar group the size and perceptual hash of the analysis) and after checking that a kept file still is what it was;

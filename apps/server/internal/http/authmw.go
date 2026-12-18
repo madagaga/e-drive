@@ -66,8 +66,24 @@ func isPublicAPI(r *nethttp.Request) bool {
 		return r.Method == nethttp.MethodGet
 	case p == "/api/auth/login", p == "/api/auth/setup/start", p == "/api/auth/setup/finish":
 		return r.Method == nethttp.MethodPost
+	case p == "/api/devices/pair/claim", p == "/api/devices/pair/poll": // the phone has no credential yet
+		return r.Method == nethttp.MethodPost
 	}
 	return false
+}
+
+// isPairingRoute is the claim and poll of a pairing: the phone sends no cookie, so there is no ambient credential
+// for a forged request to use and no CSRF header is required (the app is not a browser).
+func isPairingRoute(r *nethttp.Request) bool {
+	p := r.URL.Path
+	return (p == "/api/devices/pair/claim" || p == "/api/devices/pair/poll") && r.Method == nethttp.MethodPost
+}
+
+// isBearerRequest reports whether r carries a bearer token. Such a request is authenticated by that token alone
+// (never by a cookie), so there is no ambient credential for a cross-site request to ride on.
+func isBearerRequest(r *nethttp.Request) bool {
+	_, ok := bearerToken(r)
+	return ok
 }
 
 func isMutating(method string) bool {
@@ -99,7 +115,7 @@ func (d Deps) clientIP(r *nethttp.Request) string {
 // the browser sends an Origin, it must be the host being served.
 func (d Deps) csrf(next nethttp.Handler) nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if isAPIPath(r.URL.Path) && isMutating(r.Method) {
+		if isAPIPath(r.URL.Path) && isMutating(r.Method) && !isBearerRequest(r) && !isPairingRoute(r) {
 			ok := r.Header.Get(CSRFHeader) == CSRFValue
 			if origin := r.Header.Get("Origin"); ok && origin != "" {
 				u, err := url.Parse(origin)
@@ -119,6 +135,19 @@ func (d Deps) authz(next nethttp.Handler) nethttp.Handler {
 	return nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if !isAPIPath(r.URL.Path) || isPublicAPI(r) {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if isBearerRequest(r) { // a device token: nothing else is looked at
+			dev, ok := d.device(r)
+			if !ok {
+				writeError(w, nethttp.StatusUnauthorized, "unauthenticated", "unauthenticated")
+				return
+			}
+			if deviceForbidden(r, dev) {
+				writeError(w, nethttp.StatusForbidden, "forbidden_for_device", "this operation needs a browser session")
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, dev)))
 			return
 		}
 		sess, ok := d.session(r)

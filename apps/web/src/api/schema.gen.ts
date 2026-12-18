@@ -1683,6 +1683,205 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start pairing a phone
+         * @description Creates a pairing valid for 5 minutes and returns what the web UI shows as a QR code. `qr` is the string to
+         *     encode: `edrive://pair?u=<instance base URL>&c=<code>` (both values URL-encoded). `code` is a one-time
+         *     128-bit secret (unpadded base32); only its hash is stored. Browser session only.
+         */
+        post: operations["createDevicePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/pairings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * State of a pairing (polled by the web dialog)
+         * @description Browser session only.
+         */
+        get: operations["getDevicePairing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/pairings/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the claimed phone in
+         * @description Browser session only. `409` (`pairing_not_pending`) unless the pairing is claimed and not expired.
+         */
+        post: operations["approveDevicePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/pairings/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse the claimed phone
+         * @description Browser session only. `409` (`pairing_not_pending`) unless the pairing is claimed and not expired.
+         */
+        post: operations["denyDevicePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/pair/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claim a pairing with the scanned code (phone)
+         * @description Unauthenticated, and exempt from the CSRF header (the app has no cookie). An unknown, expired or already
+         *     used code answers `404` (`invalid_pairing_code`) and counts as a failure of the caller's address: like
+         *     login, 5 failures in 15 minutes lock it for a minute, doubling up to an hour (`429`). The pairing then
+         *     waits for the owner's decision in the web UI.
+         */
+        post: operations["claimDevicePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/pair/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Follow a claimed pairing and collect the device token (phone)
+         * @description Unauthenticated; the phone polls every couple of seconds. `state` is `claimed` (waiting for the
+         *     owner), `denied`, `expired`, or `approved` with `token` and `device_id`, returned exactly once: the
+         *     following polls answer `collected`. Only the hash of the token is stored; send it as
+         *     `Authorization: Bearer <token>`. An unknown poll token answers `404` and counts as a failure of the
+         *     caller's address (see `claimDevicePairing`).
+         */
+        post: operations["pollDevicePairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the paired devices
+         * @description Active (not revoked) devices, newest first. Browser session only.
+         */
+        get: operations["listDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a paired device
+         * @description The token stops working immediately. Allowed with a browser session, or by the device itself (a bearer
+         *     request whose `id` is its own).
+         */
+        delete: operations["revokeDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Which content hashes are already stored
+         * @description For the mobile backup: given up to 1000 content hashes (lowercase or uppercase hex, 64 characters,
+         *     BLAKE3 as used by the duplicates feature), returns those already stored in any active space, in request
+         *     order.
+         *
+         *     The server keeps the BLAKE3 hash of every live file: it is computed while a file is uploaded, and in the
+         *     background (one file at a time, at low priority) for files added or changed on disk and for the files that
+         *     existed before the feature. Until that is done an absent hash is not authoritative: `pending` is the number
+         *     of files not hashed yet and `complete` is true only when it is 0 and every space could be looked at (a space
+         *     that is offline or suspended makes the answer incomplete). A client that wants to be sure should ask again
+         *     later, or upload the file anyway.
+         */
+        post: operations["checkUploads"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/duplicates": {
         parameters: {
             query?: never;
@@ -4040,6 +4239,36 @@ export interface components {
             /** @description A recovery code (case and dashes are ignored). Exclusive with `totp_code`. */
             recovery_code?: string;
         };
+        DevicePairingStart: {
+            id: string;
+            /** @description One-time pairing code (unpadded base32, 128 bits). */
+            code: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The string to encode in the QR code: `edrive://pair?u=<base URL>&c=<code>`. */
+            qr: string;
+        };
+        DevicePairing: {
+            id: string;
+            /** @enum {string} */
+            state: "pending" | "claimed" | "approved" | "denied" | "expired";
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Set once a phone claimed the pairing. */
+            device_name?: string;
+            device_platform?: string;
+        };
+        Device: {
+            id: string;
+            name: string;
+            platform: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** @description Whether the request was made with this device's token. */
+            current: boolean;
+        };
         Session: {
             id: string;
             /** @description Device label derived from the User-Agent. */
@@ -4871,8 +5100,11 @@ export interface components {
              * @description The same estimate for the similar groups.
              */
             similar_bytes: number;
-            /** @description Files still to be hashed in the current round. */
-            pending_fingerprints: number;
+            /**
+             * @description Files whose content hash is not known yet (the background worker is still reading them). Until it is 0 the
+             *     exact groups may be incomplete.
+             */
+            hashing_pending: number;
             working: boolean;
             /**
              * Format: date-time
@@ -5641,6 +5873,7 @@ export interface components {
         };
     };
     parameters: {
+        PairingId: string;
         NotificationId: number;
         /** @description Snapshot name, YYYY-MM-DDTHHMMSS. */
         BackupSnapshotName: string;
@@ -8483,6 +8716,252 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["CsrfRejected"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    createDevicePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pairing. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePairingStart"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+        };
+    };
+    getDevicePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PairingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pairing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePairing"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    approveDevicePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PairingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved; the phone collects its token with its next poll. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    denyDevicePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PairingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Denied. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    claimDevicePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    /** @description Device name shown to the owner. */
+                    name: string;
+                    /** @description Lowercase identifier such as `android` or `ios` (letters, digits, `-`, `_`; 16 at most). */
+                    platform: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Claimed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pairing_id: string;
+                        /** @description Secret that identifies the pairing for `pollDevicePairing`. */
+                        poll_token: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    pollDevicePairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    poll_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The state of the pairing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "claimed" | "approved" | "denied" | "expired" | "collected";
+                        token?: string;
+                        device_id?: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The devices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Device"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+        };
+    };
+    revokeDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    checkUploads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    hashes: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The hashes already stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        present: string[];
+                        /** @description Number of live files, in the active spaces, whose hash is not known yet. */
+                        pending: number;
+                        /** @description Whether an absent hash means that no such file is stored. */
+                        complete: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
         };
     };
     listDuplicates: {

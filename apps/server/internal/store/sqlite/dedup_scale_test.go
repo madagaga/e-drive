@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math/rand"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"e-drive/internal/domain"
 )
 
-// fillDedupRows inserts n file nodes with a fingerprint row (content hash set) and n picture rows with a
+// fillDedupRows inserts n file nodes with a content hash row and n picture rows with a
 // perceptual hash into a fresh space database: rows only, no files. Files i < shared have a twin with the same
 // size and content hash in the other space; a tenth of the pictures are near copies of the previous one.
 func fillDedupRows(t testing.TB, d *SpaceDB, space, n, shared int) {
@@ -32,7 +33,7 @@ func fillDedupRows(t testing.TB, d *SpaceDB, space, n, shared int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fpStmt, err := tx.PrepareContext(ctx, `INSERT INTO fingerprints (node_uuid, size, mtime, quick_hash, content_hash, updated_at) VALUES (?, ?, 5, ?, ?, 1)`)
+	fpStmt, err := tx.PrepareContext(ctx, `INSERT INTO content_hashes (node_uuid, size, mtime, hash) VALUES (?, ?, 5, ?)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +52,12 @@ func fillDedupRows(t testing.TB, d *SpaceDB, space, n, shared int) {
 			seed = i + space*10_000_000
 			size = int64(5_000_000 + space*1_000_000 + i)
 		}
-		hash := fmt.Sprintf("%016x%048x", seed, 0)
+		hash := make([]byte, 32)
+		binary.BigEndian.PutUint64(hash, uint64(seed))
 		if _, err := node.ExecContext(ctx, uuid, root.ID, fmt.Sprintf("f%06d.jpg", i), size); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := fpStmt.ExecContext(ctx, uuid, size, fmt.Sprintf("%x", seed), hash); err != nil {
+		if _, err := fpStmt.ExecContext(ctx, uuid, size, hash); err != nil {
 			t.Fatal(err)
 		}
 		ph := rng.Uint64()
@@ -88,38 +90,31 @@ func TestDedupScale100kRows(t *testing.T) {
 		fillDedupRows(t, d, i, 50_000, 15_000)
 		dbs = append(dbs, d)
 	}
-	var fps []dedup.FingerprintSource
+	var fps []dedup.HashSource
 	var pics []dedup.PictureSource
 	for i, d := range dbs {
 		id := fmt.Sprintf("space%d", i+1)
-		fps = append(fps, dedup.FingerprintSource{Space: id, Each: func(ctx context.Context, fn func(domain.FileFingerprint) error) error {
-			return d.ForEachFingerprint(ctx, fn)
+		fps = append(fps, dedup.HashSource{Space: id, Each: func(ctx context.Context, fn func(domain.FileHash) error) error {
+			return d.ForEachFileHash(ctx, fn)
 		}})
 		pics = append(pics, dedup.PictureSource{Space: id, Each: func(ctx context.Context, fn func(domain.PictureHash) error) error {
 			return d.ForEachPictureHash(ctx, fn)
 		}})
 	}
 
-	// Candidate listing: 50,000 files per space without a fresh quick hash row (they all have one: none expected).
+	// Hashing work list: every file has a fresh hash, none is left to do.
 	start := time.Now()
 	left := 0
 	for _, d := range dbs {
-		var after int64
-		for {
-			page, err := d.ListQuickCandidates(ctx, after, 1024, 500)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(page) == 0 {
-				break
-			}
-			left += len(page)
-			after = page[len(page)-1].ID
+		n, err := d.CountUnhashed(ctx)
+		if err != nil {
+			t.Fatal(err)
 		}
+		left += n
 	}
-	t.Logf("stale-candidate listing over 100k rows: %v (%d stale)", time.Since(start), left)
+	t.Logf("unhashed count over 100k rows: %v (%d left)", time.Since(start), left)
 	if left != 0 {
-		t.Fatalf("%d files without a fresh fingerprint", left)
+		t.Fatalf("%d files without a fresh content hash", left)
 	}
 
 	runtime.GC()

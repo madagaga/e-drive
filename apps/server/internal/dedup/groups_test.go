@@ -13,8 +13,8 @@ import (
 
 func hexHash(seed int) string { return fmt.Sprintf("%016x%048x", seed, 0) }
 
-func fpSource(space string, fps ...domain.FileFingerprint) FingerprintSource {
-	return FingerprintSource{Space: space, Each: func(_ context.Context, fn func(domain.FileFingerprint) error) error {
+func fpSource(space string, fps ...domain.FileHash) HashSource {
+	return HashSource{Space: space, Each: func(_ context.Context, fn func(domain.FileHash) error) error {
 		for _, f := range fps {
 			if err := fn(f); err != nil {
 				return err
@@ -24,14 +24,14 @@ func fpSource(space string, fps ...domain.FileFingerprint) FingerprintSource {
 	}}
 }
 
-func fp(uuid, name string, size int64, seed int) domain.FileFingerprint {
-	return domain.FileFingerprint{NodeUUID: uuid, Name: name, Size: size, Mtime: time.Unix(1, 0), ContentHash: hexHash(seed)}
+func fp(uuid, name string, size int64, seed int) domain.FileHash {
+	return domain.FileHash{NodeUUID: uuid, Name: name, Size: size, Mtime: time.Unix(1, 0), ContentHash: hexHash(seed)}
 }
 
 func TestComputeExactAcrossSpacesAndIgnoresSmallFiles(t *testing.T) {
 	a := fpSource("a", fp("a1", "x.jpg", 5000, 1), fp("a2", "u.txt", 3000, 2), fp("a3", "tiny", 10, 3), fp("a4", "tiny2", 10, 3))
 	b := fpSource("b", fp("b1", "copy.jpg", 5000, 1), fp("b2", "other.jpg", 5000, 4), fp("b3", "doc.pdf", 7000, 5), fp("b4", "doc2.pdf", 7000, 5))
-	gs, err := ComputeExact(context.Background(), []FingerprintSource{a, b}, 1024)
+	gs, err := ComputeExact(context.Background(), []HashSource{a, b}, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,10 +133,10 @@ func TestComputeSimilarClustersWithUnionFind(t *testing.T) {
 
 func TestComputeSimilarExcludesExactPairs(t *testing.T) {
 	src := picSource("a", pf("x", 42, 100, 100, 5000), pf("y", 42, 100, 100, 5000))
-	// Same size and quick hash: they are copies, which the exact groups report.
+	// Same content hash: they are copies, which the exact groups report.
 	orig := src.Each
 	src.Each = func(ctx context.Context, fn func(domain.PictureHash) error) error {
-		return orig(ctx, func(p domain.PictureHash) error { p.QuickHash = "abc"; return fn(p) })
+		return orig(ctx, func(p domain.PictureHash) error { p.ContentHash = hexHash(1); return fn(p) })
 	}
 	gs, err := ComputeSimilar(context.Background(), []PictureSource{src}, 6)
 	if err != nil || len(gs) != 0 {

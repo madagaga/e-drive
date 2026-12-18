@@ -48,7 +48,7 @@ func (fakeText) Status() doctext.Status {
 
 type fakeDedup struct{}
 
-func (fakeDedup) Summary() dedup.Summary { return dedup.Summary{PendingFingerprints: 7, Working: true} }
+func (fakeDedup) Summary() dedup.Summary { return dedup.Summary{HashingPending: 7, Working: true} }
 
 // nodesNone is a NodeStores that cannot open anything (the counts are then unknown).
 type nodesNone struct{}

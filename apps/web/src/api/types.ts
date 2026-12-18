@@ -96,6 +96,12 @@ export type PhotosSummary = Schemas['PhotosSummary']
 
 export type AccountSession = Schemas['Session']
 
+export type Device = Schemas['Device']
+
+export type DevicePairing = Schemas['DevicePairing']
+
+export type DevicePairingStart = Schemas['DevicePairingStart']
+
 export type LinkStatus = 'active' | 'expired' | 'revoked' | 'exhausted' | 'broken' | 'consumed'
 
 /** What an e-drive that claims a link may do. */

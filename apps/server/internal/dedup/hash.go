@@ -26,9 +26,18 @@ var bufPool = sync.Pool{New: func() any { b := make([]byte, hashBufSize); return
 // ContentHash returns the hex BLAKE3 of the whole file at p, streamed through a bounded buffer. size is the size
 // the index has: a file that turns out to have another length is refused with ErrChanged.
 func ContentHash(ctx context.Context, drv storage.Driver, p string, size int64) (string, error) {
-	rc, err := drv.OpenRange(ctx, p, 0, -1)
+	sum, err := ContentSum(ctx, drv, p, size)
 	if err != nil {
 		return "", err
+	}
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// ContentSum is ContentHash as the raw 32 bytes.
+func ContentSum(ctx context.Context, drv storage.Driver, p string, size int64) (sum [32]byte, err error) {
+	rc, err := drv.OpenRange(ctx, p, 0, -1)
+	if err != nil {
+		return sum, err
 	}
 	defer rc.Close()
 	h := blake3.New(32, nil)
@@ -38,7 +47,7 @@ func ContentHash(ctx context.Context, drv storage.Driver, p string, size int64) 
 	var total int64
 	for {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return sum, err
 		}
 		n, err := rc.Read(buf)
 		if n > 0 {
@@ -49,11 +58,12 @@ func ContentHash(ctx context.Context, drv storage.Driver, p string, size int64) 
 			break
 		}
 		if err != nil {
-			return "", fmt.Errorf("read %q: %w", p, err)
+			return sum, fmt.Errorf("read %q: %w", p, err)
 		}
 	}
 	if total != size {
-		return "", fmt.Errorf("%q has %d bytes, expected %d: %w", p, total, size, ErrChanged)
+		return sum, fmt.Errorf("%q has %d bytes, expected %d: %w", p, total, size, ErrChanged)
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	h.Sum(sum[:0])
+	return sum, nil
 }
