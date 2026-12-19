@@ -79,17 +79,19 @@ class WorkmanagerScheduler implements BackupScheduler {
   }
 
   @override
-  Future<void> runNow(BackupSettings settings, BackupNotificationTexts texts) =>
-      _wm.registerOneOffTask(
-        kNowName,
-        kBackupTask,
-        constraints: _constraints(settings),
-        // A second tap while a run is in progress must not cancel it.
-        existingWorkPolicy: ExistingWorkPolicy.keep,
-        backoffPolicy: BackoffPolicy.exponential,
-        backoffPolicyDelay: const Duration(minutes: 1),
-        foregroundServiceConfig: _foreground(texts),
-      );
+  Future<void> runNow(
+    BackupSettings settings,
+    BackupNotificationTexts texts,
+  ) => _wm.registerOneOffTask(
+    kNowName,
+    kBackupTask,
+    constraints: _constraints(settings),
+    // Replace a pending one (possibly waiting out the backoff of a failed run) so it starts now.
+    existingWorkPolicy: ExistingWorkPolicy.replace,
+    backoffPolicy: BackoffPolicy.exponential,
+    backoffPolicyDelay: const Duration(minutes: 1),
+    foregroundServiceConfig: _foreground(texts),
+  );
 
   @override
   Future<bool> isWaiting() async {

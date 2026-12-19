@@ -45,6 +45,17 @@ BackupNotificationTexts notificationTexts(AppLocalizations l10n) =>
 
 /// One run in the worker. Returns whether WorkManager should consider it done (false: retry later with backoff).
 Future<bool> runBackupOnce() async {
+  try {
+    return await _runBackupOnce();
+  } catch (e, st) {
+    // Reaches logcat in release builds too. Retry later: nothing is deleted on an error.
+    // ignore: avoid_print
+    print('e-drive backup worker failed: $e\n$st');
+    return false;
+  }
+}
+
+Future<bool> _runBackupOnce() async {
   final creds = await SecureCredentialsStore().read();
   if (creds == null) return true;
 

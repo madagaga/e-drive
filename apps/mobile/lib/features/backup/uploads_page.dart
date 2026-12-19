@@ -78,6 +78,8 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
         return l10n.uploadsStateRunning;
       case UploadsState.idle:
         return l10n.uploadsStateIdle;
+      case UploadsState.ready:
+        return l10n.uploadsStateReady(_c.pending);
       case UploadsState.problem:
         return _c.lastRun?.problem == RunProblem.noAccess
             ? l10n.uploadsProblemNoAccess

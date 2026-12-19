@@ -319,6 +319,17 @@ class AppLocalizationsFr extends AppLocalizations {
   String get uploadsStateIdle => 'Tout est sauvegardé';
 
   @override
+  String uploadsStateReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fichiers à sauvegarder',
+      one: '1 fichier à sauvegarder',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get uploadsStateFirstRun => 'En attente de la première sauvegarde';
 
   @override

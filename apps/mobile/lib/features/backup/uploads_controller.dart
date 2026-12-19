@@ -5,11 +5,12 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/backup/backup_engine.dart';
 import '../../core/backup/backup_models.dart';
+import '../../core/backup/backup_scanner.dart';
 import '../../core/backup/backup_scheduler.dart';
 import '../../core/backup/backup_services.dart';
 import '../../core/backup/backup_settings.dart';
 
-enum UploadsState { off, running, waiting, idle, problem }
+enum UploadsState { off, running, waiting, ready, idle, problem }
 
 class LastRun {
   const LastRun({
@@ -50,6 +51,9 @@ class UploadsController extends ChangeNotifier {
   LastRun? lastRun;
   Timer? _timer;
   bool _disposed = false;
+  String? _scannedFor;
+  DateTime _scannedAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _scanning = false;
 
   static const _queueLimit = 100;
 
@@ -81,6 +85,8 @@ class UploadsController extends ChangeNotifier {
 
   Future<void> _refresh() async {
     final s = await _services.settings.load();
+    final running = await BackupEngine.isRunning(_services.store, _clock());
+    await _scanIfNeeded(s, running);
     final c = await _services.store.counts();
     final q = [
       ...await _services.store.byStatus({
@@ -93,10 +99,11 @@ class UploadsController extends ChangeNotifier {
         await _services.store.byStatus({
           FileStatus.queued,
           FileStatus.hashed,
+          FileStatus.discovered,
         }, limit: _queueLimit - q.length),
       );
     }
-    final running = await BackupEngine.isRunning(_services.store, _clock());
+    final scheduled = await _services.scheduler.isWaiting();
     final last = _parseLastRun(
       await _services.store.getKv(BackupEngine.lastRunKey),
     );
@@ -113,10 +120,36 @@ class UploadsController extends ChangeNotifier {
         : (last?.problem == RunProblem.noAccess ||
               last?.problem == RunProblem.noDestination)
         ? UploadsState.problem
-        : (pend > 0 || last == null)
+        : pend > 0
+        ? (scheduled ? UploadsState.waiting : UploadsState.ready)
+        : last == null
         ? UploadsState.waiting
         : UploadsState.idle;
     notifyListeners();
+  }
+
+  /// Registers what the selected folders hold, so the queue and the counts are known before the first run. Not while a
+  /// run is going (it does the same), and not more than every 30 seconds unless the settings changed.
+  Future<void> _scanIfNeeded(BackupSettings s, bool running) async {
+    if (!s.enabled || running || _scanning) return;
+    final key = jsonEncode(s.toJson());
+    final now = _clock();
+    if (key == _scannedFor &&
+        now.difference(_scannedAt) < const Duration(seconds: 30)) {
+      return;
+    }
+    _scanning = true;
+    try {
+      await BackupScanner(
+        store: _services.store,
+        media: _services.media,
+        clock: _clock,
+      ).scan(s);
+      _scannedFor = key;
+      _scannedAt = now;
+    } finally {
+      _scanning = false;
+    }
   }
 
   static LastRun? _parseLastRun(String? raw) {

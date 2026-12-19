@@ -319,6 +319,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadsStateIdle => 'Everything is backed up';
 
   @override
+  String uploadsStateReady(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files to back up',
+      one: '1 file to back up',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get uploadsStateFirstRun => 'Waiting for the first backup run';
 
   @override

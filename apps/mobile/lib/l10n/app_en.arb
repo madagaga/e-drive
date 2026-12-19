@@ -101,6 +101,8 @@
   "uploadsStateWaitingWifiCharging": "Waiting for Wi-Fi and the charger",
   "uploadsStateWaiting": "Waiting for the network",
   "uploadsStateIdle": "Everything is backed up",
+  "uploadsStateReady": "{count, plural, =1{1 file to back up} other{{count} files to back up}}",
+  "@uploadsStateReady": { "placeholders": { "count": { "type": "int" } } },
   "uploadsStateFirstRun": "Waiting for the first backup run",
   "uploadsProblemNoAccess": "e-drive has no access to your photos. Allow it in the phone settings.",
   "uploadsProblemNoDestination": "Some selected folders have no destination space.",

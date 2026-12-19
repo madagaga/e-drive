@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import '../api_client.dart';
 import 'backup_models.dart';
 import 'backup_remote.dart';
+import 'backup_scanner.dart';
 import 'backup_settings.dart';
 import 'backup_store.dart';
 import 'file_hasher.dart';
@@ -114,7 +115,6 @@ class BackupEngine {
   final _ensured = <String>{};
   int _uploaded = 0, _duplicates = 0, _failed = 0;
   bool Function() _cancelled = () => false;
-  int _stamp = 0;
 
   /// Whether a run is in progress (in any isolate), judged by its lease.
   static Future<bool> isRunning(BackupStore store, DateTime now) async {
@@ -179,7 +179,12 @@ class BackupEngine {
 
   Future<RunProblem?> _pipeline() async {
     RunProblem? problem;
-    if (await _scan()) problem = RunProblem.noDestination;
+    final scan = await BackupScanner(
+      store: store,
+      media: media,
+      clock: _clock,
+    ).scan(_settings, isCancelled: _cancelled);
+    if (scan.noDestination) problem = RunProblem.noDestination;
 
     // What an earlier run left half-done first, then the new files in batches (hash, compare, upload), so uploads
     // start long before a big first scan is hashed.
@@ -214,42 +219,6 @@ class BackupEngine {
     if (e.isVideo && !_settings.includeVideos) return false;
     if (_settings.destinationFor(e.bucketId) == null) return false;
     return e.status != FileStatus.failed || e.attempts < maxAttempts;
-  }
-
-  /// Registers the files of the selected folders. Returns true when a folder has no destination.
-  Future<bool> _scan() async {
-    var noDestination = false;
-    final base = _now;
-    for (final MapEntry(key: bucketId, value: bucket)
-        in _settings.enabledBuckets) {
-      if (_settings.destinationFor(bucketId) == null) {
-        noDestination = true;
-        continue;
-      }
-      await for (final a in media.assets(
-        bucketId,
-        includeVideos: _settings.includeVideos,
-      )) {
-        _checkCancelled();
-        final known = await store.entry(a.id);
-        if (known != null && known.mtime == a.mtime) continue;
-        // New file, or changed since it was last seen: start over. updatedAt grows with the scan order (newest
-        // first), which keeps the newest pictures at the head of the queue.
-        await store.put(
-          BackupEntry(
-            assetId: a.id,
-            bucketId: bucketId,
-            bucketName: bucket.name,
-            title: a.title,
-            isVideo: a.isVideo,
-            mtime: a.mtime,
-            localPath: a.localPath,
-            updatedAt: base + _stamp++,
-          ),
-        );
-      }
-    }
-    return noDestination;
   }
 
   void _checkCancelled() {

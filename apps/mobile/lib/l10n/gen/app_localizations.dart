@@ -608,6 +608,12 @@ abstract class AppLocalizations {
   /// **'Everything is backed up'**
   String get uploadsStateIdle;
 
+  /// No description provided for @uploadsStateReady.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file to back up} other{{count} files to back up}}'**
+  String uploadsStateReady(int count);
+
   /// No description provided for @uploadsStateFirstRun.
   ///
   /// In en, this message translates to:

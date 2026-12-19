@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 /// How much of the media library the app may read.
@@ -73,13 +74,19 @@ class PhotoManagerMediaSource implements MediaSource {
 
   @override
   Future<MediaAccess> access({bool ask = false}) async {
-    final state = ask
-        ? await PhotoManager.requestPermissionExtend(requestOption: _option)
-        : await PhotoManager.requestPermissionExtend(
-            requestOption: _option,
-          ).timeout(const Duration(seconds: 20));
-    if (state.isAuth) return MediaAccess.full;
-    if (state.isLimited) return MediaAccess.limited;
+    if (ask) {
+      final state = await PhotoManager.requestPermissionExtend(
+        requestOption: _option,
+      );
+      if (state.isAuth) return MediaAccess.full;
+      if (state.isLimited) return MediaAccess.limited;
+      return MediaAccess.none;
+    }
+    // Only looks. photo_manager's request needs an Activity (it throws without one, as in the background worker),
+    // while the status of the runtime permission does not.
+    final s = await Permission.photos.status;
+    if (s.isGranted) return MediaAccess.full;
+    if (s.isLimited) return MediaAccess.limited;
     return MediaAccess.none;
   }
 
