@@ -1,0 +1,187 @@
+import 'dart:convert';
+
+import 'backup_models.dart';
+import 'backup_store.dart';
+
+/// What the user chose for one phone folder (an Android media bucket).
+class BucketSetting {
+  const BucketSetting({
+    required this.name,
+    this.enabled = false,
+    this.spaceId,
+    this.path,
+  });
+
+  /// Folder name when it was last seen, used to name the default destination.
+  final String name;
+  final bool enabled;
+
+  /// Optional destination: both set, or the default destination applies.
+  final String? spaceId;
+  final String? path;
+
+  bool get hasCustomDestination => spaceId != null && path != null;
+
+  BucketSetting copyWith({
+    String? name,
+    bool? enabled,
+    String? spaceId,
+    String? path,
+    bool clearDestination = false,
+  }) => BucketSetting(
+    name: name ?? this.name,
+    enabled: enabled ?? this.enabled,
+    spaceId: clearDestination ? null : (spaceId ?? this.spaceId),
+    path: clearDestination ? null : (path ?? this.path),
+  );
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'enabled': enabled,
+    'space_id': spaceId,
+    'path': path,
+  };
+
+  static BucketSetting fromJson(Map<String, dynamic> j) => BucketSetting(
+    name: (j['name'] as String?) ?? '',
+    enabled: (j['enabled'] as bool?) ?? false,
+    spaceId: j['space_id'] as String?,
+    path: j['path'] as String?,
+  );
+}
+
+class BackupSettings {
+  const BackupSettings({
+    this.enabled = false,
+    this.wifiOnly = true,
+    this.chargingOnly = false,
+    this.includeVideos = true,
+    this.defaultSpaceId,
+    this.defaultSpaceName,
+    this.deviceName = 'Android phone',
+    this.buckets = const {},
+  });
+
+  /// Master switch.
+  final bool enabled;
+  final bool wifiOnly;
+  final bool chargingOnly;
+  final bool includeVideos;
+
+  /// Space that receives the folders without a destination of their own.
+  final String? defaultSpaceId;
+  final String? defaultSpaceName;
+
+  /// Used in the default path, `Phone/<deviceName>/<folder>`.
+  final String deviceName;
+
+  /// By Android bucket id.
+  final Map<String, BucketSetting> buckets;
+
+  Iterable<MapEntry<String, BucketSetting>> get enabledBuckets =>
+      buckets.entries.where((e) => e.value.enabled);
+
+  BackupSettings copyWith({
+    bool? enabled,
+    bool? wifiOnly,
+    bool? chargingOnly,
+    bool? includeVideos,
+    String? defaultSpaceId,
+    String? defaultSpaceName,
+    String? deviceName,
+    Map<String, BucketSetting>? buckets,
+  }) => BackupSettings(
+    enabled: enabled ?? this.enabled,
+    wifiOnly: wifiOnly ?? this.wifiOnly,
+    chargingOnly: chargingOnly ?? this.chargingOnly,
+    includeVideos: includeVideos ?? this.includeVideos,
+    defaultSpaceId: defaultSpaceId ?? this.defaultSpaceId,
+    defaultSpaceName: defaultSpaceName ?? this.defaultSpaceName,
+    deviceName: deviceName ?? this.deviceName,
+    buckets: buckets ?? this.buckets,
+  );
+
+  /// Where the files of [bucketId] go, or null when no space is chosen yet.
+  Destination? destinationFor(String bucketId) {
+    final b = buckets[bucketId];
+    if (b == null) return null;
+    if (b.hasCustomDestination) {
+      return Destination(b.spaceId!, normalizeFolderPath(b.path!));
+    }
+    final space = defaultSpaceId;
+    if (space == null) return null;
+    return Destination(space, defaultPathFor(b.name));
+  }
+
+  String defaultPathFor(String bucketName) =>
+      '/Phone/${sanitizeSegment(deviceName)}/${sanitizeSegment(bucketName)}';
+
+  Map<String, Object?> toJson() => {
+    'enabled': enabled,
+    'wifi_only': wifiOnly,
+    'charging_only': chargingOnly,
+    'include_videos': includeVideos,
+    'default_space_id': defaultSpaceId,
+    'default_space_name': defaultSpaceName,
+    'device_name': deviceName,
+    'buckets': {for (final e in buckets.entries) e.key: e.value.toJson()},
+  };
+
+  static BackupSettings fromJson(Map<String, dynamic> j) => BackupSettings(
+    enabled: (j['enabled'] as bool?) ?? false,
+    wifiOnly: (j['wifi_only'] as bool?) ?? true,
+    chargingOnly: (j['charging_only'] as bool?) ?? false,
+    includeVideos: (j['include_videos'] as bool?) ?? true,
+    defaultSpaceId: j['default_space_id'] as String?,
+    defaultSpaceName: j['default_space_name'] as String?,
+    deviceName: (j['device_name'] as String?) ?? 'Android phone',
+    buckets: {
+      for (final e in ((j['buckets'] as Map?) ?? const {}).entries)
+        e.key as String: BucketSetting.fromJson(
+          (e.value as Map).cast<String, dynamic>(),
+        ),
+    },
+  );
+}
+
+/// A folder name that is safe as one path segment on the server: no separators, no control characters, no trailing
+/// dots or spaces, never empty or `.`/`..`.
+String sanitizeSegment(String name) {
+  var s = name.replaceAll(RegExp(r'[\\/\u0000-\u001f<>:"|?*]'), '_').trim();
+  s = s.replaceAll(RegExp(r'[. ]+$'), '');
+  if (s.isEmpty || s == '.' || s == '..') return '_';
+  return s.length > 120 ? s.substring(0, 120) : s;
+}
+
+/// `Photos//2024/` -> `/Photos/2024`; the root is `/`.
+String normalizeFolderPath(String path) {
+  final parts = path
+      .split(RegExp(r'[\\/]'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty && s != '.' && s != '..')
+      .map(sanitizeSegment);
+  return '/${parts.join('/')}';
+}
+
+class BackupSettingsStore {
+  BackupSettingsStore(this._store);
+
+  final BackupStore _store;
+
+  static const _key = 'settings';
+
+  Future<BackupSettings> load() async {
+    final raw = await _store.getKv(_key);
+    if (raw == null) return const BackupSettings();
+    try {
+      return BackupSettings.fromJson(
+        (jsonDecode(raw) as Map).cast<String, dynamic>(),
+      );
+    } catch (_) {
+      return const BackupSettings();
+    }
+  }
+
+  Future<void> save(BackupSettings s) =>
+      _store.setKv(_key, jsonEncode(s.toJson()));
+}

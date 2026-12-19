@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:edrive/features/pairing/pairing_flow.dart';
+import 'support/backup_fakes.dart';
 import 'support/fakes.dart';
 
 class FakeDeepLinks implements DeepLinks {
@@ -46,6 +47,7 @@ EDriveApp appWith({
   pairingBackend: backend ?? FakeBackend(),
   deviceName: () async => 'Pixel 8',
   deepLinks: links ?? FakeDeepLinks(),
+  backup: BackupRig().services,
 );
 
 final creds = Credentials(

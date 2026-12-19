@@ -4,6 +4,20 @@
     <!-- The camera is only needed to scan the pairing QR code; pairing by typing works without it. -->
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <!-- Photo backup. Media: the granular permissions of Android 13+, the partial "selected photos" access of 14+, and the
+         legacy one below 13. ACCESS_MEDIA_LOCATION keeps the GPS tags of the originals (Android hides them otherwise). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
+    <!-- Progress notification of a running backup, and the foreground service that keeps long transfers alive
+         (WorkManager's; the dataSync type comes from workmanager.enableDataSyncForegroundService in gradle.properties). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- Lets the user exempt the app from battery optimisation, which would pause the periodic backup in Doze. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <application
         android:label="e-drive"
         android:name="${applicationName}"
