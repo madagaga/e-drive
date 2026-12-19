@@ -319,6 +319,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadsStateIdle => 'Everything is backed up';
 
   @override
+  String get uploadsStateFirstRun => 'Waiting for the first backup run';
+
+  @override
   String get uploadsProblemNoAccess =>
       'e-drive has no access to your photos. Allow it in the phone settings.';
 

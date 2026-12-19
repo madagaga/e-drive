@@ -48,9 +48,19 @@ class SecureCredentialsStore implements CredentialsStore {
 
   @override
   Future<Credentials?> read() async {
-    final url = await _storage.read(key: _kBaseUrl);
-    final token = await _storage.read(key: _kToken);
-    final id = await _storage.read(key: _kDeviceId);
+    final String? url, token, id;
+    try {
+      url = await _storage.read(key: _kBaseUrl);
+      token = await _storage.read(key: _kToken);
+      id = await _storage.read(key: _kDeviceId);
+    } catch (_) {
+      // The stored values cannot be decrypted (the Keystore key is gone: reinstall under another signing key, restored
+      // data). They are useless: forget them and behave as unpaired rather than failing every start and every run.
+      try {
+        await _storage.deleteAll();
+      } catch (_) {}
+      return null;
+    }
     if (url == null || token == null || id == null) return null;
     final uri = Uri.tryParse(url);
     if (uri == null || !uri.hasAuthority) return null;

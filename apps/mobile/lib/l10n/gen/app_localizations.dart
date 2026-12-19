@@ -608,6 +608,12 @@ abstract class AppLocalizations {
   /// **'Everything is backed up'**
   String get uploadsStateIdle;
 
+  /// No description provided for @uploadsStateFirstRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the first backup run'**
+  String get uploadsStateFirstRun;
+
   /// No description provided for @uploadsProblemNoAccess.
   ///
   /// In en, this message translates to:

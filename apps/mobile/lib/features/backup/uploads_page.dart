@@ -29,12 +29,13 @@ class UploadsPage extends StatefulWidget {
   State<UploadsPage> createState() => _UploadsPageState();
 }
 
-class _UploadsPageState extends State<UploadsPage> {
+class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
   late final UploadsController _c = UploadsController(widget.services);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _c.setActive(widget.active);
   }
 
@@ -45,7 +46,13 @@ class _UploadsPageState extends State<UploadsPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && widget.active) _c.refresh();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _c.dispose();
     super.dispose();
   }
@@ -78,6 +85,9 @@ class _UploadsPageState extends State<UploadsPage> {
       case UploadsState.waiting:
         if (_c.lastRun?.problem == RunProblem.offline) {
           return l10n.uploadsProblemOffline;
+        }
+        if (_c.lastRun == null && !s.wifiOnly && !s.chargingOnly) {
+          return l10n.uploadsStateFirstRun;
         }
         if (s.wifiOnly && s.chargingOnly) {
           return l10n.uploadsStateWaitingWifiCharging;

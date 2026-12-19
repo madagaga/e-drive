@@ -92,6 +92,7 @@
   "uploadsStateWaitingWifiCharging": "En attente du Wi-Fi et du chargeur",
   "uploadsStateWaiting": "En attente du réseau",
   "uploadsStateIdle": "Tout est sauvegardé",
+  "uploadsStateFirstRun": "En attente de la première sauvegarde",
   "uploadsProblemNoAccess": "e-drive n'a pas accès à vos photos. Autorisez-le dans les réglages du téléphone.",
   "uploadsProblemNoDestination": "Certains dossiers choisis n'ont pas d'espace de destination.",
   "uploadsProblemOffline": "L'instance est injoignable. La sauvegarde réessaiera.",

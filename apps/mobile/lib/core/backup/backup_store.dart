@@ -42,6 +42,9 @@ class SqliteBackupStore implements BackupStore {
     final db = await openDatabase(
       file,
       version: _kStoreVersion,
+      // One native connection per caller. By default sqflite shares a single connection per path in the process, so
+      // the WorkManager worker closing its store would close the one the UI is using.
+      singleInstance: false,
       onConfigure: (db) async {
         // The UI isolate and the worker share the file: wait for each other instead of failing.
         await db.rawQuery('PRAGMA busy_timeout = 10000');

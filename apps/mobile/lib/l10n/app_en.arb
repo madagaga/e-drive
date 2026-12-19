@@ -101,6 +101,7 @@
   "uploadsStateWaitingWifiCharging": "Waiting for Wi-Fi and the charger",
   "uploadsStateWaiting": "Waiting for the network",
   "uploadsStateIdle": "Everything is backed up",
+  "uploadsStateFirstRun": "Waiting for the first backup run",
   "uploadsProblemNoAccess": "e-drive has no access to your photos. Allow it in the phone settings.",
   "uploadsProblemNoDestination": "Some selected folders have no destination space.",
   "uploadsProblemOffline": "The instance could not be reached. The backup will try again.",

@@ -89,6 +89,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
     if (_lastPhase == SessionPhase.paired &&
         widget.session.phase == SessionPhase.unpaired) {
       _pairing.reset();
+      _lastLink = null;
       // Unpaired or revoked: stop the backup and forget its queue.
       unawaited(widget.backup.reset(notificationTexts(workerStrings())));
     }
@@ -98,8 +99,14 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
   void _onLink(Uri uri) {
     // A link while paired is ignored: pairing another instance means unpairing first.
     if (widget.session.phase == SessionPhase.paired) return;
+    // app_links can deliver the same link twice (initial link and stream, or a repeated intent). A pairing
+    // code is single-use: claiming it again gets a 404 that would abort the pairing already under way.
+    if (uri == _lastLink) return;
+    _lastLink = uri;
     _pairing.onDeepLink(uri);
   }
+
+  Uri? _lastLink;
 
   // The backup worker may have found the token revoked while the app was away: check again on return.
   @override

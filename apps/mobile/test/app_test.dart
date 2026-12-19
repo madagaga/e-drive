@@ -203,4 +203,34 @@ void main() {
       expect(find.text('Connected to nas.local:8080'), findsOneWidget);
     },
   );
+
+  testWidgets('the same link delivered twice is claimed once', (tester) async {
+    final store = MemoryCredentialsStore();
+    final backend = FakeBackend()
+      ..pollScript.add(
+        const PollResult(
+          PollState.approved,
+          token: 'edv_new',
+          deviceId: 'dev-9',
+        ),
+      );
+    final uri = Uri.parse(validQr);
+    final links = FakeDeepLinks(uri);
+    await tester.pumpWidget(
+      appWith(
+        store: store,
+        adapter: FakeAdapter({'GET /api/auth/me': _me}),
+        backend: backend,
+        links: links,
+      ),
+    );
+    // The stream repeats what the initial link already said.
+    await tester.pump();
+    links.controller.add(uri);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(backend.calls.where((c) => c == 'claim'), hasLength(1));
+    expect(store.value?.token, 'edv_new');
+  });
 }

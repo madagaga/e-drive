@@ -72,6 +72,14 @@ class UploadsController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    try {
+      await _refresh();
+    } catch (_) {
+      // The database could not be read this time: keep what is shown, the next poll tries again.
+    }
+  }
+
+  Future<void> _refresh() async {
     final s = await _services.settings.load();
     final c = await _services.store.counts();
     final q = [
@@ -105,7 +113,7 @@ class UploadsController extends ChangeNotifier {
         : (last?.problem == RunProblem.noAccess ||
               last?.problem == RunProblem.noDestination)
         ? UploadsState.problem
-        : pend > 0
+        : (pend > 0 || last == null)
         ? UploadsState.waiting
         : UploadsState.idle;
     notifyListeners();
