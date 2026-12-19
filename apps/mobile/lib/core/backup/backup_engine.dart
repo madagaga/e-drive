@@ -106,6 +106,9 @@ class BackupEngine {
   static const leaseKey = 'lease';
   static const lastRunKey = 'last_run';
 
+  /// Asset id of the file being read and hashed right now (for the Uploads tab).
+  static const currentKey = 'current';
+
   /// A run that has not refreshed its lease for this long is considered dead.
   static const leaseTtl = Duration(minutes: 2);
 
@@ -156,6 +159,7 @@ class BackupEngine {
     } finally {
       beat.cancel();
       await store.setKv(leaseKey, null);
+      await store.setKv(currentKey, null);
     }
     final summary = RunSummary(
       uploaded: _uploaded,
@@ -252,6 +256,7 @@ class BackupEngine {
 
   /// discovered -> hashed (or skipped / failed).
   Future<BackupEntry?> _hash(BackupEntry e) async {
+    await store.setKv(currentKey, e.assetId);
     final file = await _open(e);
     if (file == null) {
       await store.put(_stamped(e, FileStatus.skipped, error: 'missing'));

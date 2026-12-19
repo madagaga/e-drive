@@ -353,8 +353,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadsNeverRun => 'No run yet';
 
   @override
-  String uploadsSummary(int done, int pending, int failed) {
-    return '$done backed up · $pending waiting · $failed failed';
+  String uploadsSummary(int done, int duplicates, int pending, int failed) {
+    return '$done backed up · $duplicates already present · $pending waiting · $failed failed';
   }
 
   @override
@@ -378,7 +378,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadsFileWaiting => 'Waiting';
 
   @override
-  String get uploadsFileHashing => 'Checking…';
+  String get uploadsFilePreparing => 'Reading the file…';
+
+  @override
+  String get uploadsFileQueued => 'Ready to upload';
+
+  @override
+  String get uploadsFileDone => 'Backed up';
+
+  @override
+  String get uploadsFileDuplicate => 'Already on your instance';
+
+  @override
+  String get uploadsRecent => 'Recent';
+
+  @override
+  String get uploadsAlreadyPresent => 'Already on your instance';
+
+  @override
+  String get uploadsFileHashing => 'Checking with your instance…';
 
   @override
   String uploadsFilePercent(int percent) {

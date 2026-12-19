@@ -48,6 +48,13 @@ class UploadsController extends ChangeNotifier {
   UploadsState state = UploadsState.off;
   Map<FileStatus, int> counts = const {};
   List<BackupEntry> queue = const [];
+
+  /// The latest files uploaded, and the latest ones found already on the instance (kept visible, not dropped).
+  List<BackupEntry> recent = const [];
+  List<BackupEntry> recentDuplicates = const [];
+
+  /// The file being read and hashed right now.
+  String? currentId;
   LastRun? lastRun;
   Timer? _timer;
   bool _disposed = false;
@@ -56,6 +63,7 @@ class UploadsController extends ChangeNotifier {
   bool _scanning = false;
 
   static const _queueLimit = 100;
+  static const _recentLimit = 20;
 
   int get pending =>
       _n(FileStatus.discovered) +
@@ -63,7 +71,9 @@ class UploadsController extends ChangeNotifier {
       _n(FileStatus.queued) +
       _n(FileStatus.uploading);
   int get failed => _n(FileStatus.failed);
-  int get backedUp => _n(FileStatus.done) + _n(FileStatus.duplicate);
+  int get uploaded => _n(FileStatus.done);
+  int get alreadyPresent => _n(FileStatus.duplicate);
+  int get backedUp => uploaded + alreadyPresent;
   int _n(FileStatus s) => counts[s] ?? 0;
 
   /// Polls while [active]; one refresh right away.
@@ -103,6 +113,11 @@ class UploadsController extends ChangeNotifier {
         }, limit: _queueLimit - q.length),
       );
     }
+    final rec = await _services.store.recent({FileStatus.done}, _recentLimit);
+    final dups = await _services.store.recent({
+      FileStatus.duplicate,
+    }, _recentLimit);
+    final cur = await _services.store.getKv(BackupEngine.currentKey);
     final scheduled = await _services.scheduler.isWaiting();
     final last = _parseLastRun(
       await _services.store.getKv(BackupEngine.lastRunKey),
@@ -111,6 +126,9 @@ class UploadsController extends ChangeNotifier {
     settings = s;
     counts = c;
     queue = q;
+    recent = rec;
+    recentDuplicates = dups;
+    currentId = cur;
     lastRun = last;
     final pend = pending;
     state = !s.enabled

@@ -151,7 +151,12 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: EDriveTokens.space2),
                     Text(
-                      l10n.uploadsSummary(_c.backedUp, _c.pending, _c.failed),
+                      l10n.uploadsSummary(
+                        _c.uploaded,
+                        _c.alreadyPresent,
+                        _c.pending,
+                        _c.failed,
+                      ),
                       key: const Key('uploads-summary'),
                       style: TextStyle(color: scheme.onSurfaceVariant),
                     ),
@@ -215,7 +220,24 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
                 ),
               )
             else
-              for (final e in _c.queue) _QueueTile(entry: e),
+              for (final e in _c.queue)
+                _QueueTile(entry: e, preparing: e.assetId == _c.currentId),
+            if (_c.recentDuplicates.isNotEmpty) ...[
+              const SizedBox(height: EDriveTokens.space4),
+              Text(
+                l10n.uploadsAlreadyPresent,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final e in _c.recentDuplicates) _QueueTile(entry: e),
+            ],
+            if (_c.recent.isNotEmpty) ...[
+              const SizedBox(height: EDriveTokens.space4),
+              Text(
+                l10n.uploadsRecent,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final e in _c.recent) _QueueTile(entry: e),
+            ],
           ],
         );
       },
@@ -224,9 +246,12 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
 }
 
 class _QueueTile extends StatelessWidget {
-  const _QueueTile({required this.entry});
+  const _QueueTile({required this.entry, this.preparing = false});
 
   final BackupEntry entry;
+
+  /// The engine is reading and hashing this file right now.
+  final bool preparing;
 
   @override
   Widget build(BuildContext context) {
@@ -237,18 +262,25 @@ class _QueueTile extends StatelessWidget {
     final fraction = uploading
         ? (entry.offset / entry.size).clamp(0.0, 1.0)
         : 0.0;
-    final subtitle = failed
-        ? l10n.uploadsFileFailed(entry.error ?? '')
-        : uploading
-        ? l10n.uploadsFilePercent((fraction * 100).floor())
-        : entry.hash == null
-        ? l10n.uploadsFileHashing
-        : l10n.uploadsFileWaiting;
+    final duplicate = entry.status == FileStatus.duplicate;
+    final subtitle = switch (entry.status) {
+      FileStatus.failed => l10n.uploadsFileFailed(entry.error ?? ''),
+      FileStatus.uploading => l10n.uploadsFilePercent((fraction * 100).floor()),
+      FileStatus.done => l10n.uploadsFileDone,
+      FileStatus.duplicate => l10n.uploadsFileDuplicate,
+      FileStatus.hashed => l10n.uploadsFileHashing,
+      FileStatus.queued => l10n.uploadsFileQueued,
+      _ => preparing ? l10n.uploadsFilePreparing : l10n.uploadsFileWaiting,
+    };
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
       leading: Icon(
-        entry.isVideo ? Icons.videocam_outlined : Icons.image_outlined,
+        duplicate
+            ? Icons.cloud_done_outlined
+            : entry.isVideo
+            ? Icons.videocam_outlined
+            : Icons.image_outlined,
         color: failed ? scheme.error : scheme.onSurfaceVariant,
       ),
       title: Text(entry.title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -261,7 +293,10 @@ class _QueueTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: failed ? scheme.error : null),
           ),
-          if (uploading) LinearProgressIndicator(value: fraction),
+          if (uploading || preparing)
+            LinearProgressIndicator(
+              value: uploading && fraction > 0 ? fraction : null,
+            ),
         ],
       ),
     );

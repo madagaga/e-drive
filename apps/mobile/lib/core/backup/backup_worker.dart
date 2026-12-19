@@ -70,8 +70,10 @@ Future<bool> _runBackupOnce() async {
       ),
     );
     notificationsReady = true;
-  } catch (_) {
+  } catch (e) {
     // No progress text; the transfer does not depend on it.
+    // ignore: avoid_print
+    print('e-drive backup: notifications unavailable: $e');
   }
 
   var lastShown = DateTime.fromMillisecondsSinceEpoch(0);
@@ -80,25 +82,30 @@ Future<bool> _runBackupOnce() async {
     final now = DateTime.now();
     if (now.difference(lastShown) < const Duration(seconds: 2)) return;
     lastShown = now;
-    notifications.show(
-      kNotificationId,
-      l10n.backupNotificationTitle,
-      l10n.backupNotificationProgress(p.done, p.total),
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          kNotificationChannel,
-          l10n.backupChannelName,
-          importance: Importance.low,
-          priority: Priority.low,
-          ongoing: true,
-          onlyAlertOnce: true,
-          showProgress: true,
-          maxProgress: p.total,
-          progress: p.done.clamp(0, p.total),
-          icon: '@mipmap/ic_launcher',
-        ),
-      ),
-    );
+    notifications
+        .show(
+          kNotificationId,
+          l10n.backupNotificationTitle,
+          l10n.backupNotificationProgress(p.done, p.total),
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              kNotificationChannel,
+              l10n.backupChannelName,
+              importance: Importance.low,
+              priority: Priority.low,
+              ongoing: true,
+              onlyAlertOnce: true,
+              showProgress: true,
+              maxProgress: p.total,
+              progress: p.done.clamp(0, p.total),
+              icon: '@mipmap/ic_launcher',
+            ),
+          ),
+        )
+        .catchError((Object e) {
+          // ignore: avoid_print
+          print('e-drive backup: notification failed: $e');
+        });
   }
 
   final client = ApiClient(baseUrl: creds.baseUrl, token: creds.token);

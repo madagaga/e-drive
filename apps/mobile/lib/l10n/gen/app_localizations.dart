@@ -653,8 +653,8 @@ abstract class AppLocalizations {
   /// No description provided for @uploadsSummary.
   ///
   /// In en, this message translates to:
-  /// **'{done} backed up · {pending} waiting · {failed} failed'**
-  String uploadsSummary(int done, int pending, int failed);
+  /// **'{done} backed up · {duplicates} already present · {pending} waiting · {failed} failed'**
+  String uploadsSummary(int done, int duplicates, int pending, int failed);
 
   /// No description provided for @uploadsQueue.
   ///
@@ -692,10 +692,46 @@ abstract class AppLocalizations {
   /// **'Waiting'**
   String get uploadsFileWaiting;
 
+  /// No description provided for @uploadsFilePreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the file…'**
+  String get uploadsFilePreparing;
+
+  /// No description provided for @uploadsFileQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to upload'**
+  String get uploadsFileQueued;
+
+  /// No description provided for @uploadsFileDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed up'**
+  String get uploadsFileDone;
+
+  /// No description provided for @uploadsFileDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Already on your instance'**
+  String get uploadsFileDuplicate;
+
+  /// No description provided for @uploadsRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get uploadsRecent;
+
+  /// No description provided for @uploadsAlreadyPresent.
+  ///
+  /// In en, this message translates to:
+  /// **'Already on your instance'**
+  String get uploadsAlreadyPresent;
+
   /// No description provided for @uploadsFileHashing.
   ///
   /// In en, this message translates to:
-  /// **'Checking…'**
+  /// **'Checking with your instance…'**
   String get uploadsFileHashing;
 
   /// No description provided for @uploadsFilePercent.

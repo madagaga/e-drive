@@ -66,4 +66,19 @@ void main() {
     expect(c.state, UploadsState.idle);
     expect(c.backedUp, 2);
   });
+
+  test(
+    'files found already on the instance are counted and listed apart',
+    () async {
+      await rig.saveSettings(on);
+      final c = UploadsController(rig.services);
+      await c.refresh();
+      final a = rig.store.files['cam/a.jpg']!;
+      await rig.store.put(a.copyWith(status: FileStatus.duplicate, hash: 'h'));
+      await c.refresh();
+      expect(c.alreadyPresent, 1);
+      expect(c.recentDuplicates.map((e) => e.title), ['a.jpg']);
+      expect(c.queue.map((e) => e.title), ['b.jpg']);
+    },
+  );
 }

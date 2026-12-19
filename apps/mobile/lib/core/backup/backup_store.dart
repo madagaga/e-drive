@@ -17,6 +17,9 @@ abstract interface class BackupStore {
   /// Entries in one of [statuses], least recently updated first.
   Future<List<BackupEntry>> byStatus(Set<FileStatus> statuses, {int? limit});
 
+  /// The latest entries in one of [statuses], most recently updated first.
+  Future<List<BackupEntry>> recent(Set<FileStatus> statuses, int limit);
+
   Future<Map<FileStatus, int>> counts();
 
   /// Whether a row with this content hash is already uploaded or known as a duplicate.
@@ -132,6 +135,19 @@ CREATE TABLE files (
   }
 
   @override
+  Future<List<BackupEntry>> recent(Set<FileStatus> statuses, int limit) async {
+    final marks = List.filled(statuses.length, '?').join(',');
+    final rows = await _db.query(
+      'files',
+      where: 'status IN ($marks)',
+      whereArgs: [for (final s in statuses) s.name],
+      orderBy: 'updated_at DESC, asset_id DESC',
+      limit: limit,
+    );
+    return [for (final r in rows) BackupEntry.fromRow(r)];
+  }
+
+  @override
   Future<Map<FileStatus, int>> counts() async {
     final rows = await _db.rawQuery(
       'SELECT status, COUNT(*) AS n FROM files GROUP BY status',
@@ -210,6 +226,16 @@ class MemoryBackupStore implements BackupStore {
         return c != 0 ? c : a.assetId.compareTo(b.assetId);
       });
     return limit == null ? list : list.take(limit).toList();
+  }
+
+  @override
+  Future<List<BackupEntry>> recent(Set<FileStatus> statuses, int limit) async {
+    final list = files.values.where((e) => statuses.contains(e.status)).toList()
+      ..sort((a, b) {
+        final c = b.updatedAt.compareTo(a.updatedAt);
+        return c != 0 ? c : b.assetId.compareTo(a.assetId);
+      });
+    return list.take(limit).toList();
   }
 
   @override
