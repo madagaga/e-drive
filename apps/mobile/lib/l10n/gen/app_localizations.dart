@@ -343,6 +343,402 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unpair anyway'**
   String get unpairAnyway;
+
+  /// No description provided for @accountBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo backup'**
+  String get accountBackup;
+
+  /// No description provided for @backupTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo backup'**
+  String get backupTitle;
+
+  /// No description provided for @backupSwitch.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up photos and videos'**
+  String get backupSwitch;
+
+  /// No description provided for @backupSwitchSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Copies the new pictures and videos of the selected folders to your instance.'**
+  String get backupSwitchSubtitle;
+
+  /// No description provided for @backupPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'e-drive needs access to your photos and videos. Allow it in the phone settings.'**
+  String get backupPermissionDenied;
+
+  /// No description provided for @backupLimitedAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'e-drive only sees the photos you selected. Allow access to all photos to back up everything.'**
+  String get backupLimitedAccess;
+
+  /// No description provided for @backupOpenSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get backupOpenSettings;
+
+  /// No description provided for @backupDestinationSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get backupDestinationSection;
+
+  /// No description provided for @backupDefaultSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Default space'**
+  String get backupDefaultSpace;
+
+  /// No description provided for @backupChooseSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a space'**
+  String get backupChooseSpace;
+
+  /// No description provided for @backupSpacesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the spaces of your instance.'**
+  String get backupSpacesFailed;
+
+  /// No description provided for @backupDefaultPathHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Folders go to Phone/{device}/<folder name> unless you choose another destination for them.'**
+  String backupDefaultPathHint(String device);
+
+  /// No description provided for @backupFoldersSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Folders on this phone'**
+  String get backupFoldersSection;
+
+  /// No description provided for @backupNoFolders.
+  ///
+  /// In en, this message translates to:
+  /// **'No pictures or videos found.'**
+  String get backupNoFolders;
+
+  /// No description provided for @backupFolderCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String backupFolderCount(int count);
+
+  /// No description provided for @backupFolderTo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}} · to {destination}'**
+  String backupFolderTo(int count, String destination);
+
+  /// No description provided for @backupFolderNeedsSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}} · choose a space first'**
+  String backupFolderNeedsSpace(int count);
+
+  /// No description provided for @backupEditDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination of this folder'**
+  String get backupEditDestination;
+
+  /// No description provided for @backupDestinationDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination of {folder}'**
+  String backupDestinationDialogTitle(String folder);
+
+  /// No description provided for @backupDestinationSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get backupDestinationSpace;
+
+  /// No description provided for @backupDestinationPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder in the space'**
+  String get backupDestinationPath;
+
+  /// No description provided for @backupDestinationUseDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the default'**
+  String get backupDestinationUseDefault;
+
+  /// No description provided for @backupSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get backupSave;
+
+  /// No description provided for @backupConditionsSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Conditions'**
+  String get backupConditionsSection;
+
+  /// No description provided for @backupWifiOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi only'**
+  String get backupWifiOnly;
+
+  /// No description provided for @backupWifiOnlySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Do not use mobile data.'**
+  String get backupWifiOnlySubtitle;
+
+  /// No description provided for @backupChargingOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Only while charging'**
+  String get backupChargingOnly;
+
+  /// No description provided for @backupIncludeVideos.
+  ///
+  /// In en, this message translates to:
+  /// **'Include videos'**
+  String get backupIncludeVideos;
+
+  /// No description provided for @backupBatteryWarningTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Battery optimisation may pause the backup'**
+  String get backupBatteryWarningTitle;
+
+  /// No description provided for @backupBatteryWarningBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Android can stop background work to save power. Allow e-drive to run in the background so the backup keeps going.'**
+  String get backupBatteryWarningBody;
+
+  /// No description provided for @backupBatteryAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow background activity'**
+  String get backupBatteryAllow;
+
+  /// No description provided for @backupChannelName.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo backup'**
+  String get backupChannelName;
+
+  /// No description provided for @backupNotificationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Backing up photos'**
+  String get backupNotificationTitle;
+
+  /// No description provided for @backupNotificationStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting…'**
+  String get backupNotificationStarting;
+
+  /// No description provided for @backupNotificationProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Backing up {done} of {total}'**
+  String backupNotificationProgress(int done, int total);
+
+  /// No description provided for @uploadsSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup settings'**
+  String get uploadsSettings;
+
+  /// No description provided for @uploadsBackUpNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Back up now'**
+  String get uploadsBackUpNow;
+
+  /// No description provided for @uploadsStateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup is off'**
+  String get uploadsStateOff;
+
+  /// No description provided for @uploadsStateRunning.
+  ///
+  /// In en, this message translates to:
+  /// **'Backing up…'**
+  String get uploadsStateRunning;
+
+  /// No description provided for @uploadsStateWaitingWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for Wi-Fi'**
+  String get uploadsStateWaitingWifi;
+
+  /// No description provided for @uploadsStateWaitingCharging.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the charger'**
+  String get uploadsStateWaitingCharging;
+
+  /// No description provided for @uploadsStateWaitingWifiCharging.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for Wi-Fi and the charger'**
+  String get uploadsStateWaitingWifiCharging;
+
+  /// No description provided for @uploadsStateWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the network'**
+  String get uploadsStateWaiting;
+
+  /// No description provided for @uploadsStateIdle.
+  ///
+  /// In en, this message translates to:
+  /// **'Everything is backed up'**
+  String get uploadsStateIdle;
+
+  /// No description provided for @uploadsStateReady.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file to back up} other{{count} files to back up}}'**
+  String uploadsStateReady(int count);
+
+  /// No description provided for @uploadsStateFirstRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the first backup run'**
+  String get uploadsStateFirstRun;
+
+  /// No description provided for @uploadsProblemNoAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'e-drive has no access to your photos. Allow it in the phone settings.'**
+  String get uploadsProblemNoAccess;
+
+  /// No description provided for @uploadsProblemNoDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Some selected folders have no destination space.'**
+  String get uploadsProblemNoDestination;
+
+  /// No description provided for @uploadsProblemOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'The instance could not be reached. The backup will try again.'**
+  String get uploadsProblemOffline;
+
+  /// No description provided for @uploadsLastRun.
+  ///
+  /// In en, this message translates to:
+  /// **'Last run: {time}'**
+  String uploadsLastRun(String time);
+
+  /// No description provided for @uploadsNeverRun.
+  ///
+  /// In en, this message translates to:
+  /// **'No run yet'**
+  String get uploadsNeverRun;
+
+  /// No description provided for @uploadsSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} backed up · {duplicates} already present · {pending} waiting · {failed} failed'**
+  String uploadsSummary(int done, int duplicates, int pending, int failed);
+
+  /// No description provided for @uploadsQueue.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue'**
+  String get uploadsQueue;
+
+  /// No description provided for @uploadsQueueEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing is waiting.'**
+  String get uploadsQueueEmpty;
+
+  /// No description provided for @uploadsRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get uploadsRetry;
+
+  /// No description provided for @uploadsRetryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry failed files'**
+  String get uploadsRetryFailed;
+
+  /// No description provided for @uploadsFileFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: {error}'**
+  String uploadsFileFailed(String error);
+
+  /// No description provided for @uploadsFileWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get uploadsFileWaiting;
+
+  /// No description provided for @uploadsFilePreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the file…'**
+  String get uploadsFilePreparing;
+
+  /// No description provided for @uploadsFileQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to upload'**
+  String get uploadsFileQueued;
+
+  /// No description provided for @uploadsFileDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed up'**
+  String get uploadsFileDone;
+
+  /// No description provided for @uploadsFileDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Already on your instance'**
+  String get uploadsFileDuplicate;
+
+  /// No description provided for @uploadsRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get uploadsRecent;
+
+  /// No description provided for @uploadsAlreadyPresent.
+  ///
+  /// In en, this message translates to:
+  /// **'Already on your instance'**
+  String get uploadsAlreadyPresent;
+
+  /// No description provided for @uploadsFileHashing.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking with your instance…'**
+  String get uploadsFileHashing;
+
+  /// No description provided for @uploadsFilePercent.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent} %'**
+  String uploadsFilePercent(int percent);
 }
 
 class _AppLocalizationsDelegate

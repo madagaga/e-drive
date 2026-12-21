@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
 
+import '../../core/backup/backup_services.dart';
 import '../../core/session.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../backup/backup_settings_screen.dart';
 
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.session});
+  const AccountPage({
+    super.key,
+    required this.session,
+    required this.backup,
+    required this.deviceName,
+  });
 
   final Session session;
+  final BackupServices backup;
+  final Future<String> Function() deviceName;
 
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -77,6 +86,23 @@ class _AccountPageState extends State<AccountPage> {
             subtitle: Text(
               c?.baseUrl.toString() ?? '',
               key: const Key('instance-url'),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            key: const Key('account-backup'),
+            leading: const Icon(Icons.cloud_upload_outlined),
+            title: Text(l10n.accountBackup),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BackupSettingsScreen(
+                  services: widget.backup,
+                  deviceName: widget.deviceName,
+                ),
+              ),
             ),
           ),
         ),

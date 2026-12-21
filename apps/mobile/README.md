@@ -2,7 +2,8 @@
 
 Flutter companion app of a self-hosted e-drive instance. This first version pairs the phone with an instance (by QR
 code, or by typing the address and the code), keeps the device token in the Android Keystore, and shows a placeholder
-home with the four tabs to come (Home, Photos, Uploads, Account). Android only for now.
+home with four tabs (Home and Photos are placeholders; Uploads and Account work). It also backs up the phone's
+pictures and videos in the background (see "Photo backup"). Android only for now.
 
 - Package id `io.github.madagaga.edrive`, min SDK 26 (Android 8.0).
 - Material 3 with the e-drive design tokens (`lib/theme/tokens.dart` mirrors `apps/web/src/styles/tokens.css`).
@@ -11,7 +12,7 @@ home with the four tabs to come (Home, Photos, Uploads, Account). Android only f
 
 ## How pairing works
 
-1. In the web UI: Settings › Sessions & devices › Add a phone. A QR code (`edrive://pair?u=<instance URL>&c=<code>`) is
+1. In the web UI: Settings â€º Sessions & devices â€º Add a phone. A QR code (`edrive://pair?u=<instance URL>&c=<code>`) is
    shown, with the code as text underneath.
 2. In the app: aim the camera at it (or open the link `edrive://pair?...` on the phone, or tap "Enter the address by
    hand" and type the address and the code).
@@ -27,6 +28,29 @@ Instances on a local network are often served over plain `http://` (`http://192.
 cleartext traffic by default, so `res/xml/network_security_config.xml` permits it for every host, which self-hosting on
 a LAN needs. The bearer token travels in the clear on such a connection: use https as soon as the instance is reachable
 from outside your network.
+
+## Photo backup
+
+Settings (Uploads tab, or Account): a master switch, the phone's media folders (Android buckets) each with an
+on/off switch and an optional destination (space and folder), and the conditions (Wi-Fi only, charging only, videos).
+Without a destination of its own a folder goes to the default space, in `Phone/<phone name>/<folder name>`.
+
+How it works (`lib/core/backup/`):
+
+- **Scheduling**: `workmanager` runs the engine every 15 minutes (periodic) and on "Back up now" (one-off), with the
+  constraints of the settings (unmetered network, charging). Both are promoted to a `dataSync` foreground service
+  with an ongoing notification ("Backing up 12 of 340") so long transfers are not killed; WorkManager persists the
+  schedule across reboots.
+- **Engine** (`BackupEngine`): scans the selected folders (metadata only), hashes new files with BLAKE3 (pure Dart,
+  `hashlib`, in an isolate), asks `POST /api/uploads/check` which hashes the server already holds, and uploads the
+  others with tus (8 MiB chunks). Everything is written to a local SQLite database as it goes (`sqflite`): the hash
+  of each file (reused while its size and modification time do not change), and for each upload its URL and offset,
+  so a run killed at any point resumes after the last chunk (`HEAD` gives the offset the server holds).
+- **Media**: `photo_manager`; the originals are read in place (no re-encoding, same file name) with
+  `ACCESS_MEDIA_LOCATION`, so GPS tags are kept. "Selected photos only" access (Android 14) works but shows a warning.
+- **Revocation**: a `401` stops the engine; the app goes back to pairing the next time it is opened.
+
+The server does not take a modification time with an upload, so uploaded files get the upload time as mtime.
 
 ## Build without installing anything: Docker
 
@@ -89,7 +113,7 @@ docker run --rm -it -v "$PWD:/out" -w /out eclipse-temurin:17-jre keytool -genke
 base64 -w0 e-drive-release.keystore > e-drive-release.keystore.b64      # PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("e-drive-release.keystore"))
 ```
 
-Then add four repository secrets (Settings › Secrets and variables › Actions):
+Then add four repository secrets (Settings â€º Secrets and variables â€º Actions):
 
 | Secret                      | Value                                         |
 | --------------------------- | --------------------------------------------- |
@@ -117,8 +141,10 @@ Never commit the keystore or `key.properties`.
 lib/
   main.dart, app.dart          entry point; the root widget (pair screen or app, deep links)
   core/                        ApiClient (bearer, timeouts, 401), credentials storage, Session, deep links, device name
+  core/backup/                 photo backup: engine, tus client, media access, SQLite store, settings, WorkManager worker
   features/pairing/            link parsing, PairingFlow (state machine), PairController, pair and manual entry screens
-  features/shell/              bottom bar, placeholder Home/Photos/Uploads, Account (unpair)
+  features/backup/             backup settings screen, Uploads tab
+  features/shell/              bottom bar, placeholder Home/Photos, Account (backup settings, unpair)
   theme/                       design tokens and Material 3 themes
   l10n/                        ARB files and generated localisations
 test/                          unit tests (link parsing, state machine, client, session) and widget tests
@@ -133,6 +159,13 @@ test/                          unit tests (link parsing, state machine, client, 
 | `flutter_secure_storage`   | 10.3.4  | BSD-3-Clause | token in the Android Keystore                  |
 | `app_links`                | 7.2.2   | Apache-2.0   | `edrive://` deep links                         |
 | `device_info_plus`         | 12.4.0  | BSD-3-Clause | phone model for the device name                |
+| `workmanager`              | 0.10.10 | MIT          | periodic and one-off background runs, foreground service |
+| `photo_manager`            | 3.12.0  | Apache-2.0   | media library access                           |
+| `sqflite`                  | 2.4.8   | BSD-2-Clause | local backup database (hashes, queue, settings) |
+| `hashlib`                  | 4.2.4   | BSD-3-Clause | BLAKE3 (pure Dart) for the duplicate check     |
+| `flutter_local_notifications` | 19.5.0 | BSD-3-Clause | progress text of the ongoing notification   |
+| `permission_handler`       | 12.0.1  | MIT          | notification and battery-optimisation permissions |
+| `path`                     | 1.9.1   | BSD-3-Clause | database path                                  |
 | `e_drive_api` (generated)  | 0.0.0   | n/a          | uses `built_value` 8.13.1, `built_collection` 5.1.2 (BSD-3-Clause), `one_of` 1.5.0 (BSD-style) |
 
 Flutter 3.44.0 (Dart 3.12.0). These are not part of `THIRD_PARTY_NOTICES.md` yet (it covers the server and the web UI).
