@@ -46,10 +46,11 @@ abstract interface class BackupRemote {
 
   Future<CheckResult> check(List<String> hashes);
 
-  /// tus creation. Returns the upload URL.
+  /// tus creation. Returns the upload URL. Without [spaceId] and [parentPath] (both or neither) the file goes to the
+  /// receiving folder of the instance.
   Future<String> createUpload({
-    required String spaceId,
-    required String parentPath,
+    required String? spaceId,
+    required String? parentPath,
     required String filename,
     required int size,
   });
@@ -129,8 +130,8 @@ class HttpBackupRemote implements BackupRemote {
 
   @override
   Future<String> createUpload({
-    required String spaceId,
-    required String parentPath,
+    required String? spaceId,
+    required String? parentPath,
     required String filename,
     required int size,
   }) => _guard(() async {
@@ -141,8 +142,8 @@ class HttpBackupRemote implements BackupRemote {
           ..._tus,
           'Upload-Length': '$size',
           'Upload-Metadata': _meta({
-            'space_id': spaceId,
-            'parent_path': parentPath,
+            'space_id': ?spaceId,
+            'parent_path': ?parentPath,
             'filename': filename,
           }),
         },

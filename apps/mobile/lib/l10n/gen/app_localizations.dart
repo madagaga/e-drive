@@ -1207,6 +1207,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{n} TB'**
   String sizeTB(String n);
+
+  /// No description provided for @shareTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to e-drive'**
+  String get shareTitle;
+
+  /// No description provided for @shareDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination'**
+  String get shareDestination;
+
+  /// No description provided for @shareDefaultDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination of shared files'**
+  String get shareDefaultDestination;
+
+  /// No description provided for @shareAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get shareAutomatic;
+
+  /// No description provided for @shareAutomaticHint.
+  ///
+  /// In en, this message translates to:
+  /// **'\"To sort\" when your instance has it, else the default space of the backup.'**
+  String get shareAutomaticHint;
+
+  /// No description provided for @shareLooking.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for the destination…'**
+  String get shareLooking;
+
+  /// No description provided for @shareChooseDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where to send'**
+  String get shareChooseDestination;
+
+  /// No description provided for @shareChooseFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose this folder'**
+  String get shareChooseFolder;
+
+  /// No description provided for @shareSend.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get shareSend;
+
+  /// No description provided for @shareNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'There is no file to send.'**
+  String get shareNothing;
+
+  /// No description provided for @shareRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item cannot be sent.} other{{count} items cannot be sent.}}'**
+  String shareRefused(int count);
+
+  /// No description provided for @shareCopying.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing file {index} of {total}…'**
+  String shareCopying(int index, int total);
+
+  /// No description provided for @shareNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough free space on the phone to prepare these files.'**
+  String get shareNoSpace;
+
+  /// No description provided for @shareUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'A file could not be read. Share it again from the other app.'**
+  String get shareUnreadable;
+
+  /// No description provided for @shareUnexpected.
+  ///
+  /// In en, this message translates to:
+  /// **'The files could not be prepared. Try again.'**
+  String get shareUnexpected;
+
+  /// No description provided for @shareNotPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone is not paired with an instance. Pair it first, then share the files again.'**
+  String get shareNotPaired;
+
+  /// No description provided for @shareChannelName.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared files'**
+  String get shareChannelName;
+
+  /// No description provided for @shareNotificationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending to e-drive'**
+  String get shareNotificationTitle;
+
+  /// No description provided for @shareNotificationProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending file {done} of {total}'**
+  String shareNotificationProgress(int done, int total);
+
+  /// No description provided for @uploadsShared.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with e-drive'**
+  String get uploadsShared;
+
+  /// No description provided for @uploadsShareDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get uploadsShareDone;
+
+  /// No description provided for @uploadsShareFailedDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: the destination does not accept files'**
+  String get uploadsShareFailedDestination;
+
+  /// No description provided for @uploadsShareFailedTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: the file is too large for the instance'**
+  String get uploadsShareFailedTooLarge;
+
+  /// No description provided for @uploadsShareFailedRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: refused by the instance'**
+  String get uploadsShareFailedRejected;
+
+  /// No description provided for @uploadsShareFailedMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed: the file cannot be read any more'**
+  String get uploadsShareFailedMissing;
+
+  /// No description provided for @uploadsShareRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get uploadsShareRemove;
 }
 
 class _AppLocalizationsDelegate

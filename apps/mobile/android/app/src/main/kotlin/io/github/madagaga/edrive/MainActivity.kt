@@ -5,30 +5,195 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
  * Saves downloads without any storage permission: into Downloads through MediaStore from Android 10, and into a
  * document the user picks before that. Bytes arrive in pieces and go straight to the output stream.
+ *
+ * Also receives the files other apps share (ACTION_SEND): they are offered to Dart once, and copied into private storage
+ * when the user confirms, while the temporary access to them lasts.
  */
 class MainActivity : FlutterActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private val open = HashMap<String, Pair<Uri, OutputStream>>()
     private var pendingPick: MethodChannel.Result? = null
 
+    private var shareChannel: MethodChannel? = null
+    private var incoming: Intent? = null
+
+    /** The share the activity was started with is dealt with or superseded: do not read it again after a recreation. */
+    private var launchShareDone = false
+
+    // Apart from [io]: copying a large video must not hold up a download.
+    private val copies = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var copyCancelled = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        launchShareDone = savedInstanceState?.getBoolean(SHARE_DONE) == true
+        // Reopened from the recent apps, the activity gets its old intent again.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!launchShareDone && !fromHistory && isShare(intent)) incoming = intent
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(SHARE_DONE, launchShareDone)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!isShare(intent)) return
+        launchShareDone = true
+        incoming = intent
+        shareChannel?.invokeMethod("received", null)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.madagaga.edrive/files")
             .setMethodCallHandler(::onCall)
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.madagaga.edrive/share")
+            .also { it.setMethodCallHandler(::onShareCall) }
+    }
+
+    private fun onShareCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "take" -> {
+                val share = incoming
+                incoming = null
+                if (share == null) result.success(null) else background(result, copies) { describe(share) }
+            }
+            "dir" -> result.success(sharedDir().absolutePath)
+            "freeSpace" -> result.success(filesDir.usableSpace)
+            "copy" -> {
+                copyCancelled = false
+                copy(Uri.parse(call.argument("uri")), call.argument("id")!!, result)
+            }
+            "cancelCopy" -> {
+                copyCancelled = true
+                result.success(null)
+            }
+            "finish" -> {
+                launchShareDone = true
+                if (call.argument<Boolean>("leave") == true) moveTaskToBack(true)
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun isShare(intent: Intent) =
+        intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
+
+    @Suppress("DEPRECATION")
+    private fun sharedUris(intent: Intent): List<Uri> = runCatching {
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().filterNotNull()
+        } else {
+            listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Only content of other apps. The sender chooses the URI: a file:// path or one of our own providers could make
+     * the app upload its own private files.
+     */
+    private fun allowed(uri: Uri): Boolean {
+        if (uri.scheme != "content") return false
+        val authority = uri.authority?.substringAfter('@') ?: return false
+        if (authority == packageName || authority.startsWith("$packageName.")) return false
+        return packageManager.resolveContentProvider(authority, 0)?.packageName != packageName
+    }
+
+    private fun describe(intent: Intent): Map<String, Any?> {
+        val uris = sharedUris(intent)
+        val accepted = uris.filter(::allowed)
+        val files = accepted.map { uri ->
+            var name: String? = null
+            var size: Long? = null
+            runCatching {
+                val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                contentResolver.query(uri, columns, null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val s = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (n >= 0) name = c.getString(n)
+                        if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+                    }
+                }
+            }
+            val mime = runCatching { contentResolver.getType(uri) }.getOrNull() ?: intent.type
+            mapOf("uri" to uri.toString(), "name" to name, "size" to size, "mime" to mime)
+        }
+        return mapOf("files" to files, "refused" to uris.size - accepted.size)
+    }
+
+    private fun sharedDir() = File(filesDir, "shared").apply { mkdirs() }
+
+    /** Streams [uri] into the private directory, answering its size. */
+    private fun copy(uri: Uri, id: String, result: MethodChannel.Result) {
+        if (!allowed(uri) || !id.matches(Regex("[A-Za-z0-9-]+"))) {
+            result.error("unreadable", "refused", null)
+            return
+        }
+        copies.execute {
+            val dir = sharedDir()
+            val part = File(dir, "$id.part")
+            var error: String? = null
+            var total = 0L
+            try {
+                contentResolver.openInputStream(uri)!!.use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var unchecked = 0L
+                        while (true) {
+                            if (copyCancelled) {
+                                error = "cancelled"
+                                break
+                            }
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            total += n
+                            unchecked += n
+                            // The announced size may be missing or wrong: never fill the phone.
+                            if (unchecked >= SPACE_CHECK_EVERY) {
+                                unchecked = 0
+                                if (dir.usableSpace < SPACE_RESERVE) {
+                                    error = "no_space"
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                if (error == null && !part.renameTo(File(dir, id))) error = "unreadable"
+            } catch (e: IOException) {
+                error = if (e.message?.contains("ENOSPC") == true) "no_space" else "unreadable"
+            } catch (e: Exception) {
+                error = "unreadable"
+            }
+            if (error != null) part.delete()
+            val code = error
+            runOnUiThread { if (code == null) result.success(total) else result.error(code, null, null) }
+        }
     }
 
     private fun onCall(call: MethodCall, result: MethodChannel.Result) {
@@ -62,8 +227,8 @@ class MainActivity : FlutterActivity() {
     }
 
     /** Runs file work off the main thread, one call at a time, and answers on it. */
-    private fun background(result: MethodChannel.Result, work: () -> Any?) {
-        io.execute {
+    private fun background(result: MethodChannel.Result, executor: ExecutorService = io, work: () -> Any?) {
+        executor.execute {
             try {
                 val value = work()
                 runOnUiThread { result.success(value) }
@@ -153,5 +318,8 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PICK = 4711
+        const val SHARE_DONE = "edrive.shareDone"
+        const val SPACE_CHECK_EVERY = 8L * 1024 * 1024
+        const val SPACE_RESERVE = 50L * 1024 * 1024
     }
 }

@@ -690,4 +690,102 @@ class AppLocalizationsFr extends AppLocalizations {
   String sizeTB(String n) {
     return '$n To';
   }
+
+  @override
+  String get shareTitle => 'Envoyer vers e-drive';
+
+  @override
+  String get shareDestination => 'Destination';
+
+  @override
+  String get shareDefaultDestination => 'Destination des fichiers partagés';
+
+  @override
+  String get shareAutomatic => 'Automatique';
+
+  @override
+  String get shareAutomaticHint =>
+      '« À trier » si votre instance l\'a activé, sinon l\'espace par défaut de la sauvegarde.';
+
+  @override
+  String get shareLooking => 'Recherche de la destination…';
+
+  @override
+  String get shareChooseDestination => 'Choisissez où envoyer';
+
+  @override
+  String get shareChooseFolder => 'Choisir ce dossier';
+
+  @override
+  String get shareSend => 'Envoyer';
+
+  @override
+  String get shareNothing => 'Il n\'y a aucun fichier à envoyer.';
+
+  @override
+  String shareRefused(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count éléments ne peuvent pas être envoyés.',
+      one: '1 élément ne peut pas être envoyé.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String shareCopying(int index, int total) {
+    return 'Préparation du fichier $index sur $total…';
+  }
+
+  @override
+  String get shareNoSpace =>
+      'Pas assez de place sur le téléphone pour préparer ces fichiers.';
+
+  @override
+  String get shareUnreadable =>
+      'Un fichier n\'a pas pu être lu. Partagez-le de nouveau depuis l\'autre application.';
+
+  @override
+  String get shareUnexpected =>
+      'Les fichiers n\'ont pas pu être préparés. Réessayez.';
+
+  @override
+  String get shareNotPaired =>
+      'Ce téléphone n\'est associé à aucune instance. Associez-le d\'abord, puis partagez les fichiers de nouveau.';
+
+  @override
+  String get shareChannelName => 'Fichiers partagés';
+
+  @override
+  String get shareNotificationTitle => 'Envoi vers e-drive';
+
+  @override
+  String shareNotificationProgress(int done, int total) {
+    return 'Envoi du fichier $done sur $total';
+  }
+
+  @override
+  String get uploadsShared => 'Partagés avec e-drive';
+
+  @override
+  String get uploadsShareDone => 'Envoyé';
+
+  @override
+  String get uploadsShareFailedDestination =>
+      'Échec : la destination n\'accepte pas de fichiers';
+
+  @override
+  String get uploadsShareFailedTooLarge =>
+      'Échec : fichier trop volumineux pour l\'instance';
+
+  @override
+  String get uploadsShareFailedRejected => 'Échec : refusé par l\'instance';
+
+  @override
+  String get uploadsShareFailedMissing =>
+      'Échec : le fichier ne peut plus être lu';
+
+  @override
+  String get uploadsShareRemove => 'Retirer';
 }

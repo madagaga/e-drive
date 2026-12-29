@@ -153,8 +153,8 @@ class FakeRemote implements BackupRemote {
 
   @override
   Future<String> createUpload({
-    required String spaceId,
-    required String parentPath,
+    required String? spaceId,
+    required String? parentPath,
     required String filename,
     required int size,
   }) async {

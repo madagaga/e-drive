@@ -8,6 +8,9 @@ import 'package:workmanager/workmanager.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../api_client.dart';
 import '../credentials.dart';
+import '../share/share_scheduler.dart';
+import '../share/share_store.dart';
+import '../share/share_worker.dart';
 import 'backup_engine.dart';
 import 'backup_remote.dart';
 import 'backup_scheduler.dart';
@@ -21,7 +24,7 @@ void backupCallbackDispatcher() {
   Workmanager().executeTask((task, input) async {
     WidgetsFlutterBinding.ensureInitialized();
     DartPluginRegistrant.ensureInitialized();
-    return runBackupOnce();
+    return task == kShareTask ? runShareOnce() : runBackupOnce();
   });
 }
 
@@ -42,6 +45,22 @@ BackupNotificationTexts notificationTexts(AppLocalizations l10n) =>
       title: l10n.backupNotificationTitle,
       text: l10n.backupNotificationStarting,
     );
+
+/// The phone was revoked on the server: forget the token and stop for good, shared files included. The app notices the
+/// missing credentials (or the 401) when it is opened and goes back to pairing.
+Future<void> forgetRevokedPhone(BackupStore store) async {
+  await SecureCredentialsStore().clear();
+  await store.clearEntries();
+  final s = await BackupSettingsStore(store).load();
+  await BackupSettingsStore(store).save(s.copyWith(enabled: false));
+  final shares = await SqliteShareStore.open();
+  try {
+    await shares.clear();
+  } finally {
+    await shares.close();
+  }
+  await Workmanager().cancelAll();
+}
 
 /// One run in the worker. Returns whether WorkManager should consider it done (false: retry later with backoff).
 Future<bool> runBackupOnce() async {
@@ -135,13 +154,7 @@ Future<bool> _runBackupOnce() async {
     );
     final summary = await runWhenFree(engine.run);
     if (summary.problem == RunProblem.revoked) {
-      // The phone was revoked on the server: forget the token and stop for good. The app notices the missing
-      // credentials (or the 401) when it is opened and goes back to pairing.
-      await SecureCredentialsStore().clear();
-      await store.clearEntries();
-      final s = await BackupSettingsStore(store).load();
-      await BackupSettingsStore(store).save(s.copyWith(enabled: false));
-      await Workmanager().cancelAll();
+      await forgetRevokedPhone(store);
       return true;
     }
     return !summary.incomplete;

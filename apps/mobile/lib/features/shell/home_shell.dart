@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/backup/backup_services.dart';
 import '../../core/session.dart';
+import '../../core/share/share_services.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../backup/uploads_page.dart';
 import '../browse/download_bar.dart';
@@ -18,12 +19,14 @@ class HomeShell extends StatefulWidget {
     required this.backup,
     required this.deviceName,
     required this.browse,
+    this.shares,
   });
 
   final Session session;
   final BackupServices backup;
   final Future<String> Function() deviceName;
   final BrowseServices Function() browse;
+  final ShareServices? shares;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -68,11 +71,13 @@ class _HomeShellState extends State<HomeShell> {
         services: widget.backup,
         deviceName: widget.deviceName,
         active: _index == 2,
+        shares: widget.shares,
       ),
       AccountPage(
         session: widget.session,
         backup: widget.backup,
         deviceName: widget.deviceName,
+        shares: widget.shares,
       ),
     ];
     return Scaffold(
