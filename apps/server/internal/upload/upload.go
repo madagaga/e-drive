@@ -49,6 +49,15 @@ const (
 // requested name when a collision was resolved.
 const PathHeader = "X-Edrive-Path"
 
+var errReplaceForbidden = handler.NewError("ERR_FORBIDDEN_FOR_DEVICE", "this client cannot replace an existing file", nethttp.StatusForbidden)
+
+type keepExistingKey struct{}
+
+// KeepExisting marks a request whose uploads may only add files: on_conflict=replace is refused.
+func KeepExisting(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keepExistingKey{}, true)
+}
+
 // Ingester is the part of the space service the upload endpoint needs.
 type Ingester interface {
 	ValidateUploadOnConflict(ctx context.Context, spaceID, parentPath, filename string, allowCaseCollision bool, onConflict string) error
@@ -114,6 +123,9 @@ func New(cfg Config) (nethttp.Handler, error) {
 				if limit := cfg.MaxSizeFn(); limit > 0 && hook.Upload.Size > limit {
 					return handler.HTTPResponse{}, handler.FileInfoChanges{}, handler.ErrMaxSizeExceeded
 				}
+			}
+			if hook.Context.Value(keepExistingKey{}) != nil && hook.Upload.MetaData[MetaOnConflict] == space.OnConflictReplace {
+				return handler.HTTPResponse{}, handler.FileInfoChanges{}, errReplaceForbidden
 			}
 			meta, err := resolveTarget(hook.Context, cfg.Ingester, hook.Upload.MetaData)
 			if err != nil {

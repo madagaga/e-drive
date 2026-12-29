@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -354,5 +355,77 @@ func TestBadBearerIsDeniedOnEveryRoute(t *testing.T) {
 				t.Errorf("[%q] %s: status %d, want 401", auth, route, rec.Code)
 			}
 		}
+	}
+}
+
+// deviceMayCall is the exact list of what a paired phone can reach (see deviceRoutes in the http package).
+var deviceMayCall = map[string]bool{
+	"GET /api/spaces": true, "GET /api/spaces/x/nodes": true, "GET /api/spaces/x/files": true,
+	"GET /api/spaces/x/nodes/x/thumb": true, "GET /api/spaces/x/nodes/x/info": true,
+	"GET /api/search": true, "GET /api/recent": true, "GET /api/browse": true, "GET /api/stats/kinds": true,
+	"GET /api/photos": true, "GET /api/photos/summary": true, "GET /api/favorites": true,
+	"GET /api/albums": true, "GET /api/albums/x": true, "GET /api/albums/folders": true, "GET /api/links": true, "GET /api/receiving-folder": true,
+	"POST /api/spaces/x/folders": true, "POST /api/uploads/check": true,
+}
+
+// TestDeviceIsConfinedToItsRoutes goes through every route of the server: a new one is refused to phones by default.
+func TestDeviceIsConfinedToItsRoutes(t *testing.T) {
+	owner := newDeviceClient(t)
+	tok, _ := pairDevice(t, owner, "Pixel")
+	api := owner.phone()
+	seen := 0
+	for _, route := range apiRoutes(t) {
+		if publicAPI[route] {
+			continue
+		}
+		method, p, _ := strings.Cut(route, " ")
+		allowed := deviceMayCall[route] || strings.HasPrefix(p, "/api/uploads/")
+		if deviceMayCall[route] {
+			seen++
+		}
+		rec := api.do(method, p, "", "Authorization", "Bearer "+tok)
+		refused := rec.Code == 403 && strings.Contains(rec.Body.String(), "forbidden_for_device")
+		if refused == allowed {
+			t.Errorf("%s: allowed = %v, got %d %s", route, allowed, rec.Code, rec.Body.String())
+		}
+	}
+	if seen != len(deviceMayCall) {
+		t.Errorf("%d of the %d allowed routes exist", seen, len(deviceMayCall))
+	}
+	// An escaped slash does not turn a forbidden route into an allowed one.
+	for _, p := range []string{"/api/links%2F..%2Fuploads%2F", "/api/spaces/x%2Ffolders", "/api/albums/x%2F..%2Fspaces%2Fx%2Ffolders"} {
+		if rec := api.do("POST", p, "", "Authorization", "Bearer "+tok); rec.Code != 403 {
+			t.Errorf("POST %s: status %d, want 403", p, rec.Code)
+		}
+	}
+}
+
+// TestDeviceUploadCannotReplace: a phone adds files, it never overwrites one.
+func TestDeviceUploadCannotReplace(t *testing.T) {
+	owner := newDeviceClient(t)
+	tok, _ := pairDevice(t, owner, "Pixel")
+	root := filepath.Join(owner.core.cfg.DataDir, "photos")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := owner.do("POST", "/api/spaces", `{"name":"photos","root":"`+filepath.ToSlash(root)+`"}`)
+	owner.status(rec, 201)
+	id := owner.json(rec)["id"].(string)
+	create := func(c *tclient, mode string, hdr ...string) int {
+		md := []string{"space_id", id, "parent_path", "/", "filename", "a.jpg"}
+		if mode != "" {
+			md = append(md, "on_conflict", mode)
+		}
+		hdr = append(hdr, "Tus-Resumable", "1.0.0", "Upload-Length", "3", "Upload-Metadata", meta(md...))
+		return c.do("POST", "/api/uploads/", "", hdr...).Code
+	}
+	phone, bearer := owner.phone(), []string{"Authorization", "Bearer " + tok}
+	for mode, want := range map[string]int{"": 201, "rename": 201, "replace": 403} {
+		if got := create(phone, mode, bearer...); got != want {
+			t.Errorf("phone, on_conflict=%q: status %d, want %d", mode, got, want)
+		}
+	}
+	if got := create(owner, "replace"); got != 201 {
+		t.Errorf("owner, on_conflict=replace: status %d, want 201", got)
 	}
 }

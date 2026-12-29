@@ -5798,10 +5798,13 @@ components:
       description: |
         Device token of a paired phone (`edv_...`, see `pollDevicePairing`), sent as `Authorization: Bearer <token>`.
         Such a request is authenticated by the token alone (a cookie is ignored) and does not need the CSRF header.
-        A revoked or unknown token answers `401`. Device tokens are refused (`403`, `forbidden_for_device`) on the
-        owner-only routes: `/api/auth/*`, `/api/account*`, `/api/devices*` (except `DELETE /api/devices/{own id}`),
-        `/api/admin/*`, `/api/audit`, `/api/backup*`, `/api/imports*`, `/api/settings*`, `/api/system*`,
-        `/api/storage*`, `/api/alerts*`, `/api/peer-grants*` and `/api/remote-disks*`.
+        A revoked or unknown token answers `401`. A device token may only browse, download and add files; every
+        other route answers `403` (`forbidden_for_device`). Allowed: `GET` on `/api/spaces`, on `nodes`, `files`,
+        `nodes/{nodeId}/thumb` and `nodes/{nodeId}/info` of a space, `/api/search`, `/api/recent`, `/api/browse`,
+        `/api/stats/kinds`, `/api/photos`, `/api/photos/summary`, `/api/favorites`, `/api/albums`,
+        `/api/albums/{albumId}`, `/api/albums/folders`, `/api/links` and `/api/receiving-folder`;
+        `POST /api/spaces/{id}/folders`; `/api/uploads/*` (creating an upload with `on_conflict=replace` answers `403`); and
+        `DELETE /api/devices/{own id}`.
     csrfHeader:
       type: apiKey
       in: header
