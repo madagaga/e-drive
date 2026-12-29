@@ -4,7 +4,7 @@
 // whose size and mtime differ from the node's (it changed). So nothing has to be queued: files added or changed by a
 // scan or an upload simply show up in the list, a restart loses nothing, and the first pass over an existing
 // installation is the backfill. A single worker hashes one file at a time, pausing after each one, and gives way
-// to the scan of the space it is working on.
+// to the scan of the space it is working on, and to what the user does (Config.Busy), even in the middle of a file.
 package contenthash
 
 import (
@@ -27,6 +27,8 @@ const (
 	// maxPause bounds the pause after one file.
 	maxPause = time.Second
 	minPause = 2 * time.Millisecond
+	// busyPoll is how often the worker looks whether it may go on, while something more urgent runs.
+	busyPoll = 200 * time.Millisecond
 )
 
 // Config groups the service dependencies.
@@ -38,6 +40,9 @@ type Config struct {
 	// Scanning, when set, tells whether a space is being scanned; the worker leaves that space alone meanwhile
 	// (the end of the scan kicks it again).
 	Scanning func(ctx context.Context, spaceID string) bool
+	// Busy, when set, tells whether something the user waits for (a move, a trash, a restore) is running in any space:
+	// the worker stops reading until it is over. It is called before every read, so it must be cheap.
+	Busy func() bool
 	// Pause returns how long to rest after hashing a file that took the given time. Default: half of it, one second
 	// at most, so the worker never takes the disk or the CPU for itself.
 	Pause func(took time.Duration) time.Duration
@@ -75,6 +80,20 @@ func New(cfg Config) *Service {
 // SetScanning installs the check that lets the worker give way to the scan of a space (it needs the space service,
 // which is built after this one).
 func (s *Service) SetScanning(f func(ctx context.Context, spaceID string) bool) { s.cfg.Scanning = f }
+
+// SetBusy installs the check that lets the worker give way to the operations of the user (same reason as SetScanning).
+func (s *Service) SetBusy(f func() bool) { s.cfg.Busy = f }
+
+// giveWay blocks while something more urgent runs. It returns the error of ctx when it is done.
+func (s *Service) giveWay(ctx context.Context) error {
+	for ctx.Err() == nil && s.cfg.Busy != nil && s.cfg.Busy() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(busyPoll):
+		}
+	}
+	return ctx.Err()
+}
 
 // Kick tells the service that a space has new or changed files.
 func (s *Service) Kick(spaceID string) {
@@ -203,7 +222,8 @@ func (s *Service) space(ctx context.Context, sp domain.Space) {
 			break
 		}
 		for _, c := range page {
-			if ctx.Err() != nil {
+			// Before the check of the scan: an operation also makes the space look busy, but nothing kicks after it.
+			if s.giveWay(ctx) != nil {
 				return
 			}
 			if s.cfg.Scanning != nil && s.cfg.Scanning(ctx, sp.ID) {
@@ -242,7 +262,7 @@ func (s *Service) hashOne(ctx context.Context, log *slog.Logger, sp domain.Space
 	if err != nil || n.Size != c.Size || !n.Mtime.Equal(c.Mtime) {
 		return 0, false
 	}
-	sum, err := dedup.ContentSum(ctx, drv, p, c.Size)
+	sum, err := dedup.ContentSumPaced(ctx, drv, p, c.Size, s.giveWay)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Debug("content hashing: file skipped", "path", p, "err", err, "changed", errors.Is(err, dedup.ErrChanged))

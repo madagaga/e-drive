@@ -17,6 +17,9 @@ from Settings > System is enough to pair a phone, but keeps offering the 0.4.0 a
   which the proxy redirects. It now carries the address of your browser, and the app switches to `https` when the
   instance redirects to it.
 - In the same case, the address of a new public link started with `http` instead of `https`.
+- Moving a big file to the trash could take twice as long as before while the server was computing the content hashes of
+  your files, which it does for the whole library after the update to 0.4.0. That work now pauses, even in the middle
+  of a file, while you move, delete or restore something.
 
 ## [0.4.0] - 2026-12-29
 

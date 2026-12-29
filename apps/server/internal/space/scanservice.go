@@ -138,6 +138,19 @@ func (s *Service) acquireOp(ctx context.Context, id, op, path string, recursive 
 	return nil, true, cause
 }
 
+// Mutating reports whether a change (move, trash, restore, replace...) is running in a space, scans excluded. The
+// background work that reads the disks gives way to it.
+func (s *Service) Mutating() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, st := range s.states {
+		if st.running && st.op != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func holder(st *scanState) string {
 	if st.op != "" {
 		return st.op + " in progress"
