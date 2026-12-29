@@ -416,6 +416,12 @@ abstract class AppLocalizations {
   /// **'No pictures or videos found.'**
   String get backupNoFolders;
 
+  /// No description provided for @backupFoldersNeedAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Your folders appear here once the backup is on and e-drive may read your photos.'**
+  String get backupFoldersNeedAccess;
+
   /// No description provided for @backupFolderCount.
   ///
   /// In en, this message translates to:
@@ -1363,6 +1369,288 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove'**
   String get uploadsShareRemove;
+
+  /// No description provided for @uploadsStateRetrying.
+  ///
+  /// In en, this message translates to:
+  /// **'Will try again shortly'**
+  String get uploadsStateRetrying;
+
+  /// No description provided for @spaceFree.
+  ///
+  /// In en, this message translates to:
+  /// **'{free} free of {total}'**
+  String spaceFree(String free, String total);
+
+  /// No description provided for @accountConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get accountConnected;
+
+  /// No description provided for @accountUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unreachable'**
+  String get accountUnreachable;
+
+  /// No description provided for @accountChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get accountChecking;
+
+  /// No description provided for @accountApp.
+  ///
+  /// In en, this message translates to:
+  /// **'App'**
+  String get accountApp;
+
+  /// No description provided for @accountSecurity.
+  ///
+  /// In en, this message translates to:
+  /// **'Security'**
+  String get accountSecurity;
+
+  /// No description provided for @accountAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'Version and updates'**
+  String get accountAbout;
+
+  /// No description provided for @accountAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get accountAppearance;
+
+  /// No description provided for @themeSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Same as the phone'**
+  String get themeSystem;
+
+  /// No description provided for @themeLight.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get themeLight;
+
+  /// No description provided for @themeDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get themeDark;
+
+  /// No description provided for @accountCache.
+  ///
+  /// In en, this message translates to:
+  /// **'Thumbnail cache'**
+  String get accountCache;
+
+  /// No description provided for @accountClear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get accountClear;
+
+  /// No description provided for @accountNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get accountNotifications;
+
+  /// No description provided for @accountNotificationsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens the notification settings of the phone'**
+  String get accountNotificationsHint;
+
+  /// No description provided for @accountLock.
+  ///
+  /// In en, this message translates to:
+  /// **'App lock'**
+  String get accountLock;
+
+  /// No description provided for @accountLockHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint, face or screen lock to open the app, with no preview or screenshot of it. It protects access to the app only: it encrypts nothing, on the phone or on the instance.'**
+  String get accountLockHint;
+
+  /// No description provided for @accountVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'e-drive {version}'**
+  String accountVersion(String version);
+
+  /// No description provided for @accountLicences.
+  ///
+  /// In en, this message translates to:
+  /// **'Open-source licences'**
+  String get accountLicences;
+
+  /// No description provided for @lockTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'e-drive is locked'**
+  String get lockTitle;
+
+  /// No description provided for @lockUnlock.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock'**
+  String get lockUnlock;
+
+  /// No description provided for @lockPromptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm it is you'**
+  String get lockPromptTitle;
+
+  /// No description provided for @lockPromptHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint, face or screen lock'**
+  String get lockPromptHint;
+
+  /// No description provided for @lockReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock e-drive'**
+  String get lockReason;
+
+  /// No description provided for @lockEnableReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on the app lock'**
+  String get lockEnableReason;
+
+  /// No description provided for @lockDisableReason.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off the app lock'**
+  String get lockDisableReason;
+
+  /// No description provided for @lockNeedsScreenLock.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a screen lock on the phone first.'**
+  String get lockNeedsScreenLock;
+
+  /// No description provided for @lockGoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone has no screen lock any more'**
+  String get lockGoneTitle;
+
+  /// No description provided for @lockGoneBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The app lock relies on it, so it will be turned off. Set a screen lock again, then turn the app lock back on in Account.'**
+  String get lockGoneBody;
+
+  /// No description provided for @lockContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off and continue'**
+  String get lockContinue;
+
+  /// No description provided for @updateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get updateTitle;
+
+  /// No description provided for @updateTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Update to {version}'**
+  String updateTo(String version);
+
+  /// No description provided for @updateExplain.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} ({size}) is downloaded from your instance, then Android asks you to install it.'**
+  String updateExplain(String version, String size);
+
+  /// No description provided for @updateStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Download and install'**
+  String get updateStart;
+
+  /// No description provided for @updateAllow.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow e-drive to install apps in the phone settings, then come back.'**
+  String get updateAllow;
+
+  /// No description provided for @updateNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Your instance has no newer app to offer. Ask whoever runs it.'**
+  String get updateNone;
+
+  /// No description provided for @updateNoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough free space on the phone.'**
+  String get updateNoSpace;
+
+  /// No description provided for @updateNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'The download failed. Check the connection.'**
+  String get updateNetwork;
+
+  /// No description provided for @updateCorrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'The downloaded file is not the one your instance announced. It was deleted.'**
+  String get updateCorrupted;
+
+  /// No description provided for @updateWrongPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'The downloaded file is not e-drive. It was deleted.'**
+  String get updateWrongPackage;
+
+  /// No description provided for @updateWrongSignature.
+  ///
+  /// In en, this message translates to:
+  /// **'This update is signed with another key than the installed app, so Android cannot install it over it. Uninstall e-drive, install the new version, then pair the phone again.'**
+  String get updateWrongSignature;
+
+  /// No description provided for @updateNotNewer.
+  ///
+  /// In en, this message translates to:
+  /// **'The downloaded app is not newer than the installed one.'**
+  String get updateNotNewer;
+
+  /// No description provided for @updateUnreadable.
+  ///
+  /// In en, this message translates to:
+  /// **'The update could not be opened.'**
+  String get updateUnreadable;
+
+  /// No description provided for @tooOldTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update needed'**
+  String get tooOldTitle;
+
+  /// No description provided for @tooOldBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This app ({installed}) is too old for your instance, which needs {minimum} or later. The photo backup keeps its queue.'**
+  String tooOldBody(String installed, String minimum);
+
+  /// No description provided for @tooOldCheckAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Check again'**
+  String get tooOldCheckAgain;
 }
 
 class _AppLocalizationsDelegate

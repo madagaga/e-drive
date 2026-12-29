@@ -172,8 +172,34 @@ class CategoryTotal {
 
 enum SpaceState { active, suspended, offline }
 
+/// Size of the disk behind a space.
+class SpaceCapacity {
+  const SpaceCapacity({required this.totalBytes, required this.freeBytes});
+
+  final int totalBytes;
+  final int freeBytes;
+
+  /// Null unless [json] holds both figures and they make sense.
+  static SpaceCapacity? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final total = json['total_bytes'], free = json['free_bytes'];
+    if (total is! int || free is! int || total <= 0 || free < 0) return null;
+    return SpaceCapacity(totalBytes: total, freeBytes: free);
+  }
+
+  double get usedFraction => (1 - freeBytes / totalBytes).clamp(0.0, 1.0);
+}
+
 class SpaceInfo {
-  const SpaceInfo({required this.id, required this.name, required this.state});
+  const SpaceInfo({
+    required this.id,
+    required this.name,
+    required this.state,
+    this.capacity,
+  });
+
+  /// Null on an older instance, or when the server does not know it.
+  final SpaceCapacity? capacity;
 
   final String id;
   final String name;

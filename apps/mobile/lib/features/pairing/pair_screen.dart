@@ -53,65 +53,75 @@ class PairScreen extends StatelessWidget {
             SafeArea(
               child: ListenableBuilder(
                 listenable: controller,
-                builder: (context, _) => Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                // Scrolls only when large text leaves no room.
+                builder: (context, _) => CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
                       child: Column(
                         children: [
-                          Text(
-                            l10n.pairTitle,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                            child: Column(
+                              children: [
+                                Text(
+                                  l10n.pairTitle,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                 ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            l10n.pairInstruction,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              height: 1.4,
+                                const SizedBox(height: 8),
+                                Text(
+                                  l10n.pairInstruction,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    height: 1.4,
+                                  ),
+                                ),
+                                if (reason == UnpairedReason.revoked) ...[
+                                  const SizedBox(height: 12),
+                                  _Banner(
+                                    text: l10n.pairRevoked,
+                                    background: dark.warnSoft,
+                                    foreground: dark.warnText,
+                                  ),
+                                ],
+                                if (controller.invalidScan) ...[
+                                  const SizedBox(height: 12),
+                                  _Banner(
+                                    key: const Key('invalid-scan'),
+                                    text: l10n.pairInvalidQr,
+                                    background: dark.dangerSoft,
+                                    foreground: dark.dangerText,
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          if (reason == UnpairedReason.revoked) ...[
-                            const SizedBox(height: 12),
-                            _Banner(
-                              text: l10n.pairRevoked,
-                              background: dark.warnSoft,
-                              foreground: dark.warnText,
-                            ),
-                          ],
-                          if (controller.invalidScan) ...[
-                            const SizedBox(height: 12),
-                            _Banner(
-                              key: const Key('invalid-scan'),
-                              text: l10n.pairInvalidQr,
-                              background: dark.dangerSoft,
-                              foreground: dark.dangerText,
-                            ),
-                          ],
+                          const Spacer(),
+                          const Viewfinder(),
+                          const Spacer(),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: controller.scanning
+                                ? _ScanActions(
+                                    key: const Key('scan-actions'),
+                                    controller: controller,
+                                    scanner: scanner,
+                                  )
+                                : _StatusSheet(
+                                    key: const Key('status-sheet'),
+                                    controller: controller,
+                                  ),
+                          ),
                         ],
                       ),
-                    ),
-                    const Spacer(),
-                    const Viewfinder(),
-                    const Spacer(),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: controller.scanning
-                          ? _ScanActions(
-                              key: const Key('scan-actions'),
-                              controller: controller,
-                              scanner: scanner,
-                            )
-                          : _StatusSheet(
-                              key: const Key('status-sheet'),
-                              controller: controller,
-                            ),
                     ),
                   ],
                 ),

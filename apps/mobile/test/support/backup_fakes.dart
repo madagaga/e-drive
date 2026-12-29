@@ -204,6 +204,10 @@ class FakePlatform implements BackupPlatform {
   bool notifications = true;
   bool battery = true;
   int batteryRequests = 0;
+  DeviceConditions? now;
+
+  @override
+  Future<DeviceConditions?> conditions() async => now;
 
   @override
   Future<bool> notificationsAllowed() async => notifications;

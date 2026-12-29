@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/library/loaders.dart';
 import '../../core/library/models.dart';
+import '../../core/update/update_controller.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theme/tokens.dart';
+import '../update/update_panel.dart';
 import 'category_screen.dart';
 import 'collection_screens.dart';
 import 'format.dart';
@@ -23,9 +25,12 @@ class _Spaces {
 
 /// Home: search, recent folders, categories, collections and spaces. Each section loads and fails on its own.
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.services});
+  const HomePage({super.key, required this.services, this.updates});
 
   final BrowseServices services;
+
+  /// For the banner announcing a newer app.
+  final UpdateController? updates;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -110,6 +115,8 @@ class _HomePageState extends State<HomePage> {
                 onTap: () => _push(SearchScreen(services: services)),
               ),
             ),
+            if (widget.updates case final updates?)
+              _UpdateBanner(updates: updates),
             _SectionTitle(
               l10n.homeRecent,
               action: TextButton(
@@ -261,6 +268,10 @@ class _HomePageState extends State<HomePage> {
                     null => null,
                   },
                 },
+                footer: switch (s.capacity) {
+                  final c? when s.state == SpaceState.active => _Capacity(c),
+                  _ => null,
+                },
                 onTap: () => openFolder(
                   context,
                   widget.services,
@@ -270,6 +281,89 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A newer app is on the instance. Closing it is remembered for that version.
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner({required this.updates});
+
+  final UpdateController updates;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updates,
+    builder: (context, _) {
+      final version = updates.newVersion;
+      if (version == null || !updates.bannerVisible) {
+        return const SizedBox.shrink();
+      }
+      final l10n = AppLocalizations.of(context);
+      final scheme = Theme.of(context).colorScheme;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: EDriveTokens.space4),
+        child: Material(
+          key: const Key('update-banner'),
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(EDriveTokens.radiusLg),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            leading: Icon(
+              Icons.system_update,
+              color: scheme.onPrimaryContainer,
+            ),
+            title: Text(
+              l10n.updateTo(version),
+              style: TextStyle(color: scheme.onPrimaryContainer),
+            ),
+            onTap: () => UpdateScreen.open(context, updates),
+            trailing: IconButton(
+              key: const Key('update-dismiss'),
+              tooltip: l10n.dismiss,
+              color: scheme.onPrimaryContainer,
+              icon: const Icon(Icons.close),
+              onPressed: updates.dismissBanner,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _Capacity extends StatelessWidget {
+  const _Capacity(this.capacity);
+
+  final SpaceCapacity capacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: EDriveTokens.space1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LinearProgressIndicator(
+            value: capacity.usedFraction,
+            minHeight: 4,
+            borderRadius: BorderRadius.circular(EDriveTokens.radiusPill),
+            backgroundColor: theme.colorScheme.surfaceContainerHigh,
+          ),
+          const SizedBox(height: EDriveTokens.space1),
+          Text(
+            l10n.spaceFree(
+              formatBytes(l10n, capacity.freeBytes),
+              formatBytes(l10n, capacity.totalBytes),
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );
@@ -406,12 +500,14 @@ class _Card extends StatelessWidget {
     required this.onTap,
     this.subtitle,
     this.badge,
+    this.footer,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
   final int? badge;
+  final Widget? footer;
   final VoidCallback onTap;
 
   @override
@@ -452,6 +548,7 @@ class _Card extends StatelessWidget {
                             color: scheme.onSurfaceVariant,
                           ),
                         ),
+                      ?footer,
                     ],
                   ),
                 ),

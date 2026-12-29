@@ -20,6 +20,7 @@ class HomeShell extends StatefulWidget {
     required this.deviceName,
     required this.browse,
     this.shares,
+    this.features = const AppFeatures(),
   });
 
   final Session session;
@@ -27,6 +28,7 @@ class HomeShell extends StatefulWidget {
   final Future<String> Function() deviceName;
   final BrowseServices Function() browse;
   final ShareServices? shares;
+  final AppFeatures features;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -62,7 +64,8 @@ class _HomeShellState extends State<HomeShell> {
         child: Navigator(
           key: _home,
           onGenerateRoute: (_) => MaterialPageRoute<void>(
-            builder: (_) => HomePage(services: _browse),
+            builder: (_) =>
+                HomePage(services: _browse, updates: widget.features.updates),
           ),
         ),
       ),
@@ -78,6 +81,9 @@ class _HomeShellState extends State<HomeShell> {
         backup: widget.backup,
         deviceName: widget.deviceName,
         shares: widget.shares,
+        thumbnails: _browse.thumbnails,
+        features: widget.features,
+        active: _index == 3,
       ),
     ];
     return Scaffold(

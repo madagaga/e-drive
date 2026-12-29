@@ -17,7 +17,7 @@ cd "$(dirname "$0")/../../.."
 export MSYS_NO_PATHCONV=1
 HOST_ROOT="${HOST_ROOT:-$(pwd -W 2>/dev/null || pwd)}"   # the repository path as the Docker daemon sees it
 
-# Pinned: keep equal to FLUTTER_VERSION in .github/workflows/mobile.yml.
+# Pinned: keep equal to flutter-version in .github/actions/flutter-setup/action.yml.
 IMAGE="${FLUTTER_IMAGE:-ghcr.io/cirruslabs/flutter:3.44.0}"
 
 exec docker run --rm --platform linux/amd64 \

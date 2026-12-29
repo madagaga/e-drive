@@ -76,7 +76,8 @@ How it works (`lib/core/share/`):
 Read-only: nothing is deleted, moved, renamed, shared or marked as favourite from the phone.
 
 - **Home**: search, recent folders, categories with their size, collections (favourites, "To sort", albums, public
-  links) and spaces (number and size of files; the disk capacity is not readable by a device token).
+  links) and spaces (number and size of files; a usage bar and "X free of Y" when the instance gives the capacity of
+  the disk, nothing otherwise).
 - **Categories**: a tab per source, files by day, grid or list, cursor pagination. **Spaces**: folder by folder.
 - **Photos**: the whole timeline by month and day, with a jump to any month. Only the rows on screen are built.
 - **Viewer**: the 1920 px version of a picture (pinch or double tap to zoom), videos streamed with range requests,
@@ -85,6 +86,47 @@ Read-only: nothing is deleted, moved, renamed, shared or marked as favourite fro
   tile scrolls away; kept in the app's cache directory (150 MB, least recently used first out), emptied on unpairing.
 - **Downloads**: streamed into the Downloads folder through MediaStore (Android 10+) or into a document the user picks
   (Android 8 and 9), so no storage permission. They run while the app is open; there is no background service.
+
+## Account and app lock
+
+The Account tab groups the instance and its connection state, the photo backup, the destination of shared files,
+appearance (same as the phone, light, dark), the thumbnail cache (size and "Clear"), the system notification settings,
+the app lock, the version, updates, open-source licences and unpairing.
+
+The **app lock** is off by default. When on, the app asks for a fingerprint, a face or the phone's screen lock at a cold
+start and after more than a minute in the background (`local_auth`; this is why `MainActivity` is a
+`FlutterFragmentActivity`). Turning it on or off asks too. The window is flagged secure meanwhile: no preview in the
+recent apps and no screenshot. A shared file or a pairing link waits for the unlock. If the phone no longer has any
+screen lock, the app says so and turns its lock off. It protects access to the app only: nothing is encrypted by it,
+and the background backup runs as usual.
+
+On Android 8 to 11 the launch screen follows the theme of the phone, not the one chosen in the app.
+
+## App updates
+
+The instance can offer the Android app it was released with (`GET /api/app/android` and `.../apk`; older instances do
+not, and then nothing shows). The app checks at start and at most once a day while in the foreground.
+
+- A newer version shows a banner on Home (closed once per version) and a row in Account.
+- A version older than the instance's `min_app` shows a blocking screen, with the update and unpairing. The background
+  backup keeps its queue.
+- The APK is downloaded to the app's private cache, its size and SHA-256 are compared with what the instance announced,
+  and `DeviceChannel.kt` checks the package name, the signing certificate and the version code before handing it to the
+  Android installer. The token is only sent to the paired instance (redirects are not followed). The file is deleted
+  afterwards, and leftovers at the next start.
+
+## Version numbering
+
+`versionName` is the version of the release (`x.y.z`) and `versionCode` is `major * 10000 + minor * 100 + patch`
+(0.4.0 is 400). The release build sets both (`--build-name`, `--build-number`); `pubspec.yaml` keeps `0.1.0+1` for
+development builds. Android refuses an update whose code is not higher than the installed one.
+
+## Icons
+
+The launcher icon is adaptive, drawn from vector drawables after `apps/web/public/favicon.svg`, with a monochrome layer
+for themed icons. The notifications use `drawable/ic_notification.xml`. `workmanager` takes the small icon of its
+foreground notification from the application's icon and offers no setting, so `EDriveApplication` answers
+`getApplicationInfo()` with the monochrome one.
 
 ## Build without installing anything: Docker
 
@@ -130,7 +172,15 @@ web app. The `*.g.dart` files are built, not committed (`.gitignore`).
 
 `.github/workflows/mobile.yml` (on changes under `apps/mobile`, `packages/e_drive_api`, the spec) checks formatting and
 localisation files, runs `flutter analyze` and `flutter test`, builds a release APK and uploads it as the workflow
-artifact `e-drive-android-apk`. It is not attached to releases yet.
+artifact `e-drive-android-apk`, to try a branch.
+
+On a `v*` tag, the `apk` job of `ci.yml` builds the APK of the release with its version, checks that it carries the
+release key, puts it in the `app` image (the instance serves it, see "App updates", and its page `/install` offers it to
+phones) and attaches it to the GitHub release. Without the secrets below, the release is made without the APK.
+
+Both use `.github/actions/flutter-setup`, which pins the Flutter version (keep `scripts/flutter-docker.sh` equal), and
+`.github/actions/android-apk`. The oldest app version an instance accepts is in
+`apps/server/internal/mobileapp/min-app-version`.
 
 The APK is one universal file with `arm64-v8a` and `armeabi-v7a` (phones of self-hosters vary, and a single file is the
 simplest to sideload); x86 is left out. Per-ABI split APKs would be about half the size each but require choosing one.
@@ -155,7 +205,7 @@ Then add four repository secrets (Settings â€º Secrets and variables â€º
 | `ANDROID_KEY_ALIAS`         | `edrive` (the `-alias` above)                 |
 | `ANDROID_KEY_PASSWORD`      | the key password (the same one if you gave only one) |
 
-Without them (and on pull requests from forks) the workflow signs with the debug key: fine to try the APK, not to
+Without them (and on pull requests from forks) `mobile.yml` signs with the debug key: fine to try the APK, not to
 distribute it. To sign a local build, create `android/key.properties` (gitignored) next to the keystore copied to
 `android/app/`:
 
@@ -181,7 +231,10 @@ lib/
   features/backup/             backup settings screen, Uploads tab
   features/browse/             Home, category, folder, photos, search, viewer and download screens
   features/share/              confirmation screen, destination picker, rows of the Uploads tab
-  features/shell/              bottom bar, Account (backup settings, unpair)
+  features/shell/              bottom bar, Account (settings, unpair)
+  features/lock/               app lock and its screen
+  features/update/             update panel, "too old" screen
+  core/update/                 versions, the instance's update endpoints, download and verification
   theme/                       design tokens and Material 3 themes
   l10n/                        ARB files and generated localisations
 test/                          unit tests (link parsing, state machine, client, session) and widget tests
@@ -204,6 +257,7 @@ test/                          unit tests (link parsing, state machine, client, 
 | `permission_handler`       | 12.0.1  | MIT          | notification and battery-optimisation permissions |
 | `path`                     | 1.9.1   | BSD-3-Clause | database path                                  |
 | `video_player`             | 2.14.1  | BSD-3-Clause | video streaming (ExoPlayer) with the bearer header |
+| `local_auth`               | 3.0.4   | BSD-3-Clause | app lock (fingerprint, face, screen lock)      |
 | `e_drive_api` (generated)  | 0.0.0   | n/a          | uses `built_value` 8.13.1, `built_collection` 5.1.2 (BSD-3-Clause), `one_of` 1.5.0 (BSD-style) |
 
 Flutter 3.44.0 (Dart 3.12.0). These are not part of `THIRD_PARTY_NOTICES.md` yet (it covers the server and the web UI).

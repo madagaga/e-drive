@@ -120,15 +120,23 @@ class HttpLibraryApi implements LibraryApi {
 
   @override
   Future<List<SpaceInfo>> spaces() async {
-    final res = await _guard(() => _api.listSpaces());
-    return [
-      for (final s in res.items)
-        SpaceInfo(
-          id: s.id,
-          name: s.name,
-          state: SpaceState.values.byName(s.status.name),
-        ),
-    ];
+    // Read as raw JSON: the capacity is not in the generated client, and older instances do not send it.
+    final res = await _guard(() => _client.dio.get<dynamic>('/api/spaces'));
+    try {
+      return [
+        for (final s in ((res as Map)['items'] as List).cast<Map>())
+          SpaceInfo(
+            id: s['id'] as String,
+            name: s['name'] as String,
+            state:
+                SpaceState.values.asNameMap()[s['status']] ??
+                SpaceState.offline,
+            capacity: SpaceCapacity.fromJson(s['capacity']),
+          ),
+      ];
+    } catch (e) {
+      throw ApiFailure(ApiFailureKind.server, cause: e);
+    }
   }
 
   @override
