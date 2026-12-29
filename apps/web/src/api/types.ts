@@ -102,6 +102,9 @@ export type DevicePairing = Schemas['DevicePairing']
 
 export type DevicePairingStart = Schemas['DevicePairingStart']
 
+/** The Android app the instance offers (public). */
+export type AndroidApp = Schemas['AndroidApp']
+
 export type LinkStatus = 'active' | 'expired' | 'revoked' | 'exhausted' | 'broken' | 'consumed'
 
 /** What an e-drive that claims a link may do. */

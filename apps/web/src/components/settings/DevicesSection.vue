@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
+import { getAndroidApp } from '../../api/app'
 import { listDevices, revokeDevice } from '../../api/devices'
 import { describeError } from '../../api/client'
 import type { Device } from '../../api/types'
 import { pushToast } from '../../composables/useToasts'
+import { t as tInstall } from '../../i18n/install'
 import { t } from '../../i18n/settings'
 import { formatDateTime } from '../../lib/format'
 import { relativeTime } from '../../lib/inbox'
 import ConfirmDialog from '../ConfirmDialog.vue'
 import Icon from '../Icon.vue'
 import AddPhoneDialog from './AddPhoneDialog.vue'
+import InstallAppDialog from './InstallAppDialog.vue'
 import SettingsCard from './SettingsCard.vue'
 
 // Paired phones: the list, "Revoke" and the "Add a phone" dialog.
@@ -17,6 +20,9 @@ const devices = ref<Device[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const adding = ref(false)
+const installing = ref(false)
+/** Set once the instance says it has an app to offer. */
+const hasApp = ref(false)
 const revoking = ref<Device | null>(null)
 let ctrl: AbortController | null = null
 
@@ -43,6 +49,11 @@ function closeAdding(): void {
 }
 
 void load()
+// Only decides whether the install button shows: a failure hides it.
+void getAndroidApp().then(
+  (a) => (hasApp.value = a.available),
+  () => undefined,
+)
 onBeforeUnmount(() => ctrl?.abort())
 
 async function revoke(): Promise<void> {
@@ -80,9 +91,13 @@ async function revoke(): Promise<void> {
       <button type="button" class="btn btn-primary" @click="adding = true">
         <Icon name="plus" :size="16" />{{ t('devices.add') }}
       </button>
+      <button v-if="hasApp" type="button" class="btn" @click="installing = true">
+        <Icon name="download" :size="16" />{{ tInstall('dialog.title') }}
+      </button>
     </div>
 
     <AddPhoneDialog v-if="adding" @close="closeAdding" @paired="load" />
+    <InstallAppDialog v-if="installing" @close="installing = false" />
     <ConfirmDialog
       v-if="revoking"
       :title="t('devices.dialogTitle', { name: revoking.name })"
@@ -148,5 +163,7 @@ async function revoke(): Promise<void> {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 </style>
