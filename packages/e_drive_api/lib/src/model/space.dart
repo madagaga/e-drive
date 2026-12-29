@@ -4,6 +4,7 @@
 
 // ignore_for_file: unused_element
 import 'package:built_collection/built_collection.dart';
+import 'package:e_drive_api/src/model/space_capacity.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -23,6 +24,7 @@ part 'space.g.dart';
 /// * [lastScanAt] - Completion time of the last scan of the whole space.
 /// * [scanInterval] - Period of the scheduled scan as a Go duration; `0s` means disabled.
 /// * [createdAt] 
+/// * [capacity] 
 @BuiltValue()
 abstract class Space implements Built<Space, SpaceBuilder> {
   @BuiltValueField(wireName: r'id')
@@ -65,6 +67,9 @@ abstract class Space implements Built<Space, SpaceBuilder> {
 
   @BuiltValueField(wireName: r'created_at')
   DateTime get createdAt;
+
+  @BuiltValueField(wireName: r'capacity')
+  SpaceCapacity? get capacity;
 
   Space._();
 
@@ -144,6 +149,13 @@ class _$SpaceSerializer implements PrimitiveSerializer<Space> {
       object.createdAt,
       specifiedType: const FullType(DateTime),
     );
+    if (object.capacity != null) {
+      yield r'capacity';
+      yield serializers.serialize(
+        object.capacity,
+        specifiedType: const FullType.nullable(SpaceCapacity),
+      );
+    }
   }
 
   @override
@@ -245,6 +257,14 @@ class _$SpaceSerializer implements PrimitiveSerializer<Space> {
             specifiedType: const FullType(DateTime),
           ) as DateTime;
           result.createdAt = valueDes;
+          break;
+        case r'capacity':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(SpaceCapacity),
+          ) as SpaceCapacity?;
+          if (valueDes == null) continue;
+          result.capacity.replace(valueDes);
           break;
         default:
           unhandled.add(key);

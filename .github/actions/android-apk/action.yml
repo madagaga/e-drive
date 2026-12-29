@@ -1,0 +1,105 @@
+name: Android release APK
+description: >-
+  Builds the release APK of apps/mobile (after flutter-setup). With a keystore it is signed with that key and the
+  signature is checked; without one it gets the debug key, fine to try it but never to distribute it. The keystore
+  is deleted before the action ends. See apps/mobile/README.md.
+
+inputs:
+  keystore-base64:
+    description: Release keystore, base64 encoded. Empty = debug key.
+    default: ""
+  keystore-password:
+    description: Password of the keystore.
+    default: ""
+  key-alias:
+    description: Alias of the key in the keystore.
+    default: ""
+  key-password:
+    description: Password of the key.
+    default: ""
+  build-name:
+    description: Version name (X.Y.Z); empty = the one of pubspec.yaml.
+    default: ""
+  build-number:
+    description: Version code.
+    required: true
+
+outputs:
+  signed:
+    description: release or debug
+    value: ${{ steps.signing.outputs.signed }}
+  apk:
+    description: Path of the APK, relative to the repository root.
+    value: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+
+runs:
+  using: composite
+  steps:
+    - name: Signing key
+      id: signing
+      shell: bash
+      working-directory: apps/mobile
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+        ANDROID_KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+          echo "No keystore secret: the APK is signed with the debug key."
+          echo "signed=debug" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        umask 077
+        printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+        {
+          echo "storeFile=release.keystore"
+          echo "storePassword=${ANDROID_KEYSTORE_PASSWORD//\\/\\\\}"
+          echo "keyAlias=${ANDROID_KEY_ALIAS//\\/\\\\}"
+          echo "keyPassword=${ANDROID_KEY_PASSWORD//\\/\\\\}"
+        } > android/key.properties
+        echo "signed=release" >> "$GITHUB_OUTPUT"
+
+    # One universal APK with the two ARM ABIs (64-bit for current phones, 32-bit for old ones): a single file to
+    # sideload. x86 is left out (emulators only). Split per-ABI APKs would be smaller (about half) but need a choice
+    # at install time.
+    - name: Build the release APK
+      shell: bash
+      working-directory: apps/mobile
+      env:
+        BUILD_NAME: ${{ inputs.build-name }}
+        BUILD_NUMBER: ${{ inputs.build-number }}
+      run: |
+        args=(--release --target-platform android-arm,android-arm64 --build-number "$BUILD_NUMBER")
+        if [ -n "$BUILD_NAME" ]; then args+=(--build-name "$BUILD_NAME"); fi
+        flutter build apk "${args[@]}"
+
+    # The build falls back to the debug key in silence: check that the certificate of the APK is the one of the keystore.
+    - name: Check the signature
+      if: steps.signing.outputs.signed == 'release'
+      shell: bash
+      working-directory: apps/mobile
+      env:
+        ANDROID_KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        ANDROID_KEY_ALIAS: ${{ inputs.key-alias }}
+      run: |
+        apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+        certs="$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+        key="$(LC_ALL=C keytool -J-Duser.language=en -list -v -keystore android/app/release.keystore \
+          -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS")"
+        if grep -q 'CN=Android Debug' <<< "$certs$key"; then
+          echo "::error::the APK or the release keystore carries the Android debug certificate" >&2
+          exit 1
+        fi
+        expected="$(sed -n 's/^.*SHA256: *//p' <<< "$key" | sed -n 1p | tr -d ':' | tr 'A-F' 'a-f')"
+        actual="$(sed -n 's/^.*certificate SHA-256 digest: *//p' <<< "$certs" | sort -u)"
+        if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+          echo "::error::the APK is not signed with the key of the release keystore" >&2
+          exit 1
+        fi
+
+    - name: Delete the keystore
+      if: always()
+      shell: bash
+      working-directory: apps/mobile
+      run: rm -f android/app/release.keystore android/key.properties

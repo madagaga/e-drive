@@ -11,6 +11,10 @@ apps/server/internal/web/dist/*
 !apps/server/internal/web/dist/.gitkeep
 node_modules/
 
+# Android app put in the build context of the image (see deploy/app/Dockerfile)
+deploy/app/android/*
+!deploy/app/android/.gitkeep
+
 # Local development data (scripts/dev.ps1)
 /.dev/
 

@@ -20,6 +20,8 @@ var publicAPI = map[string]bool{
 	"POST /api/auth/login": true, "POST /api/auth/setup/start": true, "POST /api/auth/setup/finish": true,
 	// The phone has no credential yet while it pairs (see isPublicAPI).
 	"POST /api/devices/pair/claim": true, "POST /api/devices/pair/poll": true,
+	// The Android app, for a phone that has none yet.
+	"GET /api/app/android": true, "GET /api/app/android/apk": true,
 }
 
 var (

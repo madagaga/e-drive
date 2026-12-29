@@ -1,7 +1,7 @@
 // Package update checks for new releases and replaces the server binary of an image install.
 //
 // Three channels exist: the binary (this package replaces it in the state directory), the image (the user pulls
-// it) and the mobile app (the stores). A GitHub release carries the binaries and a release.json that tells which
+// it) and the mobile app (the image carries it and the server offers it). A GitHub release carries the binaries and a release.json that tells which
 // image and app versions the release needs.
 package update
 

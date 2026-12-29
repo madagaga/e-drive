@@ -16,6 +16,7 @@ import 'package:e_drive_api/src/model/date.dart';
 
 import 'package:e_drive_api/src/model/album.dart';
 import 'package:e_drive_api/src/model/album_view.dart';
+import 'package:e_drive_api/src/model/android_app.dart';
 import 'package:e_drive_api/src/model/auth_state.dart';
 import 'package:e_drive_api/src/model/browse_item.dart';
 import 'package:e_drive_api/src/model/browse_page.dart';
@@ -49,6 +50,7 @@ import 'package:e_drive_api/src/model/search_result.dart';
 import 'package:e_drive_api/src/model/share_link.dart';
 import 'package:e_drive_api/src/model/skipped_space.dart';
 import 'package:e_drive_api/src/model/space.dart';
+import 'package:e_drive_api/src/model/space_capacity.dart';
 import 'package:e_drive_api/src/model/version.dart';
 
 part 'serializers.g.dart';
@@ -56,6 +58,7 @@ part 'serializers.g.dart';
 @SerializersFor([
   Album,
   AlbumView,
+  AndroidApp,
   AuthState,
   BrowseItem,
   BrowsePage,
@@ -89,6 +92,7 @@ part 'serializers.g.dart';
   ShareLink,
   SkippedSpace,
   Space,
+  SpaceCapacity,
   Version,
 ])
 Serializers serializers = (_$serializers.toBuilder()

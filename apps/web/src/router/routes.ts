@@ -2,6 +2,7 @@
 //
 //   /setup                first-run setup
 //   /login
+//   /install              public page that installs the Android app, signed in or not
 //   /                     home (redirects to /drive)
 //   /drive                combined root: every space as a top-level folder
 //   /photos               photo timeline of all spaces
@@ -31,6 +32,7 @@ export type Route =
   | { name: 'allspaces' }
   | { name: 'setup' }
   | { name: 'login' }
+  | { name: 'install' }
   | { name: 'photos' }
   | { name: 'search' }
   | { name: 'favorites' }
@@ -63,6 +65,7 @@ export function parseRoute(pathname: string): Route {
   if (raw.length === 1) {
     if (head === 'setup') return { name: 'setup' }
     if (head === 'login') return { name: 'login' }
+    if (head === 'install') return { name: 'install' }
     if (head === 'drive') return { name: 'allspaces' }
     if (head === 'photos') return { name: 'photos' }
     if (head === 'search') return { name: 'search' }

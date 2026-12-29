@@ -10,6 +10,7 @@ import 'package:dio/dio.dart';
 
 import 'package:e_drive_api/src/api_util.dart';
 import 'package:e_drive_api/src/model/album_view.dart';
+import 'package:e_drive_api/src/model/android_app.dart';
 import 'package:e_drive_api/src/model/auth_state.dart';
 import 'package:e_drive_api/src/model/browse_page.dart';
 import 'package:e_drive_api/src/model/claim_device_pairing200_response.dart';
@@ -322,6 +323,79 @@ class DefaultApi {
     }
 
     return Response<AlbumView>(
+      data: _responseData,
+      headers: _response.headers,
+      isRedirect: _response.isRedirect,
+      requestOptions: _response.requestOptions,
+      redirects: _response.redirects,
+      statusCode: _response.statusCode,
+      statusMessage: _response.statusMessage,
+      extra: _response.extra,
+    );
+  }
+
+  /// The Android app this instance offers
+  /// Public: a phone that does not have the app yet has no credential. &#x60;HEAD&#x60; is accepted too. A server without an app (a development build, a binary outside the image) answers &#x60;available: false&#x60; with null fields. 
+  ///
+  /// Parameters:
+  /// * [cancelToken] - A [CancelToken] that can be used to cancel the operation
+  /// * [headers] - Can be used to add additional headers to the request
+  /// * [extras] - Can be used to add flags to the request
+  /// * [validateStatus] - A [ValidateStatus] callback that can be used to determine request success based on the HTTP status of the response
+  /// * [onSendProgress] - A [ProgressCallback] that can be used to get the send progress
+  /// * [onReceiveProgress] - A [ProgressCallback] that can be used to get the receive progress
+  ///
+  /// Returns a [Future] containing a [Response] with a [AndroidApp] as data
+  /// Throws [DioException] if API call or serialization fails
+  Future<Response<AndroidApp>> getAndroidApp({ 
+    CancelToken? cancelToken,
+    Map<String, dynamic>? headers,
+    Map<String, dynamic>? extra,
+    ValidateStatus? validateStatus,
+    ProgressCallback? onSendProgress,
+    ProgressCallback? onReceiveProgress,
+  }) async {
+    final _path = r'/api/app/android';
+    final _options = Options(
+      method: r'GET',
+      headers: <String, dynamic>{
+        ...?headers,
+      },
+      extra: <String, dynamic>{
+        'secure': <Map<String, String>>[],
+        ...?extra,
+      },
+      validateStatus: validateStatus,
+    );
+
+    final _response = await _dio.request<Object>(
+      _path,
+      options: _options,
+      cancelToken: cancelToken,
+      onSendProgress: onSendProgress,
+      onReceiveProgress: onReceiveProgress,
+    );
+
+    AndroidApp? _responseData;
+
+    try {
+      final rawResponse = _response.data;
+      _responseData = rawResponse == null ? null : _serializers.deserialize(
+        rawResponse,
+        specifiedType: const FullType(AndroidApp),
+      ) as AndroidApp;
+
+    } catch (error, stackTrace) {
+      throw DioException(
+        requestOptions: _response.requestOptions,
+        response: _response,
+        type: DioExceptionType.unknown,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+
+    return Response<AndroidApp>(
       data: _responseData,
       headers: _response.headers,
       isRedirect: _response.isRedirect,

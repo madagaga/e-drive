@@ -44,6 +44,9 @@ RUN apk upgrade --no-cache \
 
 COPY --from=build /out/edrive /usr/local/bin/edrive
 COPY deploy/app/entrypoint.sh /usr/local/bin/entrypoint.sh
+# The Android app the server offers (e-drive.apk and app.json, put there by the release workflow). The directory of
+# the repository holds only a placeholder: an image built without them has no app to offer.
+COPY deploy/app/android/ /usr/share/edrive/app/
 # ssh refuses to run for a uid without a passwd entry, and the root filesystem is read-only: /etc/passwd and
 # /etc/group point to copies in /tmp that the entrypoint writes at each start, with an entry for any PUID/PGID.
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/edrive \

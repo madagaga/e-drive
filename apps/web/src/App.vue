@@ -26,6 +26,7 @@ import AllSpacesView from './views/AllSpacesView.vue'
 import HomeView from './views/HomeView.vue'
 import ImportView from './views/ImportView.vue'
 import InboxView from './views/InboxView.vue'
+import InstallView from './views/InstallView.vue'
 import LinksView from './views/LinksView.vue'
 import LoginView from './views/LoginView.vue'
 import PhotosView from './views/PhotosView.vue'
@@ -46,6 +47,8 @@ onMounted(() => void refreshAuth())
 watch(
   [status, route],
   ([s, r]) => {
+    // The install page is public: a phone opens it without a session.
+    if (r.name === 'install') return
     if (s === 'setup' && r.name !== 'setup') navigate('/setup', { replace: true })
     else if (s === 'anonymous' && r.name !== 'login') navigate('/login', { replace: true })
     else if (s === 'authenticated' && (r.name === 'login' || r.name === 'setup')) navigate('/', { replace: true })
@@ -115,6 +118,7 @@ const pageTitle = computed(() => {
     case 'links':
     case 'login':
     case 'setup':
+    case 'install':
       return t(`title.${r.name}`)
   }
 })
@@ -122,7 +126,8 @@ watch(pageTitle, (title) => (document.title = `${title} · e-drive`), { immediat
 </script>
 
 <template>
-  <div v-if="status === 'loading'" class="splash" role="status" :aria-label="t('app.loading')">
+  <InstallView v-if="route.name === 'install'" />
+  <div v-else-if="status === 'loading'" class="splash" role="status" :aria-label="t('app.loading')">
     <Icon name="refresh" :size="28" class="spin" />
   </div>
   <div v-else-if="status === 'unreachable'" class="splash" role="alert">

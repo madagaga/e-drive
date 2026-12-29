@@ -24,6 +24,9 @@ import (
 type SpaceService interface {
 	Create(ctx context.Context, name, root string) (domain.Space, error)
 	List(ctx context.Context) ([]domain.Space, error)
+	// Capacities measures the disks of the active spaces; a space is left out when its figure is unavailable.
+	// It does not wait for a slow disk.
+	Capacities(ctx context.Context, spaces []domain.Space) map[string]domain.Capacity
 	// Mounts lists the folders of the data directory that can be adopted as spaces.
 	Mounts(ctx context.Context) ([]space.Mount, error)
 	// Browse lists a folder, reconciling it with the disk first when the mini-scan is enabled.
@@ -88,6 +91,27 @@ type spaceJSON struct {
 	CreatedAt      string  `json:"created_at"`
 	// ScanInterval is a Go duration ("24h0m0s"); "0s" means no periodic scan.
 	ScanInterval string `json:"scan_interval"`
+	// Capacity is the size of the disk of the space; null when it is not active or the figure is unavailable.
+	Capacity *capacityJSON `json:"capacity"`
+}
+
+type capacityJSON struct {
+	TotalBytes int64 `json:"total_bytes"`
+	FreeBytes  int64 `json:"free_bytes"`
+}
+
+// spaceViews renders spaces with the capacity of their disks.
+func (d Deps) spaceViews(ctx context.Context, spaces ...domain.Space) []spaceJSON {
+	caps := d.Spaces.Capacities(ctx, spaces)
+	out := make([]spaceJSON, 0, len(spaces))
+	for _, s := range spaces {
+		j := toSpaceJSON(s)
+		if c, ok := caps[s.ID]; ok {
+			j.Capacity = &capacityJSON{TotalBytes: c.TotalBytes, FreeBytes: c.FreeBytes}
+		}
+		out = append(out, j)
+	}
+	return out
 }
 
 func toSpaceJSON(s domain.Space) spaceJSON {
@@ -384,7 +408,7 @@ func (d Deps) createSpace(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	d.record(r, audit.Event{Action: "space.create", SpaceID: sp.ID, Details: map[string]any{"name": sp.Name, "root": sp.Root}})
-	writeJSON(w, nethttp.StatusCreated, toSpaceJSON(sp))
+	writeJSON(w, nethttp.StatusCreated, d.spaceViews(r.Context(), sp)[0])
 }
 
 func (d Deps) listSpaces(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -393,11 +417,7 @@ func (d Deps) listSpaces(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.fail(w, r, err)
 		return
 	}
-	out := make([]spaceJSON, 0, len(spaces))
-	for _, s := range spaces {
-		out = append(out, toSpaceJSON(s))
-	}
-	writeJSON(w, nethttp.StatusOK, map[string]any{"items": out})
+	writeJSON(w, nethttp.StatusOK, map[string]any{"items": d.spaceViews(r.Context(), spaces...)})
 }
 
 type mountJSON struct {
@@ -470,7 +490,7 @@ func (d Deps) patchSpace(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.fail(w, r, err)
 		return
 	}
-	writeJSON(w, nethttp.StatusOK, toSpaceJSON(sp))
+	writeJSON(w, nethttp.StatusOK, d.spaceViews(r.Context(), sp)[0])
 }
 
 func (d Deps) removeSpace(w nethttp.ResponseWriter, r *nethttp.Request) {

@@ -85,6 +85,8 @@ func (d Deps) device(r *nethttp.Request) (domain.Device, bool) {
 var deviceRoutes = func() *nethttp.ServeMux {
 	mux := nethttp.NewServeMux()
 	for _, pattern := range []string{
+		"GET /api/app/android", // the app looks for its own updates (both routes are public anyway)
+		"GET /api/app/android/apk",
 		"GET /api/spaces",
 		"GET /api/spaces/{id}/nodes",
 		"GET /api/spaces/{id}/files",

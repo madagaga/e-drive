@@ -235,7 +235,7 @@ A release (`vX.Y.Z`) updates three things, each in its own way. **Settings > Sys
 | --- | --- | --- |
 | Binary | the `edrive` server program | one click in Settings > System > Updates ("Update the binary") |
 | Image | the OS layer, helper tools (ffmpeg, vips...) and the entrypoint | `docker compose pull && docker compose up -d` |
-| Mobile app | the Android app | its store; the release tells the oldest app version it works with |
+| Mobile app | the Android app | the instance offers it (see "Android app" below); the app proposes the update |
 
 **Binary-only update.** The server asks GitHub (once a day, and when you press "Check now") for the latest release of
 `madagaga/e-drive`: only that request is sent, over https. When a newer version exists and the image is recent
@@ -261,6 +261,25 @@ restarting.
 **Turning the check off.** Set `EDRIVE_UPDATE_CHECK=false` in `.env` (it locks the setting), or switch off "Check for
 updates" in Settings > Parameters. The server then never contacts GitHub by itself; "Check now" still works when you
 press it.
+
+### Android app
+
+The image of a release carries the signed Android app in `/usr/share/edrive/app/` (`e-drive.apk` and `app.json`;
+`EDRIVE_APP_DIR` points elsewhere, for development). The server offers it to the phones:
+
+- `https://<EDRIVE_DOMAIN>/install` is a public page (no sign-in) with the download button and the steps. **Settings >
+  Sessions & devices > Install the Android app** shows its QR code.
+- `GET /api/app/android` (version, size, sha256, oldest version the server serves) and `GET /api/app/android/apk` are
+  public too. Android only installs an update signed with the same key as the app already on the phone.
+
+`edge` images, local builds and releases made without the signing secrets have no app: the page says so. **A
+binary-only update keeps the app of the image**: run `docker compose pull && docker compose up -d` to get the app of
+the new release. If the new binary no longer serves the app of the image, the server logs a warning at start.
+
+To release with the app, set the four repository secrets described in `apps/mobile/README.md`
+(`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`); the tag must be
+`vX.Y.Z` with a minor and a patch of at most 99 (the Android version code is `X*10000 + Y*100 + Z`). The oldest app
+version a server serves is `apps/server/internal/mobileapp/min-app-version`.
 
 The `api` number of `release.json` comes from `api/VERSION`; raise it on each breaking change of the HTTP API.
 

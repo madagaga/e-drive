@@ -80,6 +80,7 @@ const en = {
   'importSkip.skip.product': '{product} is not imported',
 
   // API errors (the `code` of an error answer)
+  'apiError.app_unavailable': 'This server has no Android app to download.',
   'apiError.name_taken': 'An item with that name already exists.',
   'apiError.space_online': 'This space is online. Only an offline space can be removed.',
   'apiError.read_only': 'The space is read-only: nothing can be changed in it.',
@@ -216,6 +217,7 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'importSkip.skip.links': 'Liens et fichiers spéciaux',
   'importSkip.skip.product': '{product} n’est pas importé',
 
+  'apiError.app_unavailable': 'Ce serveur n’a pas d’application Android à télécharger.',
   'apiError.name_taken': 'Un élément portant ce nom existe déjà.',
   'apiError.space_online': 'Cet espace est en ligne. Seul un espace hors ligne peut être retiré.',
   'apiError.remote_gone': 'Ce partage n’est plus disponible.',

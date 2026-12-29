@@ -19,6 +19,7 @@ Name | Type | Description | Notes
 **lastScanAt** | [**DateTime**](DateTime.md) | Completion time of the last scan of the whole space. | 
 **scanInterval** | **String** | Period of the scheduled scan as a Go duration; `0s` means disabled. | 
 **createdAt** | [**DateTime**](DateTime.md) |  | 
+**capacity** | [**SpaceCapacity**](SpaceCapacity.md) |  | [optional] 
 
 [[Back to Model list]](../README.md#documentation-for-models) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to README]](../README.md)
 

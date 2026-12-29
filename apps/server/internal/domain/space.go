@@ -136,6 +136,12 @@ type SpaceUsage struct {
 // Total is the sum of the three figures.
 func (u SpaceUsage) Total() int64 { return u.Files + u.Versions + u.Trash }
 
+// Capacity is the size of the filesystem that holds a space, in bytes.
+type Capacity struct {
+	TotalBytes int64
+	FreeBytes  int64
+}
+
 // NodeStore persists the nodes of one space (per-space database).
 type NodeStore interface {
 	Root(ctx context.Context) (Node, error)

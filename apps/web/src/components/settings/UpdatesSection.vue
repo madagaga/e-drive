@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { getAndroidApp } from '../../api/app'
 import { describeError, getVersion } from '../../api/client'
 import { checkUpdates, getUpdates, revertBinary, updateBinary } from '../../api/updates'
 import { refreshInstanceStatus } from '../../composables/useInstanceStatus'
@@ -12,6 +13,8 @@ import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
 
 const { data, loading, error, reload } = useLoader(getUpdates)
+// The app this instance offers, independently of the releases; the line is left out when it cannot be read.
+const { data: app } = useLoader(() => getAndroidApp())
 
 const checking = ref(false)
 const checkError = ref<string | null>(null)
@@ -143,7 +146,10 @@ async function applyRevert(): Promise<void> {
               <template v-else>{{ t('updates.noInfo') }}</template>
             </span>
           </div>
-          <p class="muted">{{ t('updates.store') }}</p>
+          <p v-if="app" class="muted">
+            {{ app.available ? t('updates.mobileOffered', { version: app.version ?? '' }) : t('updates.mobileNone') }}
+            <a href="/install">{{ t('updates.mobileInstall') }}</a>
+          </p>
         </li>
       </ul>
 

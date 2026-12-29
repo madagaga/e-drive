@@ -28,6 +28,7 @@ export const t = defineMessages(
     'title.allSpaces': 'All spaces',
     'title.login': 'Sign in',
     'title.setup': 'Set up',
+    'title.install': 'Android app',
     'title.notFound': 'Page not found',
 
     // Shell and top bar
@@ -149,6 +150,7 @@ export const t = defineMessages(
     'title.allSpaces': 'Tous les espaces',
     'title.login': 'Connexion',
     'title.setup': 'Configuration',
+    'title.install': 'Application Android',
     'title.notFound': 'Page introuvable',
 
     'shell.skip': 'Aller au contenu',

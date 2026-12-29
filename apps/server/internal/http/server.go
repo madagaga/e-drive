@@ -66,6 +66,8 @@ type Deps struct {
 	FederationMaxUpload func() int64
 	// Licenses is the Markdown text of the third-party notices; optional: enables GET /api/licenses.
 	Licenses string
+	// App is the Android application shipped with the instance; optional: enables /api/app/android.
+	App MobileApp
 }
 
 // UploadsPath is where the tus upload handler is mounted.
@@ -92,6 +94,9 @@ func NewHandler(d Deps) nethttp.Handler {
 		})
 	}
 	d.registerAuth(mux)
+	if d.App != nil {
+		d.registerMobileApp(mux)
+	}
 	if d.Devices != nil {
 		d.registerDevices(mux)
 	}

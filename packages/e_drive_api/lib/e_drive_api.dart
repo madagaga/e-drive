@@ -14,6 +14,7 @@ export 'package:e_drive_api/src/api/default_api.dart';
 
 export 'package:e_drive_api/src/model/album.dart';
 export 'package:e_drive_api/src/model/album_view.dart';
+export 'package:e_drive_api/src/model/android_app.dart';
 export 'package:e_drive_api/src/model/auth_state.dart';
 export 'package:e_drive_api/src/model/browse_item.dart';
 export 'package:e_drive_api/src/model/browse_page.dart';
@@ -47,5 +48,6 @@ export 'package:e_drive_api/src/model/search_result.dart';
 export 'package:e_drive_api/src/model/share_link.dart';
 export 'package:e_drive_api/src/model/skipped_space.dart';
 export 'package:e_drive_api/src/model/space.dart';
+export 'package:e_drive_api/src/model/space_capacity.dart';
 export 'package:e_drive_api/src/model/version.dart';
 
