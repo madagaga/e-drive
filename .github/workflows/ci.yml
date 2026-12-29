@@ -199,9 +199,88 @@ jobs:
             exit 1
           fi
 
+  # The Android app embedded in the image of a release, signed with the release key. Tags only: the secrets are never
+  # given to a pull request, and main ("edge") images carry no app. Without the four secrets the release goes on
+  # without an app, with a warning: a debug-signed APK is never embedded.
+  apk:
+    name: Android app (signed APK)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.package.outputs.built }}
+    steps:
+      - uses: actions/checkout@v7
+      # versionCode = major*10000 + minor*100 + patch (0.4.0 -> 400): every upgrade is an increase.
+      - name: Version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]; then
+            echo "::error::tag $GITHUB_REF_NAME is not vX.Y.Z with minor and patch of at most 99" >&2
+            exit 1
+          fi
+          code=$((BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3]))
+          if [ "$code" -lt 1 ] || [ "$code" -gt 2100000000 ]; then
+            echo "::error::version $version gives the version code $code, out of the range of Android" >&2
+            exit 1
+          fi
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Release key
+        id: key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] ||
+             [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::warning title=No Android app in this release::The secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are not all set: the image is released without the APK."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/flutter-setup
+        if: steps.key.outputs.present == 'true'
+      - uses: ./.github/actions/android-apk
+        id: build
+        if: steps.key.outputs.present == 'true'
+        with:
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          build-name: ${{ steps.version.outputs.name }}
+          build-number: ${{ steps.version.outputs.code }}
+      - name: Package the app
+        id: package
+        if: steps.build.outputs.signed == 'release'
+        env:
+          APK: ${{ steps.build.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.name }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          mkdir android-app
+          install -m 0644 "$APK" android-app/e-drive.apk
+          jq -n --arg version "$VERSION" --argjson code "$CODE" \
+            --argjson size "$(stat -c %s android-app/e-drive.apk)" \
+            --arg sha256 "$(sha256sum android-app/e-drive.apk | cut -d' ' -f1)" \
+            '{version: $version, version_code: $code, size: $size, sha256: $sha256}' > android-app/app.json
+          cat android-app/app.json
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.package.outputs.built == 'true'
+        with:
+          name: edrive-android-app
+          path: android-app/
+          if-no-files-found: error
+          retention-days: 14
+
   image:
-    needs: [go, go-tools, web, openapi, security-go, security-web, notices]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [go, go-tools, web, openapi, security-go, security-web, notices, apk]
+    # apk is skipped on main: that must not skip the image (a failure or a cancellation still does).
+    if: ${{ !cancelled() && !failure() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -232,6 +311,13 @@ jobs:
       - name: Image version
         id: ver
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # Into the build context; without it the image has an empty app directory.
+      - name: Android app
+        if: needs.apk.outputs.built == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: edrive-android-app
+          path: deploy/app/android
       - name: Build and push multi-platform
         id: build
         uses: docker/build-push-action@v7
@@ -267,9 +353,10 @@ jobs:
   # Publishes the binaries the servers of an image install download to update themselves (see deploy/README.md,
   # "Updates"): edrive-linux-arm64, edrive-linux-amd64 and release.json, in a GitHub release named after the tag,
   # with an SPDX SBOM of each binary and THIRD_PARTY_NOTICES.md.
+  # The APK of the image is attached too, when there is one.
   # It runs after the image, because min_image may name the image of the same release.
   release:
-    needs: [image]
+    needs: [apk, image]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -307,11 +394,11 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Write release.json
         run: |
-          # min_image: oldest image the new binary runs on; min_app: oldest mobile app the server still serves;
+          # min_image: oldest image the new binary runs on; min_app: oldest mobile app the server still serves (the file
+          # the binary embeds);
           # api: the integer in api/VERSION, raised on each breaking change of the HTTP API.
           MIN_IMAGE="$(tr -d '[:space:]' < deploy/min-image-version)"
-          MIN_APP=0.0.0
-          if [ -f apps/mobile/min-app-version ]; then MIN_APP="$(tr -d '[:space:]' < apps/mobile/min-app-version)"; fi
+          MIN_APP="$(tr -d '[:space:]' < apps/server/internal/mobileapp/min-app-version)"
           API="$(tr -d '[:space:]' < api/VERSION)"
           ARM="$(sha256sum dist/edrive-linux-arm64 | cut -d' ' -f1)"
           AMD="$(sha256sum dist/edrive-linux-amd64 | cut -d' ' -f1)"
@@ -337,8 +424,18 @@ jobs:
           output-file: dist/edrive-linux-arm64.spdx.json
           upload-artifact: false
           upload-release-assets: false
+      - name: Android app
+        if: needs.apk.outputs.built == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: edrive-android-app
+          path: android-app
       - name: Create the release
         run: |
-          gh release create "$TAG" dist/edrive-linux-arm64 dist/edrive-linux-amd64 dist/release.json \
-            dist/edrive-linux-amd64.spdx.json dist/edrive-linux-arm64.spdx.json THIRD_PARTY_NOTICES.md \
-            --title "$TAG" --generate-notes --verify-tag
+          assets=(dist/edrive-linux-arm64 dist/edrive-linux-amd64 dist/release.json
+            dist/edrive-linux-amd64.spdx.json dist/edrive-linux-arm64.spdx.json THIRD_PARTY_NOTICES.md)
+          if [ -f android-app/e-drive.apk ]; then
+            cp android-app/e-drive.apk "dist/e-drive-android-${VERSION}.apk"
+            assets+=("dist/e-drive-android-${VERSION}.apk")
+          fi
+          gh release create "$TAG" "${assets[@]}" --title "$TAG" --generate-notes --verify-tag

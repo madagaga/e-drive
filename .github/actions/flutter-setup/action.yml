@@ -1,0 +1,30 @@
+name: Flutter setup
+description: Java, the pinned Flutter and the dependencies of the mobile app (apps/mobile).
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+    - uses: subosito/flutter-action@v2
+      with:
+        # Pinned here for every workflow: bump deliberately (and in apps/mobile: README.md, scripts/flutter-docker.sh).
+        flutter-version: "3.44.0"
+        channel: stable
+        cache: true
+
+    # The committed client holds the generator output only (see scripts/gen-api-dart.sh); the built_value part
+    # (*.g.dart) is built here, as on a developer machine.
+    - name: Build the generated API client
+      shell: bash
+      working-directory: packages/e_drive_api
+      run: |
+        flutter pub get
+        dart run build_runner build --delete-conflicting-outputs
+
+    - name: Dependencies
+      shell: bash
+      working-directory: apps/mobile
+      run: flutter pub get --enforce-lockfile
