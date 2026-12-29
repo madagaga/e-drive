@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -405,5 +407,86 @@ func TestDuplicatesSummaryReportsHashingPending(t *testing.T) {
 	}
 	if sum := d.core.Dedup.Summary(); sum.HashingPending != 3 {
 		t.Fatalf("summary = %+v", sum)
+	}
+}
+
+// The worker stops reading in the middle of a file while the user waits for something, then hashes it correctly.
+func TestHashingGivesWayToTheUser(t *testing.T) {
+	d := newDedupEnv(t)
+	data := make([]byte, 4<<20)
+	rand.New(rand.NewSource(9)).Read(data)
+	sp := d.space("docs", map[string]string{"big.bin": string(data)})
+	srv := d.server()
+	h := d.hasher(noPause)
+	const first = 1 << 20
+	var over atomic.Bool
+	reached := make(chan struct{})
+	var once sync.Once
+	h.SetBusy(func() bool {
+		if over.Load() || d.read.Load() < first {
+			return false
+		}
+		once.Do(func() { close(reached) })
+		return true
+	})
+	d.read.Store(0)
+	done := make(chan struct{})
+	go func() { defer close(done); h.HashAll(d.ctx) }()
+	select {
+	case <-reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not start")
+	}
+	at := d.read.Load()
+	time.Sleep(500 * time.Millisecond)
+	if n := d.read.Load(); n != at || n >= int64(len(data)) {
+		t.Fatalf("read %d then %d bytes of %d while busy", at, n, len(data))
+	}
+	over.Store(true)
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not go on")
+	}
+	if d.unhashed(sp) != 0 {
+		t.Fatal("the file has no hash")
+	}
+	if got := checkHashes(t, srv, blake3Hex(string(data))); len(got.Present) != 1 {
+		t.Fatalf("check = %+v", got)
+	}
+}
+
+func TestHashingStopsWhileWaitingWhenTheServerStops(t *testing.T) {
+	d := newDedupEnv(t)
+	d.space("docs", map[string]string{"a.txt": "a"})
+	h := d.hasher(noPause)
+	h.SetBusy(func() bool { return true })
+	ctx, cancel := context.WithTimeout(d.ctx, 300*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); h.HashAll(ctx) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting after the end of its context")
+	}
+}
+
+func TestTrashingIsAMutation(t *testing.T) {
+	var core *Core
+	var during bool
+	_, c, s, _ := scanned(t, WithTrashRename(func(oldpath, newpath string) error {
+		during = core.Spaces.Mutating()
+		return os.Rename(oldpath, newpath)
+	}))
+	core = c
+	if core.Spaces.Mutating() {
+		t.Fatal("mutating before")
+	}
+	if _, err := core.Spaces.Trash(context.Background(), s.ID, "f3.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if !during || core.Spaces.Mutating() {
+		t.Fatalf("mutating during=%v after=%v", during, core.Spaces.Mutating())
 	}
 }

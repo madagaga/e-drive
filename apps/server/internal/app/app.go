@@ -246,6 +246,7 @@ func Open(ctx context.Context, cfg config.Config, log *slog.Logger, opts ...Opti
 		st, err := spaceSvc.ScanStatus(ctx, id)
 		return err == nil && st.Running
 	})
+	hashSvc.SetBusy(spaceSvc.Mutating)
 	core := &Core{
 		Settings: set,
 		Text:     textSvc, Dedup: dedupSvc, Hasher: hashSvc,

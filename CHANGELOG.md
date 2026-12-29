@@ -5,6 +5,22 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-29
+
+Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update
+from Settings > System is enough to pair a phone, but keeps offering the 0.4.0 app.
+
+### Fixed
+
+- Pairing a phone failed with "The instance answered something unexpected" when e-drive is behind an https reverse proxy
+  that is not listed in `EDRIVE_TRUSTED_PROXIES`, as in the default Compose file. The QR code carried an `http` address,
+  which the proxy redirects. It now carries the address of your browser, and the app switches to `https` when the
+  instance redirects to it.
+- In the same case, the address of a new public link started with `http` instead of `https`.
+- Moving a big file to the trash could take twice as long as before while the server was computing the content hashes of
+  your files, which it does for the whole library after the update to 0.4.0. That work now pauses, even in the middle
+  of a file, while you move, delete or restore something.
+
 ## [0.4.0] - 2026-12-29
 
 **Pull the new image** (`docker compose pull && docker compose up -d`): it carries the Android app. The binary-only

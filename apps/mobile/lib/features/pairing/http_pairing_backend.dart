@@ -29,10 +29,32 @@ class HttpPairingBackend implements PairingBackend {
 
   @override
   Future<InstanceInfo> info(Uri baseUrl) => _with(baseUrl, (api) async {
-    final data = (await api.getVersion()).data;
+    final response = await api.getVersion();
+    final data = response.data;
     if (data == null) throw const ApiFailure(ApiFailureKind.server);
-    return InstanceInfo(version: data.version);
+    return InstanceInfo(
+      version: data.version,
+      secureBaseUrl: secureBaseUrl(baseUrl, response.realUri),
+    );
   });
+
+  /// The https address behind [asked] when `GET /api/version` ended at [answered] after a redirect; null when nothing
+  /// changes. Only an upgrade on the same host counts: a redirect must not send the code to another machine.
+  static Uri? secureBaseUrl(Uri asked, Uri answered) {
+    const path = '/api/version';
+    if (asked.scheme != 'http' ||
+        answered.scheme != 'https' ||
+        answered.host != asked.host ||
+        !answered.path.endsWith(path)) {
+      return null;
+    }
+    return Uri(
+      scheme: 'https',
+      host: answered.host,
+      port: answered.hasPort ? answered.port : null,
+      path: answered.path.substring(0, answered.path.length - path.length),
+    );
+  }
 
   @override
   Future<String> claim(

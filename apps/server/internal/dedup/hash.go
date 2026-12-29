@@ -34,7 +34,13 @@ func ContentHash(ctx context.Context, drv storage.Driver, p string, size int64) 
 }
 
 // ContentSum is ContentHash as the raw 32 bytes.
-func ContentSum(ctx context.Context, drv storage.Driver, p string, size int64) (sum [32]byte, err error) {
+func ContentSum(ctx context.Context, drv storage.Driver, p string, size int64) ([32]byte, error) {
+	return ContentSumPaced(ctx, drv, p, size, func(ctx context.Context) error { return ctx.Err() })
+}
+
+// ContentSumPaced is ContentSum for background work: wait is called before every read (128 KiB) and may block to
+// leave the disk to something more urgent. It must return the error of ctx once it is done.
+func ContentSumPaced(ctx context.Context, drv storage.Driver, p string, size int64, wait func(context.Context) error) (sum [32]byte, err error) {
 	rc, err := drv.OpenRange(ctx, p, 0, -1)
 	if err != nil {
 		return sum, err
@@ -46,7 +52,7 @@ func ContentSum(ctx context.Context, drv storage.Driver, p string, size int64) (
 	buf := *bp
 	var total int64
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := wait(ctx); err != nil {
 			return sum, err
 		}
 		n, err := rc.Read(buf)
