@@ -167,7 +167,8 @@ class UploadsController extends ChangeNotifier {
         : running
         ? UploadsState.running
         : (last?.problem == RunProblem.noAccess ||
-              last?.problem == RunProblem.noDestination)
+              last?.problem == RunProblem.noDestination ||
+              last?.problem == RunProblem.toSortClosed)
         ? UploadsState.problem
         : pend > 0
         ? (scheduled ? UploadsState.waiting : UploadsState.ready)

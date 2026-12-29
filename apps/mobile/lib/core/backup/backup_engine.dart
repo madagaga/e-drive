@@ -24,6 +24,9 @@ enum RunProblem {
   /// A folder is enabled but no space is chosen for it.
   noDestination,
 
+  /// The receiving folder ("To sort") is off or its space is not available: its files wait.
+  toSortClosed,
+
   /// Network down, server unreachable or overloaded: the next run continues.
   offline,
 }
@@ -70,6 +73,8 @@ class _Revoked implements Exception {}
 class _Offline implements Exception {}
 
 class _Cancelled implements Exception {}
+
+class _ToSortClosed implements Exception {}
 
 /// Scan the selected folders, hash what is new, ask the server what it already has, upload the rest with tus.
 ///
@@ -118,6 +123,9 @@ class BackupEngine {
   int _uploaded = 0, _duplicates = 0, _failed = 0;
   bool Function() _cancelled = () => false;
 
+  /// The instance refused a file for the receiving folder: no other one is tried in this run.
+  bool _toSortClosed = false;
+
   /// Whether a run is in progress (in any isolate), judged by its lease.
   static Future<bool> isRunning(BackupStore store, DateTime now) async {
     final raw = await store.getKv(leaseKey);
@@ -135,6 +143,7 @@ class BackupEngine {
     _cancelled = isCancelled ?? () => false;
     _uploaded = _duplicates = _failed = 0;
     _ensured.clear();
+    _toSortClosed = false;
 
     await store.setKv(leaseKey, '$_now');
     final beat = Timer.periodic(
@@ -215,14 +224,15 @@ class BackupEngine {
       if (fresh.isEmpty) break;
       await _handle(fresh.take(batchSize).toList());
     }
-    return problem;
+    return _toSortClosed ? RunProblem.toSortClosed : problem;
   }
 
   bool _eligible(BackupEntry e) {
     final b = _settings.buckets[e.bucketId];
     if (b == null || !b.enabled) return false;
     if (e.isVideo && !_settings.includeVideos) return false;
-    if (_settings.destinationFor(e.bucketId) == null) return false;
+    final dest = _settings.destinationFor(e.bucketId);
+    if (dest == null || (dest.isToSort && _toSortClosed)) return false;
     return e.status != FileStatus.failed || e.attempts < maxAttempts;
   }
 
@@ -363,7 +373,7 @@ class BackupEngine {
       return;
     }
     final dest = _settings.destinationFor(e.bucketId);
-    if (dest == null) return;
+    if (dest == null || (dest.isToSort && _toSortClosed)) return;
     final file = await _open(e);
     if (file == null) {
       await store.put(_stamped(e, FileStatus.skipped, error: 'missing'));
@@ -388,6 +398,11 @@ class BackupEngine {
       } on TransferRestart {
         e = e.copyWith(clearUpload: true);
         await store.put(e);
+      } on _ToSortClosed {
+        // Not the fault of the file: it keeps its attempts and goes with a later run.
+        _toSortClosed = true;
+        await store.put(_stamped(e, FileStatus.queued));
+        return;
       } on ApiFailure catch (f) {
         final c = _classify(f);
         if (c is _Offline) {
@@ -438,9 +453,9 @@ class BackupEngine {
     bool restarted = false,
   }) async {
     final key = '${dest.spaceId}|${dest.path}';
-    if (_ensured.add(key)) {
+    if (!dest.isToSort && _ensured.add(key)) {
       try {
-        await remote.ensureFolder(dest.spaceId, dest.path);
+        await remote.ensureFolder(dest.spaceId!, dest.path!);
       } catch (_) {
         _ensured.remove(key);
         rethrow;
@@ -455,12 +470,7 @@ class BackupEngine {
       resumeUrl: e.uploadUrl,
       restarted: restarted,
       checkCancelled: _checkCancelled,
-      create: () => remote.createUpload(
-        spaceId: dest.spaceId,
-        parentPath: dest.path,
-        filename: e.title,
-        size: e.size,
-      ),
+      create: () => _create(e, dest),
       save: (url, offset) async {
         cur = _stamped(
           cur,
@@ -477,6 +487,23 @@ class BackupEngine {
     await store.put(done);
     _uploaded++;
     return done;
+  }
+
+  Future<String> _create(BackupEntry e, Destination dest) async {
+    try {
+      return await remote.createUpload(
+        spaceId: dest.spaceId,
+        parentPath: dest.path,
+        filename: e.title,
+        size: e.size,
+      );
+    } on ApiFailure catch (f) {
+      // 409 can also be about this file only: ask the instance about the receiving folder itself.
+      if (dest.isToSort && f.statusCode == 409 && !await remote.toSortReady()) {
+        throw _ToSortClosed();
+      }
+      rethrow;
+    }
   }
 
   Future<void> _report(String current) async {

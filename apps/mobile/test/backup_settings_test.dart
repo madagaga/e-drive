@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:edrive/core/backup/backup_models.dart';
 import 'package:edrive/core/backup/backup_settings.dart';
 import 'package:edrive/core/backup/backup_store.dart';
@@ -124,5 +126,26 @@ void main() {
     expect((await store.entry('unhashed'))!.status, FileStatus.discovered);
     expect((await store.entry('hashed'))!.attempts, 0);
     expect((await store.entry('hashed'))!.error, isNull);
+  });
+
+  test('"To sort" survives a save, and older settings do not have it', () {
+    const s = BackupSettings(
+      defaultToSort: true,
+      buckets: {'cam': BucketSetting(name: 'Camera', toSort: true)},
+    );
+    final back = BackupSettings.fromJson(
+      (jsonDecode(jsonEncode(s.toJson())) as Map).cast<String, dynamic>(),
+    );
+    expect(back.defaultToSort, isTrue);
+    expect(back.destinationFor('cam'), const Destination.toSort());
+
+    final old = BackupSettings.fromJson({
+      'default_space_id': 'sp1',
+      'buckets': {
+        'cam': {'name': 'Camera', 'enabled': true},
+      },
+    });
+    expect(old.defaultToSort, isFalse);
+    expect(old.destinationFor('cam')!.spaceId, 'sp1');
   });
 }
