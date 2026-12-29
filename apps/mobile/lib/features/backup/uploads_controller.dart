@@ -14,6 +14,25 @@ import '../../core/share/share_services.dart';
 
 enum UploadsState { off, running, waiting, ready, idle, problem }
 
+/// What a waiting backup waits for. [retry]: its conditions are met, WorkManager is waiting out a backoff.
+enum WaitReason { firstRun, network, wifi, charger, wifiAndCharger, retry }
+
+WaitReason waitReason(
+  BackupSettings s,
+  DeviceConditions? now, {
+  required bool firstRun,
+}) {
+  // Unknown conditions: go by the settings.
+  final wifi = s.wifiOnly && !(now?.unmetered ?? false);
+  final charger = s.chargingOnly && !(now?.charging ?? false);
+  if (wifi && charger) return WaitReason.wifiAndCharger;
+  if (wifi) return WaitReason.wifi;
+  if (charger) return WaitReason.charger;
+  if (now != null && !now.connected) return WaitReason.network;
+  if (firstRun) return WaitReason.firstRun;
+  return now == null ? WaitReason.network : WaitReason.retry;
+}
+
 class LastRun {
   const LastRun({
     required this.at,
@@ -63,6 +82,7 @@ class UploadsController extends ChangeNotifier {
   /// The file being read and hashed right now.
   String? currentId;
   LastRun? lastRun;
+  DeviceConditions? conditions;
   Timer? _timer;
   bool _disposed = false;
   String? _scannedFor;
@@ -129,6 +149,7 @@ class UploadsController extends ChangeNotifier {
     final last = _parseLastRun(
       await _services.store.getKv(BackupEngine.lastRunKey),
     );
+    final now = await _services.platform.conditions();
     final shared = await shareServices?.store.all() ?? const <ShareItem>[];
     if (_disposed) return;
     shares = shared.reversed.toList();
@@ -139,6 +160,7 @@ class UploadsController extends ChangeNotifier {
     recentDuplicates = dups;
     currentId = cur;
     lastRun = last;
+    conditions = now;
     final pend = pending;
     state = !s.enabled
         ? UploadsState.off

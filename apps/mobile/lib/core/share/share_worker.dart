@@ -42,7 +42,7 @@ Future<bool> _run() async {
   try {
     await notifications.initialize(
       const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_notification'),
       ),
     );
     notificationsReady = true;
@@ -70,7 +70,7 @@ Future<bool> _run() async {
               showProgress: true,
               maxProgress: p.total,
               progress: p.done,
-              icon: '@mipmap/ic_launcher',
+              icon: 'ic_notification',
             ),
           ),
         )

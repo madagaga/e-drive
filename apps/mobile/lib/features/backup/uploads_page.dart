@@ -96,15 +96,18 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
         if (_c.lastRun?.problem == RunProblem.offline) {
           return l10n.uploadsProblemOffline;
         }
-        if (_c.lastRun == null && !s.wifiOnly && !s.chargingOnly) {
-          return l10n.uploadsStateFirstRun;
-        }
-        if (s.wifiOnly && s.chargingOnly) {
-          return l10n.uploadsStateWaitingWifiCharging;
-        }
-        if (s.wifiOnly) return l10n.uploadsStateWaitingWifi;
-        if (s.chargingOnly) return l10n.uploadsStateWaitingCharging;
-        return l10n.uploadsStateWaiting;
+        return switch (waitReason(
+          s,
+          _c.conditions,
+          firstRun: _c.lastRun == null,
+        )) {
+          WaitReason.firstRun => l10n.uploadsStateFirstRun,
+          WaitReason.network => l10n.uploadsStateWaiting,
+          WaitReason.wifi => l10n.uploadsStateWaitingWifi,
+          WaitReason.charger => l10n.uploadsStateWaitingCharging,
+          WaitReason.wifiAndCharger => l10n.uploadsStateWaitingWifiCharging,
+          WaitReason.retry => l10n.uploadsStateRetrying,
+        };
     }
   }
 

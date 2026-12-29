@@ -28,6 +28,12 @@ class DiskCache {
 
   int get totalBytes => _total;
 
+  /// Size of what is on disk.
+  Future<int> size() async {
+    await _open();
+    return _total;
+  }
+
   static String _name(String key) => md5.string(key).hex();
 
   Future<void> _open() => _opening ??= () async {
@@ -122,6 +128,10 @@ abstract interface class ThumbnailSource {
   /// The picture if it is known to be on disk already, to avoid a flash of the placeholder.
   ImageProvider? peek(FileItem item, {bool large = false});
 
+  /// Bytes the thumbnails take on the phone, and their removal.
+  Future<int> cacheSize();
+  Future<void> clearCache();
+
   void dispose();
 }
 
@@ -134,6 +144,12 @@ class NoThumbnails implements ThumbnailSource {
 
   @override
   ImageProvider? peek(FileItem item, {bool large = false}) => null;
+
+  @override
+  Future<int> cacheSize() async => 0;
+
+  @override
+  Future<void> clearCache() async {}
 
   @override
   void dispose() {}
@@ -185,6 +201,16 @@ class ThumbnailLoader implements ThumbnailSource {
     item.thumbKey ?? item.date.millisecondsSinceEpoch,
     large,
   ]);
+
+  @override
+  Future<int> cacheSize() => _cache.size();
+
+  @override
+  Future<void> clearCache() async {
+    _known.clear();
+    _none.clear();
+    await _cache.clear();
+  }
 
   @override
   ImageProvider? peek(FileItem item, {bool large = false}) {

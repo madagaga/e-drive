@@ -788,4 +788,161 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get uploadsShareRemove => 'Retirer';
+
+  @override
+  String get uploadsStateRetrying => 'Nouvel essai sous peu';
+
+  @override
+  String spaceFree(String free, String total) {
+    return '$free libres sur $total';
+  }
+
+  @override
+  String get accountConnected => 'Connecté';
+
+  @override
+  String get accountUnreachable => 'Injoignable';
+
+  @override
+  String get accountChecking => 'Vérification…';
+
+  @override
+  String get accountApp => 'Application';
+
+  @override
+  String get accountSecurity => 'Sécurité';
+
+  @override
+  String get accountAbout => 'Version et mises à jour';
+
+  @override
+  String get accountAppearance => 'Apparence';
+
+  @override
+  String get themeSystem => 'Comme le téléphone';
+
+  @override
+  String get themeLight => 'Clair';
+
+  @override
+  String get themeDark => 'Sombre';
+
+  @override
+  String get accountCache => 'Cache des miniatures';
+
+  @override
+  String get accountClear => 'Vider';
+
+  @override
+  String get accountNotifications => 'Notifications';
+
+  @override
+  String get accountNotificationsHint =>
+      'Ouvre les réglages de notification du téléphone';
+
+  @override
+  String get accountLock => 'Verrouillage de l\'application';
+
+  @override
+  String get accountLockHint =>
+      'Empreinte, visage ou verrouillage de l\'écran pour ouvrir l\'application, sans aperçu ni capture d\'écran. Cela protège seulement l\'accès à l\'application : rien n\'est chiffré, ni sur le téléphone ni sur l\'instance.';
+
+  @override
+  String accountVersion(String version) {
+    return 'e-drive $version';
+  }
+
+  @override
+  String get accountLicences => 'Licences open source';
+
+  @override
+  String get lockTitle => 'e-drive est verrouillé';
+
+  @override
+  String get lockUnlock => 'Déverrouiller';
+
+  @override
+  String get lockReason => 'Déverrouiller e-drive';
+
+  @override
+  String get lockEnableReason => 'Activer le verrouillage de l\'application';
+
+  @override
+  String get lockDisableReason =>
+      'Désactiver le verrouillage de l\'application';
+
+  @override
+  String get lockNeedsScreenLock =>
+      'Définissez d\'abord un verrouillage de l\'écran sur le téléphone.';
+
+  @override
+  String get lockGoneTitle => 'Ce téléphone n\'a plus de verrouillage d\'écran';
+
+  @override
+  String get lockGoneBody =>
+      'Le verrouillage de l\'application s\'appuie dessus, il va donc être désactivé. Redéfinissez un verrouillage d\'écran, puis réactivez celui de l\'application dans Compte.';
+
+  @override
+  String get lockContinue => 'Désactiver et continuer';
+
+  @override
+  String get updateTitle => 'Mise à jour';
+
+  @override
+  String updateTo(String version) {
+    return 'Mettre à jour vers $version';
+  }
+
+  @override
+  String updateExplain(String version, String size) {
+    return 'La version $version ($size) est téléchargée depuis votre instance, puis Android vous demande de l\'installer.';
+  }
+
+  @override
+  String get updateStart => 'Télécharger et installer';
+
+  @override
+  String get updateAllow =>
+      'Autorisez e-drive à installer des applications dans les réglages du téléphone, puis revenez.';
+
+  @override
+  String get updateNone =>
+      'Votre instance n\'a pas de version plus récente à proposer. Adressez-vous à la personne qui la gère.';
+
+  @override
+  String get updateNoSpace => 'Pas assez de place sur le téléphone.';
+
+  @override
+  String get updateNetwork =>
+      'Le téléchargement a échoué. Vérifiez la connexion.';
+
+  @override
+  String get updateCorrupted =>
+      'Le fichier téléchargé n\'est pas celui que votre instance a annoncé. Il a été supprimé.';
+
+  @override
+  String get updateWrongPackage =>
+      'Le fichier téléchargé n\'est pas e-drive. Il a été supprimé.';
+
+  @override
+  String get updateWrongSignature =>
+      'Cette mise à jour est signée avec une autre clé que l\'application installée : Android ne peut pas l\'installer par-dessus. Désinstallez e-drive, installez la nouvelle version, puis associez de nouveau le téléphone.';
+
+  @override
+  String get updateNotNewer =>
+      'L\'application téléchargée n\'est pas plus récente que celle installée.';
+
+  @override
+  String get updateUnreadable => 'Impossible d\'ouvrir la mise à jour.';
+
+  @override
+  String get tooOldTitle => 'Mise à jour nécessaire';
+
+  @override
+  String tooOldBody(String installed, String minimum) {
+    return 'Cette application ($installed) est trop ancienne pour votre instance, qui demande la version $minimum ou plus récente. La sauvegarde des photos conserve sa file d\'attente.';
+  }
+
+  @override
+  String get tooOldCheckAgain => 'Vérifier à nouveau';
 }

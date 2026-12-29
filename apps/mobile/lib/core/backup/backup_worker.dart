@@ -102,7 +102,7 @@ Future<bool> _runBackupOnce() async {
   try {
     await notifications.initialize(
       const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+        android: AndroidInitializationSettings('ic_notification'),
       ),
     );
     notificationsReady = true;
@@ -134,7 +134,7 @@ Future<bool> _runBackupOnce() async {
               showProgress: true,
               maxProgress: p.total,
               progress: p.done.clamp(0, p.total),
-              icon: '@mipmap/ic_launcher',
+              icon: 'ic_notification',
             ),
           ),
         )

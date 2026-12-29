@@ -65,6 +65,9 @@ kotlin {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Both already in the app through local_auth: FileProvider for the update, AppCompat for the themes.
+    implementation("androidx.core:core:1.18.0")
+    implementation("androidx.appcompat:appcompat:1.7.1")
 }
 
 flutter {

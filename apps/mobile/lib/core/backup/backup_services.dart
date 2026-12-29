@@ -1,10 +1,25 @@
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../device_platform.dart';
 import 'backup_remote.dart';
 import 'backup_scheduler.dart';
 import 'backup_settings.dart';
 import 'backup_store.dart';
 import 'media_source.dart';
+
+/// What the network and the charger are doing now.
+class DeviceConditions {
+  const DeviceConditions({
+    required this.connected,
+    required this.unmetered,
+    required this.charging,
+  });
+
+  final bool connected;
+  final bool unmetered;
+  final bool charging;
+}
 
 /// Permissions and system settings the backup depends on, apart from the media library.
 abstract interface class BackupPlatform {
@@ -17,6 +32,9 @@ abstract interface class BackupPlatform {
 
   /// Opens the system dialog that exempts the app from battery optimisation.
   Future<void> requestBatteryUnrestricted();
+
+  /// Null when the phone cannot tell.
+  Future<DeviceConditions?> conditions();
 }
 
 class PermissionHandlerPlatform implements BackupPlatform {
@@ -35,6 +53,21 @@ class PermissionHandlerPlatform implements BackupPlatform {
   Future<void> requestBatteryUnrestricted() async {
     final status = await Permission.ignoreBatteryOptimizations.request();
     if (!status.isGranted) await openAppSettings();
+  }
+
+  @override
+  Future<DeviceConditions?> conditions() async {
+    try {
+      final m = await kAppChannel.invokeMapMethod<String, bool>('conditions');
+      if (m == null) return null;
+      return DeviceConditions(
+        connected: m['connected'] ?? false,
+        unmetered: m['unmetered'] ?? false,
+        charging: m['charging'] ?? false,
+      );
+    } on MissingPluginException {
+      return null;
+    }
   }
 }
 

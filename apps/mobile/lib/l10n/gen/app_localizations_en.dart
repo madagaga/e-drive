@@ -783,4 +783,158 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get uploadsShareRemove => 'Remove';
+
+  @override
+  String get uploadsStateRetrying => 'Will try again shortly';
+
+  @override
+  String spaceFree(String free, String total) {
+    return '$free free of $total';
+  }
+
+  @override
+  String get accountConnected => 'Connected';
+
+  @override
+  String get accountUnreachable => 'Unreachable';
+
+  @override
+  String get accountChecking => 'Checking…';
+
+  @override
+  String get accountApp => 'App';
+
+  @override
+  String get accountSecurity => 'Security';
+
+  @override
+  String get accountAbout => 'Version and updates';
+
+  @override
+  String get accountAppearance => 'Appearance';
+
+  @override
+  String get themeSystem => 'Same as the phone';
+
+  @override
+  String get themeLight => 'Light';
+
+  @override
+  String get themeDark => 'Dark';
+
+  @override
+  String get accountCache => 'Thumbnail cache';
+
+  @override
+  String get accountClear => 'Clear';
+
+  @override
+  String get accountNotifications => 'Notifications';
+
+  @override
+  String get accountNotificationsHint =>
+      'Opens the notification settings of the phone';
+
+  @override
+  String get accountLock => 'App lock';
+
+  @override
+  String get accountLockHint =>
+      'Fingerprint, face or screen lock to open the app, with no preview or screenshot of it. It protects access to the app only: it encrypts nothing, on the phone or on the instance.';
+
+  @override
+  String accountVersion(String version) {
+    return 'e-drive $version';
+  }
+
+  @override
+  String get accountLicences => 'Open-source licences';
+
+  @override
+  String get lockTitle => 'e-drive is locked';
+
+  @override
+  String get lockUnlock => 'Unlock';
+
+  @override
+  String get lockReason => 'Unlock e-drive';
+
+  @override
+  String get lockEnableReason => 'Turn on the app lock';
+
+  @override
+  String get lockDisableReason => 'Turn off the app lock';
+
+  @override
+  String get lockNeedsScreenLock => 'Set a screen lock on the phone first.';
+
+  @override
+  String get lockGoneTitle => 'This phone has no screen lock any more';
+
+  @override
+  String get lockGoneBody =>
+      'The app lock relies on it, so it will be turned off. Set a screen lock again, then turn the app lock back on in Account.';
+
+  @override
+  String get lockContinue => 'Turn off and continue';
+
+  @override
+  String get updateTitle => 'Update';
+
+  @override
+  String updateTo(String version) {
+    return 'Update to $version';
+  }
+
+  @override
+  String updateExplain(String version, String size) {
+    return 'Version $version ($size) is downloaded from your instance, then Android asks you to install it.';
+  }
+
+  @override
+  String get updateStart => 'Download and install';
+
+  @override
+  String get updateAllow =>
+      'Allow e-drive to install apps in the phone settings, then come back.';
+
+  @override
+  String get updateNone =>
+      'Your instance has no newer app to offer. Ask whoever runs it.';
+
+  @override
+  String get updateNoSpace => 'Not enough free space on the phone.';
+
+  @override
+  String get updateNetwork => 'The download failed. Check the connection.';
+
+  @override
+  String get updateCorrupted =>
+      'The downloaded file is not the one your instance announced. It was deleted.';
+
+  @override
+  String get updateWrongPackage =>
+      'The downloaded file is not e-drive. It was deleted.';
+
+  @override
+  String get updateWrongSignature =>
+      'This update is signed with another key than the installed app, so Android cannot install it over it. Uninstall e-drive, install the new version, then pair the phone again.';
+
+  @override
+  String get updateNotNewer =>
+      'The downloaded app is not newer than the installed one.';
+
+  @override
+  String get updateUnreadable => 'The update could not be opened.';
+
+  @override
+  String get tooOldTitle => 'Update needed';
+
+  @override
+  String tooOldBody(String installed, String minimum) {
+    return 'This app ($installed) is too old for your instance, which needs $minimum or later. The photo backup keeps its queue.';
+  }
+
+  @override
+  String get tooOldCheckAgain => 'Check again';
 }

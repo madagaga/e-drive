@@ -10,7 +10,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -26,8 +26,12 @@ import java.util.concurrent.Executors
  *
  * Also receives the files other apps share (ACTION_SEND): they are offered to Dart once, and copied into private storage
  * when the user confirms, while the temporary access to them lasts.
+ *
+ * A fragment activity because the biometric prompt (local_auth) needs one. What else the app asks the phone is in
+ * [DeviceChannel].
  */
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
+    private val device by lazy { DeviceChannel(this) }
     private val io = Executors.newSingleThreadExecutor()
     private val open = HashMap<String, Pair<Uri, OutputStream>>()
     private var pendingPick: MethodChannel.Result? = null
@@ -50,6 +54,12 @@ class MainActivity : FlutterActivity() {
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!launchShareDone && !fromHistory && isShare(intent)) incoming = intent
         super.onCreate(savedInstanceState)
+        device.onCreate()
+    }
+
+    override fun onStop() {
+        device.onStop()
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -69,6 +79,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.madagaga.edrive/files")
             .setMethodCallHandler(::onCall)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.madagaga.edrive/app")
+            .setMethodCallHandler(device::onCall)
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.madagaga.edrive/share")
             .also { it.setMethodCallHandler(::onShareCall) }
     }
@@ -285,6 +297,10 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == DeviceChannel.INSTALL) {
+            device.onInstallerClosed()
+            return
+        }
         if (requestCode != PICK) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)

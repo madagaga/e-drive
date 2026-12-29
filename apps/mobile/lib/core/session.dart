@@ -43,6 +43,16 @@ class Session extends ChangeNotifier {
   Credentials? get credentials => _credentials;
   ApiClient? get client => _client;
 
+  /// Whether the last [verify] reached the instance; null before the first answer.
+  bool? get reachable => _reachable;
+  bool? _reachable;
+
+  void _setReachable(bool value, ApiClient client) {
+    if (_reachable == value || !identical(client, _client)) return;
+    _reachable = value;
+    notifyListeners();
+  }
+
   /// Reads the stored credentials, then checks in the background that the token is still accepted.
   Future<void> start() async {
     Credentials? c;
@@ -67,11 +77,13 @@ class Session extends ChangeNotifier {
     if (client == null) return;
     try {
       final state = (await client.defaultApi.getAuthState()).data;
+      _setReachable(true, client);
       if (state != null && !state.authenticated && identical(client, _client)) {
         await _revoked();
       }
     } catch (e) {
       final failure = ApiFailure.from(e);
+      _setReachable(failure.kind != ApiFailureKind.network, client);
       if (failure.kind == ApiFailureKind.unauthorized &&
           identical(client, _client)) {
         await _revoked();
@@ -108,6 +120,7 @@ class Session extends ChangeNotifier {
 
   void _enter(Credentials c) {
     _client?.close();
+    _reachable = null;
     _credentials = c;
     _client = _clientFactory(c, () => _revoked());
     _phase = SessionPhase.paired;
