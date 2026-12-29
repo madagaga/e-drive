@@ -10,6 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update
 from Settings > System is enough to pair a phone, but keeps offering the 0.4.0 app.
 
+### Added
+
+- The photo backup of the Android app can send files to "To sort": as the default destination, or for one folder of the
+  phone only. If "To sort" is off on the instance, the files wait and the app says why.
+
 ### Fixed
 
 - Pairing a phone failed with "The instance answered something unexpected" when e-drive is behind an https reverse proxy
