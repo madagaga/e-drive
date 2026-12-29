@@ -705,7 +705,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get shareAutomaticHint =>
-      '« À trier » si votre instance l\'a activé, sinon l\'espace par défaut de la sauvegarde.';
+      '« À ranger » si votre instance l\'a activé, sinon l\'espace par défaut de la sauvegarde.';
 
   @override
   String get shareLooking => 'Recherche de la destination…';
