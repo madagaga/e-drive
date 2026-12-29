@@ -17,6 +17,12 @@ class FakeBackend implements PairingBackend {
   FakeBackend({this.version = '1.2.3'});
 
   final String version;
+
+  /// The https address the instance redirected to, if any.
+  Uri? secureBaseUrl;
+
+  /// The address of each claim and poll.
+  final List<Uri> urls = [];
   Object? infoError;
 
   /// When set, info waits for it (to look at the connecting state).
@@ -37,7 +43,7 @@ class FakeBackend implements PairingBackend {
     calls.add('info');
     await infoGate?.future;
     if (infoError != null) throw infoError!;
-    return InstanceInfo(version: version);
+    return InstanceInfo(version: version, secureBaseUrl: secureBaseUrl);
   }
 
   @override
@@ -48,6 +54,7 @@ class FakeBackend implements PairingBackend {
     required String platform,
   }) async {
     calls.add('claim');
+    urls.add(baseUrl);
     claimedCode = code;
     claimedName = deviceName;
     claimedPlatform = platform;
@@ -58,6 +65,7 @@ class FakeBackend implements PairingBackend {
   @override
   Future<PollResult> poll(Uri baseUrl, String pollToken) async {
     calls.add('poll');
+    urls.add(baseUrl);
     if (pollScript.isEmpty) {
       throw StateError('poll called more often than scripted');
     }

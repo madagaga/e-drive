@@ -6,8 +6,12 @@ import 'pairing_link.dart';
 
 /// What the phone learns from `GET /api/version` before it claims the code.
 class InstanceInfo {
-  const InstanceInfo({required this.version});
+  const InstanceInfo({required this.version, this.secureBaseUrl});
   final String version;
+
+  /// Set when the instance redirected `http` to `https`: the address to use from then on. Redirects are only followed
+  /// for GET, so the POST requests that come next would fail on the first address.
+  final Uri? secureBaseUrl;
 }
 
 /// Answer of `POST /api/devices/pair/poll`.
@@ -139,17 +143,17 @@ class PairingFlow {
   }
 
   Future<void> _drive(
-    PairingLink link,
+    PairingLink scanned,
     String deviceName,
     void Function(PairingState) emit,
     bool Function() cancelled,
   ) async {
-    emit(PairingConnecting(link));
+    emit(PairingConnecting(scanned));
 
     final InstanceInfo info;
     final String pollToken;
     try {
-      info = await _backend.info(link.baseUrl);
+      info = await _backend.info(scanned.baseUrl);
     } on ApiFailure catch (e) {
       // Not reachable, or not an e-drive instance (no /api/version): the code is not even tried.
       emit(
@@ -162,6 +166,10 @@ class PairingFlow {
       return;
     }
     if (cancelled()) return;
+    final link = PairingLink(
+      baseUrl: info.secureBaseUrl ?? scanned.baseUrl,
+      code: scanned.code,
+    );
     try {
       pollToken = await _backend.claim(
         link.baseUrl,

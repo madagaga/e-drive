@@ -188,6 +188,29 @@ void main() {
       );
     });
 
+    test('an http address redirected to https is upgraded, same host only', () {
+      Uri? upgrade(String asked, String answered) =>
+          HttpPairingBackend.secureBaseUrl(
+            Uri.parse(asked),
+            Uri.parse(answered),
+          );
+      expect(
+        upgrade(
+          'http://drive.example.com',
+          'https://drive.example.com/api/version',
+        ),
+        Uri.parse('https://drive.example.com'),
+      );
+      expect(
+        upgrade('http://nas:8080/drive', 'https://nas:8443/drive/api/version'),
+        Uri.parse('https://nas:8443/drive'),
+      );
+      expect(upgrade('http://nas', 'http://nas/api/version'), isNull);
+      expect(upgrade('https://nas', 'https://nas/api/version'), isNull);
+      expect(upgrade('http://nas', 'https://other/api/version'), isNull);
+      expect(upgrade('http://nas', 'https://nas/login'), isNull);
+    });
+
     test('maps every poll state', () async {
       for (final s in PollState.values) {
         final adapter = FakeAdapter({

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	nethttp "net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -105,7 +106,22 @@ func (d Deps) publicBase(r *nethttp.Request) string {
 			scheme = p
 		}
 	}
+	if scheme == "http" && d.browserUsesHTTPS(r) {
+		scheme = "https"
+	}
 	return scheme + "://" + d.requestHost(r)
+}
+
+// browserUsesHTTPS reports whether the page that sent r was loaded over https from this host. It covers a reverse proxy
+// that is not listed in EDRIVE_TRUSTED_PROXIES (the default): its X-Forwarded-Proto is ignored, but an address in http
+// would be redirected by the proxy, which breaks the POST requests of the mobile app. It only ever upgrades the scheme.
+func (d Deps) browserUsesHTTPS(r *nethttp.Request) bool {
+	from := r.Header.Get("Origin")
+	if from == "" { // not sent with a same-origin GET
+		from = r.Header.Get("Referer")
+	}
+	u, err := url.Parse(from)
+	return err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, d.requestHost(r))
 }
 
 func (d Deps) withToken(r *nethttp.Request, v links.View, token string) linkJSON {

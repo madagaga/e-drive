@@ -53,6 +53,22 @@ void main() {
       },
     );
 
+    test('an instance that redirects to https is used in https', () async {
+      final https = Uri.parse('https://nas.local');
+      final backend = FakeBackend()
+        ..secureBaseUrl = https
+        ..pollScript.addAll([
+          claimedPoll,
+          const PollResult(PollState.approved, token: 't', deviceId: 'd'),
+        ]);
+
+      final states = await run(backend);
+
+      expect(backend.urls, [https, https, https]);
+      expect((states[1] as PairingWaiting).link.baseUrl, https);
+      expect((states.last as PairingApproved).credentials.baseUrl, https);
+    });
+
     test(
       'a pairing whose token was already collected is a failure, never a second approval',
       () async {
