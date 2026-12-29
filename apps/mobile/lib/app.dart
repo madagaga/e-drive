@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'core/backup/backup_remote.dart';
+import 'core/backup/backup_services.dart';
+import 'core/backup/backup_store.dart';
+import 'core/backup/backup_worker.dart';
 import 'core/credentials.dart';
 import 'core/platform.dart';
 import 'core/session.dart';
@@ -27,27 +31,36 @@ class EDriveApp extends StatefulWidget {
     required this.pairingBackend,
     required this.deviceName,
     required this.deepLinks,
+    required this.backup,
   });
 
-  factory EDriveApp.production() => EDriveApp(
-    session: Session(store: SecureCredentialsStore()),
-    scanner: CameraQrScanner(),
-    pairingBackend: HttpPairingBackend(),
-    deviceName: phoneModelName,
-    deepLinks: AppLinksDeepLinks(),
-  );
+  factory EDriveApp.production(BackupStore backupStore) {
+    final session = Session(store: SecureCredentialsStore());
+    return EDriveApp(
+      session: session,
+      scanner: CameraQrScanner(),
+      pairingBackend: HttpPairingBackend(),
+      deviceName: phoneModelName,
+      deepLinks: AppLinksDeepLinks(),
+      backup: BackupServices.production(backupStore, () {
+        final client = session.client;
+        return client == null ? null : HttpBackupRemote(client);
+      }),
+    );
+  }
 
   final Session session;
   final QrScanner scanner;
   final PairingBackend pairingBackend;
   final Future<String> Function() deviceName;
   final DeepLinks deepLinks;
+  final BackupServices backup;
 
   @override
   State<EDriveApp> createState() => _EDriveAppState();
 }
 
-class _EDriveAppState extends State<EDriveApp> {
+class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
   late final PairController _pairing;
   StreamSubscription<Uri>? _linkSub;
   SessionPhase? _lastPhase;
@@ -55,6 +68,7 @@ class _EDriveAppState extends State<EDriveApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pairing = PairController(
       flow: PairingFlow(widget.pairingBackend),
       deviceName: widget.deviceName,
@@ -75,6 +89,9 @@ class _EDriveAppState extends State<EDriveApp> {
     if (_lastPhase == SessionPhase.paired &&
         widget.session.phase == SessionPhase.unpaired) {
       _pairing.reset();
+      _lastLink = null;
+      // Unpaired or revoked: stop the backup and forget its queue.
+      unawaited(widget.backup.reset(notificationTexts(workerStrings())));
     }
     _lastPhase = widget.session.phase;
   }
@@ -82,11 +99,27 @@ class _EDriveAppState extends State<EDriveApp> {
   void _onLink(Uri uri) {
     // A link while paired is ignored: pairing another instance means unpairing first.
     if (widget.session.phase == SessionPhase.paired) return;
+    // app_links can deliver the same link twice (initial link and stream, or a repeated intent). A pairing
+    // code is single-use: claiming it again gets a 404 that would abort the pairing already under way.
+    if (uri == _lastLink) return;
+    _lastLink = uri;
     _pairing.onDeepLink(uri);
+  }
+
+  Uri? _lastLink;
+
+  // The backup worker may have found the token revoked while the app was away: check again on return.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.session.phase == SessionPhase.paired) {
+      unawaited(widget.session.verify());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _linkSub?.cancel();
     widget.session.removeListener(_onSession);
     _pairing.dispose();
@@ -120,7 +153,11 @@ class _EDriveAppState extends State<EDriveApp> {
             scanner: widget.scanner,
             reason: widget.session.reason,
           ),
-          SessionPhase.paired => HomeShell(session: widget.session),
+          SessionPhase.paired => HomeShell(
+            session: widget.session,
+            backup: widget.backup,
+            deviceName: widget.deviceName,
+          ),
         },
       ),
     );

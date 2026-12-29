@@ -1,14 +1,24 @@
 import 'package:flutter/material.dart';
 
+import '../../core/backup/backup_services.dart';
 import '../../core/session.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../backup/uploads_page.dart';
 import 'account_page.dart';
 
-/// The app once paired: Home, Photos, Uploads and Account behind a bottom bar. Only Account does something yet.
+/// The app once paired: Home, Photos, Uploads and Account behind a bottom bar. Uploads and Account work; Home and
+/// Photos are placeholders for now.
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.session});
+  const HomeShell({
+    super.key,
+    required this.session,
+    required this.backup,
+    required this.deviceName,
+  });
 
   final Session session;
+  final BackupServices backup;
+  final Future<String> Function() deviceName;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -24,8 +34,16 @@ class _HomeShellState extends State<HomeShell> {
     final pages = <Widget>[
       _HomePage(host: host),
       _Placeholder(icon: Icons.photo_library_outlined, title: l10n.navPhotos),
-      _Placeholder(icon: Icons.cloud_upload_outlined, title: l10n.navUploads),
-      AccountPage(session: widget.session),
+      UploadsPage(
+        services: widget.backup,
+        deviceName: widget.deviceName,
+        active: _index == 2,
+      ),
+      AccountPage(
+        session: widget.session,
+        backup: widget.backup,
+        deviceName: widget.deviceName,
+      ),
     ];
     return Scaffold(
       body: SafeArea(

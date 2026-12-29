@@ -1,0 +1,391 @@
+import 'dart:io';
+
+import 'package:edrive/core/api_client.dart';
+import 'package:edrive/core/backup/backup_engine.dart';
+import 'package:edrive/core/backup/backup_models.dart';
+import 'package:edrive/core/backup/backup_settings.dart';
+import 'package:edrive/core/backup/file_hasher.dart';
+import 'package:edrive/core/backup/media_source.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/backup_fakes.dart';
+
+BackupSettings settingsFor(
+  BackupRig rig, {
+  List<String> buckets = const ['cam'],
+}) => BackupSettings(
+  enabled: true,
+  defaultSpaceId: 'sp1',
+  defaultSpaceName: 'Photos',
+  deviceName: 'Pixel 8',
+  buckets: {
+    for (final id in buckets) id: BucketSetting(name: id, enabled: true),
+  },
+);
+
+Future<String> hashOf(List<int> bytes) async {
+  final f = File(
+    '${Directory.systemTemp.path}/edrive_h_${bytes.length}_${bytes.isEmpty ? 0 : bytes.first}',
+  )..writeAsBytesSync(bytes);
+  try {
+    return await blake3OfFileSync(f.path);
+  } finally {
+    f.deleteSync();
+  }
+}
+
+void main() {
+  late BackupRig rig;
+  late CountingHasher hasher;
+
+  BackupEngine engine({int chunk = 4, int maxAttempts = 5}) => BackupEngine(
+    store: rig.store,
+    media: rig.media,
+    remote: rig.remote,
+    hasher: hasher.call,
+    chunkSize: chunk,
+    maxAttempts: maxAttempts,
+  );
+
+  setUp(() {
+    rig = BackupRig();
+    hasher = CountingHasher();
+  });
+
+  tearDown(() {
+    if (rig.media.dir.existsSync()) rig.media.dir.deleteSync(recursive: true);
+  });
+
+  group('BLAKE3', () {
+    test('matches the official vector for empty input', () async {
+      expect(
+        await hashOf(const []),
+        'af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262',
+      );
+    });
+
+    test(
+      'speed on 128 MiB (printed, no threshold)',
+      () async {
+        final f = File('${rig.media.dir.path}/big.bin');
+        final raf = f.openSync(mode: FileMode.write);
+        final block = List<int>.filled(1024 * 1024, 7);
+        for (var i = 0; i < 128; i++) {
+          raf.writeFromSync(block);
+        }
+        raf.closeSync();
+        final sw = Stopwatch()..start();
+        final h = await blake3OfFileSync(f.path);
+        sw.stop();
+        // ignore: avoid_print
+        print('blake3 128 MiB: ${sw.elapsedMilliseconds} ms (JIT, host CPU)');
+        expect(h, hasLength(64));
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
+  });
+
+  test(
+    'uploads new files in chunks, creates the folder, keeps the name',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', List.generate(10, (i) => i));
+      final summary = await engine().run();
+
+      expect(summary.uploaded, 1);
+      expect(summary.incomplete, isFalse);
+      expect(rig.remote.createdFolders, ['sp1:/Phone/Pixel 8/cam']);
+      expect(rig.remote.uploadNames.values, ['a.jpg']);
+      expect(
+        rig.remote.uploads.values.single.takeBytes(),
+        List.generate(10, (i) => i),
+      );
+      expect(rig.remote.patches, 3); // 4 + 4 + 2
+      final e = (await rig.store.entry('cam/a.jpg'))!;
+      expect(e.status, FileStatus.done);
+      expect(e.remotePath, '/Phone/Pixel 8/cam/a.jpg');
+      expect(e.uploadUrl, isNull);
+    },
+  );
+
+  test(
+    'a file whose hash the server already holds is never uploaded',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      final bytes = [1, 2, 3, 4, 5];
+      rig.media.add('cam', 'a.jpg', bytes);
+      rig.media.add('cam', 'b.jpg', [9, 9, 9]);
+      rig.remote.presentHashes.add(await hashOf(bytes));
+
+      final summary = await engine().run();
+      expect(summary.duplicates, 1);
+      expect(summary.uploaded, 1);
+      expect(rig.remote.uploadNames.values, ['b.jpg']);
+      expect(
+        (await rig.store.entry('cam/a.jpg'))!.status,
+        FileStatus.duplicate,
+      );
+    },
+  );
+
+  test('two identical local files make one upload', () async {
+    await rig.saveSettings(settingsFor(rig));
+    rig.media.add('cam', 'a.jpg', [5, 5, 5, 5]);
+    rig.media.add('cam', 'copy.jpg', [5, 5, 5, 5]);
+    final summary = await engine().run();
+    expect(summary.uploaded, 1);
+    expect(summary.duplicates, 1);
+    expect(rig.remote.creates, hasLength(1));
+  });
+
+  test(
+    'hashes are cached by size and mtime; a change is hashed again',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      final a = rig.media.add('cam', 'a.jpg', [1, 2, 3]);
+      await engine().run();
+      expect(hasher.calls, 1);
+
+      await engine().run();
+      expect(
+        hasher.calls,
+        1,
+        reason: 'nothing changed: no new hash, no new upload',
+      );
+      expect(rig.remote.creates, hasLength(1));
+
+      rig.media.rewrite(a, [1, 2, 3, 4], mtime: 2000);
+      await engine().run();
+      expect(hasher.calls, 2);
+      expect(rig.remote.creates, hasLength(2));
+    },
+  );
+
+  test(
+    'resumes after a network loss from the offset the server holds',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add(
+        'cam',
+        'a.mp4',
+        List.generate(10, (i) => i + 1),
+        video: true,
+      );
+      rig.remote.failPatchNumber = 2; // 4 bytes in, then the network drops
+
+      final first = await engine().run();
+      expect(first.incomplete, isTrue);
+      expect(first.problem, RunProblem.offline);
+      final mid = (await rig.store.entry('cam/a.mp4'))!;
+      expect(mid.status, FileStatus.queued);
+      expect(mid.uploadUrl, isNotNull);
+      expect(mid.offset, 4);
+
+      final second = await engine().run();
+      expect(second.uploaded, 1);
+      expect(
+        rig.remote.creates,
+        hasLength(1),
+        reason: 'the upload was resumed, not restarted',
+      );
+      expect(
+        rig.remote.uploads.values.single.takeBytes(),
+        List.generate(10, (i) => i + 1),
+      );
+    },
+  );
+
+  test('an upload the server forgot is created again', () async {
+    await rig.saveSettings(settingsFor(rig));
+    final a = rig.media.add('cam', 'a.jpg', [1, 2, 3, 4, 5, 6]);
+    rig.remote.failPatchNumber = 2;
+    await engine().run();
+    rig.remote.uploads.clear(); // expired on the server
+    final second = await engine().run();
+    expect(second.uploaded, 1);
+    expect(rig.remote.creates, hasLength(2));
+    expect(rig.remote.uploads[rig.remote.creates.last]!.takeBytes(), [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+    ]);
+    expect(a.id, isNotEmpty);
+  });
+
+  test(
+    'a 409 on a chunk is resolved by asking the server for its offset',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', [1, 2, 3, 4, 5, 6, 7, 8]);
+      // The first PATCH lands but the client is told 409 (offset mismatch): it must ask, not resend from 0.
+      rig.remote.applyThenConflictOnPatch = 1;
+      final s = await engine().run();
+      expect(s.uploaded, 1);
+      expect(rig.remote.creates, hasLength(1));
+      expect(rig.remote.uploads.values.single.takeBytes(), [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+      ]);
+    },
+  );
+  test('a revoked token stops the run', () async {
+    await rig.saveSettings(settingsFor(rig));
+    rig.media.add('cam', 'a.jpg', [1, 2, 3]);
+    rig.remote.checkFailure = const ApiFailure(
+      ApiFailureKind.unauthorized,
+      statusCode: 401,
+    );
+    final s = await engine().run();
+    expect(s.problem, RunProblem.revoked);
+    expect(s.uploaded, 0);
+  });
+
+  test(
+    'a refused file fails, the others go on, and it is retried up to the limit',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', [1, 2, 3]);
+      rig.remote.createFailure = const ApiFailure(
+        ApiFailureKind.server,
+        statusCode: 413,
+      );
+      var s = await engine(maxAttempts: 2).run();
+      expect(s.failed, 1);
+      expect(s.incomplete, isFalse);
+      var e = (await rig.store.entry('cam/a.jpg'))!;
+      expect(e.status, FileStatus.failed);
+      expect(e.attempts, 1);
+      expect(e.error, contains('413'));
+
+      await engine(maxAttempts: 2).run();
+      expect((await rig.store.entry('cam/a.jpg'))!.attempts, 2);
+
+      await engine(maxAttempts: 2).run();
+      expect(
+        (await rig.store.entry('cam/a.jpg'))!.attempts,
+        2,
+        reason: 'left alone at the limit',
+      );
+
+      // "Retry failed files" resets it; the server accepts now.
+      rig.remote.createFailure = null;
+      await rig.store.retryFailed();
+      s = await engine(maxAttempts: 2).run();
+      expect(s.uploaded, 1);
+      e = (await rig.store.entry('cam/a.jpg'))!;
+      expect(e.status, FileStatus.done);
+    },
+  );
+
+  test('a server error stops the run without burning attempts', () async {
+    await rig.saveSettings(settingsFor(rig));
+    rig.media.add('cam', 'a.jpg', [1, 2, 3]);
+    rig.remote.createFailure = const ApiFailure(
+      ApiFailureKind.server,
+      statusCode: 503,
+    );
+    final s = await engine().run();
+    expect(s.incomplete, isTrue);
+    final e = (await rig.store.entry('cam/a.jpg'))!;
+    expect(e.status, FileStatus.queued);
+    expect(e.attempts, 0);
+  });
+
+  test('only the selected folders, videos only when asked', () async {
+    await rig.saveSettings(settingsFor(rig).copyWith(includeVideos: false));
+    rig.media.add('cam', 'a.jpg', [1]);
+    rig.media.add('cam', 'v.mp4', [2], video: true);
+    rig.media.add('other', 'x.jpg', [3]);
+    final s = await engine().run();
+    expect(s.uploaded, 1);
+    expect(rig.remote.uploadNames.values, ['a.jpg']);
+  });
+
+  test('a folder with its own destination goes there', () async {
+    await rig.saveSettings(
+      BackupSettings(
+        enabled: true,
+        defaultSpaceId: 'sp1',
+        deviceName: 'Pixel 8',
+        buckets: {
+          'cam': const BucketSetting(
+            name: 'cam',
+            enabled: true,
+            spaceId: 'sp2',
+            path: 'Holidays//2026/',
+          ),
+        },
+      ),
+    );
+    rig.media.add('cam', 'a.jpg', [1]);
+    await engine().run();
+    expect(rig.remote.createdFolders, ['sp2:/Holidays/2026']);
+  });
+
+  test('off, no permission, no destination, empty or missing files', () async {
+    rig.media.add('cam', 'a.jpg', [1]);
+    expect((await engine().run()).ran, isFalse);
+
+    await rig.saveSettings(settingsFor(rig));
+    rig.media.accessState = MediaAccess.none;
+    expect((await engine().run()).problem, RunProblem.noAccess);
+    rig.media.accessState = MediaAccess.full;
+
+    await rig.saveSettings(
+      const BackupSettings(
+        enabled: true,
+        buckets: {'cam': BucketSetting(name: 'cam', enabled: true)},
+      ),
+    );
+    expect((await engine().run()).problem, RunProblem.noDestination);
+
+    await rig.saveSettings(settingsFor(rig));
+    rig.media.add('cam', 'empty.jpg', const []);
+    final s = await engine().run();
+    expect(s.uploaded, 1);
+    expect(
+      (await rig.store.entry('cam/empty.jpg'))!.status,
+      FileStatus.skipped,
+    );
+  });
+
+  test('a run in progress elsewhere makes this one stand aside', () async {
+    await rig.saveSettings(settingsFor(rig));
+    rig.media.add('cam', 'a.jpg', [1]);
+    await rig.store.setKv(
+      BackupEngine.leaseKey,
+      '${DateTime.now().millisecondsSinceEpoch}',
+    );
+    expect((await engine().run()).ran, isFalse);
+    // A lease nobody refreshes expires.
+    await rig.store.setKv(
+      BackupEngine.leaseKey,
+      '${DateTime.now().subtract(const Duration(minutes: 5)).millisecondsSinceEpoch}',
+    );
+    expect((await engine().run()).uploaded, 1);
+    expect(await rig.store.getKv(BackupEngine.leaseKey), isNull);
+  });
+
+  test(
+    'cancelling stops between chunks and leaves the file resumable',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', List.generate(12, (i) => i));
+      var n = 0;
+      final s = await engine().run(isCancelled: () => ++n > 6);
+      expect(s.incomplete, isTrue);
+      final s2 = await engine().run();
+      expect(s2.uploaded, 1);
+      expect(rig.remote.creates, hasLength(1));
+    },
+  );
+}

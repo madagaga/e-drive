@@ -45,7 +45,13 @@ class Session extends ChangeNotifier {
 
   /// Reads the stored credentials, then checks in the background that the token is still accepted.
   Future<void> start() async {
-    final c = await _store.read();
+    Credentials? c;
+    try {
+      c = await _store.read();
+    } catch (_) {
+      // Unreadable storage (Keystore key lost): same as not paired. Nothing is deleted; pairing again overwrites it.
+      c = null;
+    }
     if (c == null) {
       _phase = SessionPhase.unpaired;
       notifyListeners();
