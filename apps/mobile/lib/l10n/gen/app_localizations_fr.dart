@@ -195,7 +195,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count éléments',
-      one: '1 élément',
+      one: '$count élément',
     );
     return '$_temp0';
   }
@@ -206,7 +206,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count éléments',
-      one: '1 élément',
+      one: '$count élément',
     );
     return '$_temp0 · vers $destination';
   }
@@ -217,7 +217,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count éléments',
-      one: '1 élément',
+      one: '$count élément',
     );
     return '$_temp0 · choisissez d\'abord un espace';
   }
@@ -316,7 +316,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count fichiers à sauvegarder',
-      one: '1 fichier à sauvegarder',
+      one: '$count fichier à sauvegarder',
     );
     return '$_temp0';
   }
@@ -435,7 +435,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count éléments',
-      one: '1 élément',
+      one: '$count élément',
     );
     return '$_temp0';
   }
@@ -446,7 +446,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count fichiers',
-      one: '1 fichier',
+      one: '$count fichier',
     );
     return '$_temp0 · $size';
   }
@@ -542,7 +542,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count éléments',
-      one: '1 élément',
+      one: '$count élément',
     );
     return '$_temp0';
   }
@@ -642,7 +642,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count autres',
-      one: '1 autre',
+      one: '$count autre',
     );
     return '$_temp0';
   }
@@ -728,7 +728,7 @@ class AppLocalizationsFr extends AppLocalizations {
       count,
       locale: localeName,
       other: '$count éléments ne peuvent pas être envoyés.',
-      one: '1 élément ne peut pas être envoyé.',
+      one: '$count élément ne peut pas être envoyé.',
     );
     return '$_temp0';
   }
