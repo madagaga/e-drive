@@ -80,6 +80,12 @@ abstract final class EDriveTheme {
           side: BorderSide(color: c.border),
         ),
       ),
+      // The accent itself is too dark for text on the dark surfaces.
+      tabBarTheme: TabBarThemeData(
+        labelColor: c.accentText,
+        unselectedLabelColor: c.textMuted,
+        indicatorColor: c.accentText,
+      ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,

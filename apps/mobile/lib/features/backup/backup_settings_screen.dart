@@ -106,7 +106,7 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     final s = _c.settings;
     final header = Theme.of(
       context,
-    ).textTheme.titleSmall?.copyWith(color: scheme.primary);
+    ).textTheme.titleSmall?.copyWith(color: scheme.secondary);
     Widget section(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
       child: Text(text, style: header),

@@ -161,21 +161,25 @@ class _PathHeader extends StatelessWidget {
       for (var i = 0; i < segments.length; i++)
         (segments[i], '/${segments.take(i + 1).join('/')}'),
     ];
-    return SingleChildScrollView(
-      key: const Key('path-header'),
-      scrollDirection: Axis.horizontal,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(horizontal: EDriveTokens.space2),
-      child: Row(
-        children: [
-          for (final (i, (label, target)) in crumbs.indexed) ...[
-            if (i > 0) const Icon(Icons.chevron_right, size: 16),
-            TextButton(
-              onPressed: target == path ? null : () => onTap(target),
-              child: Text(label),
-            ),
+    // Short paths start on the left; long ones open scrolled to the current folder.
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: SingleChildScrollView(
+        key: const Key('path-header'),
+        scrollDirection: Axis.horizontal,
+        reverse: true,
+        padding: const EdgeInsets.symmetric(horizontal: EDriveTokens.space2),
+        child: Row(
+          children: [
+            for (final (i, (label, target)) in crumbs.indexed) ...[
+              if (i > 0) const Icon(Icons.chevron_right, size: 16),
+              TextButton(
+                onPressed: target == path ? null : () => onTap(target),
+                child: Text(label),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

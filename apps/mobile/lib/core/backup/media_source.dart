@@ -87,6 +87,9 @@ class PhotoManagerMediaSource implements MediaSource {
     final s = await Permission.photos.status;
     if (s.isGranted) return MediaAccess.full;
     if (s.isLimited) return MediaAccess.limited;
+    // Before Android 13 the photo permission does not exist (always denied): the storage permission covers it.
+    // From Android 13 on, that one is always denied in turn.
+    if (await Permission.storage.status.isGranted) return MediaAccess.full;
     return MediaAccess.none;
   }
 

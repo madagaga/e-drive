@@ -36,6 +36,15 @@ const kNowName = 'edrive.backup.now';
 const kNotificationId = 4242;
 const kNotificationChannel = 'edrive_backup';
 
+/// Replacing a run in progress would kill it in the middle of a file: another one is queued behind it instead (it
+/// picks up a folder enabled meanwhile). A pending one, possibly waiting out the backoff of a failed run, is replaced
+/// so that it starts now.
+ExistingWorkPolicy runNowPolicy(WorkState? current) =>
+    current == WorkState.running
+    ? ExistingWorkPolicy
+          .update // appendOrReplace
+    : ExistingWorkPolicy.replace;
+
 class WorkmanagerScheduler implements BackupScheduler {
   WorkmanagerScheduler([Workmanager? wm]) : _wm = wm ?? Workmanager();
 
@@ -82,16 +91,18 @@ class WorkmanagerScheduler implements BackupScheduler {
   Future<void> runNow(
     BackupSettings settings,
     BackupNotificationTexts texts,
-  ) => _wm.registerOneOffTask(
-    kNowName,
-    kBackupTask,
-    constraints: _constraints(settings),
-    // Replace a pending one (possibly waiting out the backoff of a failed run) so it starts now.
-    existingWorkPolicy: ExistingWorkPolicy.replace,
-    backoffPolicy: BackoffPolicy.exponential,
-    backoffPolicyDelay: const Duration(minutes: 1),
-    foregroundServiceConfig: _foreground(texts),
-  );
+  ) async {
+    final info = await _wm.getWorkInfo(kNowName);
+    await _wm.registerOneOffTask(
+      kNowName,
+      kBackupTask,
+      constraints: _constraints(settings),
+      existingWorkPolicy: runNowPolicy(info?.state),
+      backoffPolicy: BackoffPolicy.exponential,
+      backoffPolicyDelay: const Duration(minutes: 1),
+      foregroundServiceConfig: _foreground(texts),
+    );
+  }
 
   @override
   Future<bool> isWaiting() async {
