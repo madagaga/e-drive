@@ -62,6 +62,7 @@
   "@backupDefaultPathHint": { "placeholders": { "device": { "type": "String" } } },
   "backupFoldersSection": "Folders on this phone",
   "backupNoFolders": "No pictures or videos found.",
+  "backupFoldersNeedAccess": "Your folders appear here once the backup is on and e-drive may read your photos.",
   "backupFolderCount": "{count, plural, =1{1 item} other{{count} items}}",
   "@backupFolderCount": { "placeholders": { "count": { "type": "int" } } },
   "backupFolderTo": "{count, plural, =1{1 item} other{{count} items}} · to {destination}",

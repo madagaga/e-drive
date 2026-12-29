@@ -96,6 +96,9 @@ void main() {
     tall(tester);
     await tester.pumpWidget(host(rig));
     await tester.pumpAndSettle();
+    // Not that the phone has no pictures: that is unknown without the access.
+    expect(find.textContaining('once the backup is on'), findsOneWidget);
+    expect(find.text('No pictures or videos found.'), findsNothing);
 
     await tester.tap(find.byKey(const Key('backup-enabled')));
     await tester.pumpAndSettle();

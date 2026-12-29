@@ -416,6 +416,12 @@ abstract class AppLocalizations {
   /// **'No pictures or videos found.'**
   String get backupNoFolders;
 
+  /// No description provided for @backupFoldersNeedAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Your folders appear here once the backup is on and e-drive may read your photos.'**
+  String get backupFoldersNeedAccess;
+
   /// No description provided for @backupFolderCount.
   ///
   /// In en, this message translates to:

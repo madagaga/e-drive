@@ -212,7 +212,9 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            l10n.backupNoFolders,
+            _c.access == MediaAccess.none
+                ? l10n.backupFoldersNeedAccess
+                : l10n.backupNoFolders,
             style: TextStyle(color: scheme.onSurfaceVariant),
           ),
         ),

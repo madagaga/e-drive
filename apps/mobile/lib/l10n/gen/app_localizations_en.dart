@@ -190,6 +190,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupNoFolders => 'No pictures or videos found.';
 
   @override
+  String get backupFoldersNeedAccess =>
+      'Your folders appear here once the backup is on and e-drive may read your photos.';
+
+  @override
   String backupFolderCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

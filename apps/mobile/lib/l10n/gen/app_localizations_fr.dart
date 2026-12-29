@@ -190,6 +190,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get backupNoFolders => 'Aucune photo ni vidéo trouvée.';
 
   @override
+  String get backupFoldersNeedAccess =>
+      'Vos dossiers apparaissent ici une fois la sauvegarde activée et l\'accès aux photos autorisé.';
+
+  @override
   String backupFolderCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

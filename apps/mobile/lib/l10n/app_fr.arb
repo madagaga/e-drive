@@ -59,6 +59,7 @@
   "backupDefaultPathHint": "Les dossiers vont dans Phone/{device}/<nom du dossier> sauf si vous choisissez une autre destination.",
   "backupFoldersSection": "Dossiers du téléphone",
   "backupNoFolders": "Aucune photo ni vidéo trouvée.",
+  "backupFoldersNeedAccess": "Vos dossiers apparaissent ici une fois la sauvegarde activée et l'accès aux photos autorisé.",
   "backupFolderCount": "{count, plural, =1{{count} élément} other{{count} éléments}}",
   "backupFolderTo": "{count, plural, =1{{count} élément} other{{count} éléments}} · vers {destination}",
   "backupFolderNeedsSpace": "{count, plural, =1{{count} élément} other{{count} éléments}} · choisissez d'abord un espace",
