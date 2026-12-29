@@ -284,18 +284,6 @@ abstract class AppLocalizations {
   /// **'Account'**
   String get navAccount;
 
-  /// No description provided for @homeConnected.
-  ///
-  /// In en, this message translates to:
-  /// **'Connected to {host}'**
-  String homeConnected(String host);
-
-  /// No description provided for @comingSoon.
-  ///
-  /// In en, this message translates to:
-  /// **'Coming soon.'**
-  String get comingSoon;
-
   /// No description provided for @accountInstance.
   ///
   /// In en, this message translates to:
@@ -739,6 +727,486 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{percent} %'**
   String uploadsFilePercent(int percent);
+
+  /// No description provided for @searchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search e-drive'**
+  String get searchHint;
+
+  /// No description provided for @search.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get search;
+
+  /// No description provided for @searchPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Type the name of a file, or words it contains.'**
+  String get searchPrompt;
+
+  /// No description provided for @searchEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing found.'**
+  String get searchEmpty;
+
+  /// No description provided for @homeRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get homeRecent;
+
+  /// No description provided for @seeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'See all'**
+  String get seeAll;
+
+  /// No description provided for @homeRecentEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No recent files.'**
+  String get homeRecentEmpty;
+
+  /// No description provided for @homeCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'Categories'**
+  String get homeCategories;
+
+  /// No description provided for @homeCollections.
+  ///
+  /// In en, this message translates to:
+  /// **'Collections'**
+  String get homeCollections;
+
+  /// No description provided for @homeSpaces.
+  ///
+  /// In en, this message translates to:
+  /// **'Spaces'**
+  String get homeSpaces;
+
+  /// No description provided for @homeNoSpaces.
+  ///
+  /// In en, this message translates to:
+  /// **'No space on this instance yet.'**
+  String get homeNoSpaces;
+
+  /// No description provided for @homeItems.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String homeItems(int count);
+
+  /// No description provided for @spaceUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file} other{{count} files}} · {size}'**
+  String spaceUsage(int count, String size);
+
+  /// No description provided for @spaceOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get spaceOffline;
+
+  /// No description provided for @spaceSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'Suspended'**
+  String get spaceSuspended;
+
+  /// No description provided for @catImages.
+  ///
+  /// In en, this message translates to:
+  /// **'Images'**
+  String get catImages;
+
+  /// No description provided for @catVideos.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos'**
+  String get catVideos;
+
+  /// No description provided for @catDocuments.
+  ///
+  /// In en, this message translates to:
+  /// **'Documents'**
+  String get catDocuments;
+
+  /// No description provided for @catAudio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio'**
+  String get catAudio;
+
+  /// No description provided for @catArchives.
+  ///
+  /// In en, this message translates to:
+  /// **'Archives'**
+  String get catArchives;
+
+  /// No description provided for @catOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get catOther;
+
+  /// No description provided for @collFavorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Favourites'**
+  String get collFavorites;
+
+  /// No description provided for @collInbox.
+  ///
+  /// In en, this message translates to:
+  /// **'To sort'**
+  String get collInbox;
+
+  /// No description provided for @collAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'Albums'**
+  String get collAlbums;
+
+  /// No description provided for @collLinks.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared links'**
+  String get collLinks;
+
+  /// No description provided for @tabAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get tabAll;
+
+  /// No description provided for @viewList.
+  ///
+  /// In en, this message translates to:
+  /// **'Show as a list'**
+  String get viewList;
+
+  /// No description provided for @viewGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'Show as a grid'**
+  String get viewGrid;
+
+  /// No description provided for @today.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get today;
+
+  /// No description provided for @yesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get yesterday;
+
+  /// No description provided for @emptyHere.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing here.'**
+  String get emptyHere;
+
+  /// No description provided for @emptyPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'No photos or videos yet.'**
+  String get emptyPhotos;
+
+  /// No description provided for @jumpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to a month'**
+  String get jumpToDate;
+
+  /// No description provided for @jumpedTo.
+  ///
+  /// In en, this message translates to:
+  /// **'From {date}'**
+  String jumpedTo(String date);
+
+  /// No description provided for @backToLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the latest'**
+  String get backToLatest;
+
+  /// No description provided for @errorOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach your instance. Check the connection.'**
+  String get errorOffline;
+
+  /// No description provided for @errorServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Your instance answered with an error.'**
+  String get errorServer;
+
+  /// No description provided for @errorNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'This no longer exists on your instance.'**
+  String get errorNotFound;
+
+  /// No description provided for @retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retry;
+
+  /// No description provided for @skippedOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline or suspended spaces are not included.'**
+  String get skippedOffline;
+
+  /// No description provided for @albumCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String albumCount(int count);
+
+  /// No description provided for @noAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'No album yet.'**
+  String get noAlbums;
+
+  /// No description provided for @noLinks.
+  ///
+  /// In en, this message translates to:
+  /// **'No shared link.'**
+  String get noLinks;
+
+  /// No description provided for @linkExpires.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires {date}'**
+  String linkExpires(String date);
+
+  /// No description provided for @linkActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get linkActive;
+
+  /// No description provided for @linkExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get linkExpired;
+
+  /// No description provided for @linkRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoked'**
+  String get linkRevoked;
+
+  /// No description provided for @linkExhausted.
+  ///
+  /// In en, this message translates to:
+  /// **'Download limit reached'**
+  String get linkExhausted;
+
+  /// No description provided for @linkBroken.
+  ///
+  /// In en, this message translates to:
+  /// **'The file is gone'**
+  String get linkBroken;
+
+  /// No description provided for @linkConsumed.
+  ///
+  /// In en, this message translates to:
+  /// **'Already used'**
+  String get linkConsumed;
+
+  /// No description provided for @download.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get download;
+
+  /// No description provided for @info.
+  ///
+  /// In en, this message translates to:
+  /// **'Information'**
+  String get info;
+
+  /// No description provided for @infoName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get infoName;
+
+  /// No description provided for @infoSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get infoSize;
+
+  /// No description provided for @infoDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Date'**
+  String get infoDate;
+
+  /// No description provided for @infoFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder'**
+  String get infoFolder;
+
+  /// No description provided for @infoSpace.
+  ///
+  /// In en, this message translates to:
+  /// **'Space'**
+  String get infoSpace;
+
+  /// No description provided for @infoCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera'**
+  String get infoCamera;
+
+  /// No description provided for @infoDimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Dimensions'**
+  String get infoDimensions;
+
+  /// No description provided for @viewerPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'{index} of {total}'**
+  String viewerPosition(int index, int total);
+
+  /// No description provided for @viewerNoPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'No preview is available for this file.'**
+  String get viewerNoPreview;
+
+  /// No description provided for @viewerVideoFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'This video cannot be played here. You can download it.'**
+  String get viewerVideoFailed;
+
+  /// No description provided for @play.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get play;
+
+  /// No description provided for @pause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get pause;
+
+  /// No description provided for @downloadWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get downloadWaiting;
+
+  /// No description provided for @downloadProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total}'**
+  String downloadProgress(String done, String total);
+
+  /// No description provided for @downloadDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded'**
+  String get downloadDone;
+
+  /// No description provided for @downloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Download failed'**
+  String get downloadFailed;
+
+  /// No description provided for @downloadMore.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more} other{{count} more}}'**
+  String downloadMore(int count);
+
+  /// No description provided for @downloadOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get downloadOpen;
+
+  /// No description provided for @downloadShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get downloadShare;
+
+  /// No description provided for @downloadNoApp.
+  ///
+  /// In en, this message translates to:
+  /// **'No app on this phone can open this file.'**
+  String get downloadNoApp;
+
+  /// No description provided for @cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancel;
+
+  /// No description provided for @dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get dismiss;
+
+  /// No description provided for @favorite.
+  ///
+  /// In en, this message translates to:
+  /// **'Favourite'**
+  String get favorite;
+
+  /// No description provided for @sizeB.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} B'**
+  String sizeB(String n);
+
+  /// No description provided for @sizeKB.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} KB'**
+  String sizeKB(String n);
+
+  /// No description provided for @sizeMB.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} MB'**
+  String sizeMB(String n);
+
+  /// No description provided for @sizeGB.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} GB'**
+  String sizeGB(String n);
+
+  /// No description provided for @sizeTB.
+  ///
+  /// In en, this message translates to:
+  /// **'{n} TB'**
+  String sizeTB(String n);
 }
 
 class _AppLocalizationsDelegate

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:edrive/features/pairing/pairing_flow.dart';
 import 'support/backup_fakes.dart';
 import 'support/fakes.dart';
+import 'support/library_fakes.dart';
 
 class FakeDeepLinks implements DeepLinks {
   FakeDeepLinks([this.first]);
@@ -48,6 +49,7 @@ EDriveApp appWith({
   deviceName: () async => 'Pixel 8',
   deepLinks: links ?? FakeDeepLinks(),
   backup: BackupRig().services,
+  browse: () => fakeServices(FakeLibrary()),
 );
 
 final creds = Credentials(
@@ -57,29 +59,26 @@ final creds = Credentials(
 );
 
 void main() {
-  testWidgets(
-    'paired: Home says where it is connected, the bottom bar has four tabs',
-    (tester) async {
-      await tester.pumpWidget(
-        appWith(
-          store: MemoryCredentialsStore(creds),
-          adapter: FakeAdapter({'GET /api/auth/me': _me}),
-        ),
-      );
-      await tester.pumpAndSettle();
+  testWidgets('paired: Home, and the bottom bar has four tabs', (tester) async {
+    await tester.pumpWidget(
+      appWith(
+        store: MemoryCredentialsStore(creds),
+        adapter: FakeAdapter({'GET /api/auth/me': _me}),
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      expect(find.text('Connected to nas.local:8080'), findsOneWidget);
-      for (final label in ['Home', 'Photos', 'Uploads', 'Account']) {
-        expect(
-          find.descendant(
-            of: find.byType(NavigationBar),
-            matching: find.text(label),
-          ),
-          findsOneWidget,
-        );
-      }
-    },
-  );
+    expect(find.byKey(const Key('home')), findsOneWidget);
+    for (final label in ['Home', 'Photos', 'Uploads', 'Account']) {
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    }
+  });
 
   testWidgets('unpaired start shows the pair screen', (tester) async {
     await tester.pumpWidget(
@@ -200,7 +199,7 @@ void main() {
 
       expect(backend.claimedCode, validCode);
       expect(store.value?.token, 'edv_new');
-      expect(find.text('Connected to nas.local:8080'), findsOneWidget);
+      expect(find.byKey(const Key('home')), findsOneWidget);
     },
   );
 
@@ -232,5 +231,21 @@ void main() {
 
     expect(backend.calls.where((c) => c == 'claim'), hasLength(1));
     expect(store.value?.token, 'edv_new');
+  });
+
+  testWidgets('a revocation closes the screens opened on top', (tester) async {
+    final store = MemoryCredentialsStore(creds);
+    final adapter = FakeAdapter({'GET /api/auth/me': _me});
+    await tester.pumpWidget(appWith(store: store, adapter: adapter));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('search-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('search-field')), findsOneWidget);
+
+    adapter.routes['GET /api/auth/me'] = (401, null);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Pair this phone'), findsOneWidget);
+    expect(find.byKey(const Key('search-field')), findsNothing);
   });
 }

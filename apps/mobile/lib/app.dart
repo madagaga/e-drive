@@ -8,8 +8,11 @@ import 'core/backup/backup_services.dart';
 import 'core/backup/backup_store.dart';
 import 'core/backup/backup_worker.dart';
 import 'core/credentials.dart';
+import 'core/library/device_files.dart';
+import 'core/library/thumbnails.dart';
 import 'core/platform.dart';
 import 'core/session.dart';
+import 'features/browse/services.dart';
 import 'features/pairing/http_pairing_backend.dart';
 import 'features/pairing/pair_controller.dart';
 import 'features/pairing/pair_screen.dart';
@@ -32,10 +35,13 @@ class EDriveApp extends StatefulWidget {
     required this.deviceName,
     required this.deepLinks,
     required this.backup,
+    required this.browse,
+    this.clearCache,
   });
 
   factory EDriveApp.production(BackupStore backupStore) {
     final session = Session(store: SecureCredentialsStore());
+    final files = ChannelDeviceFiles();
     return EDriveApp(
       session: session,
       scanner: CameraQrScanner(),
@@ -46,6 +52,11 @@ class EDriveApp extends StatefulWidget {
         final client = session.client;
         return client == null ? null : HttpBackupRemote(client);
       }),
+      browse: () => BrowseServices.production(session, files),
+      clearCache: () async {
+        await DiskCache(files.cacheDirectory).clear();
+        PaintingBinding.instance.imageCache.clear();
+      },
     );
   }
 
@@ -56,6 +67,12 @@ class EDriveApp extends StatefulWidget {
   final DeepLinks deepLinks;
   final BackupServices backup;
 
+  /// Builds what the browsing screens need, once paired.
+  final BrowseServices Function() browse;
+
+  /// Forgets the thumbnails kept on the phone.
+  final Future<void> Function()? clearCache;
+
   @override
   State<EDriveApp> createState() => _EDriveAppState();
 }
@@ -64,6 +81,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
   late final PairController _pairing;
   StreamSubscription<Uri>? _linkSub;
   SessionPhase? _lastPhase;
+  final GlobalKey<NavigatorState> _navigator = GlobalKey<NavigatorState>();
 
   @override
   void initState() {
@@ -90,6 +108,10 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
         widget.session.phase == SessionPhase.unpaired) {
       _pairing.reset();
       _lastLink = null;
+      // Screens opened on top (viewer, settings) belong to the pairing that just ended.
+      _navigator.currentState?.popUntil((r) => r.isFirst);
+      final clear = widget.clearCache;
+      if (clear != null) unawaited(clear().catchError((_) {}));
       // Unpaired or revoked: stop the backup and forget its queue.
       unawaited(widget.backup.reset(notificationTexts(workerStrings())));
     }
@@ -131,6 +153,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigator,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       theme: EDriveTheme.light,
       darkTheme: EDriveTheme.dark,
@@ -157,6 +180,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
             session: widget.session,
             backup: widget.backup,
             deviceName: widget.deviceName,
+            browse: widget.browse,
           ),
         },
       ),

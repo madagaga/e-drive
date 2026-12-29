@@ -4,21 +4,26 @@ import '../../core/backup/backup_services.dart';
 import '../../core/session.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../backup/uploads_page.dart';
+import '../browse/download_bar.dart';
+import '../browse/home_page.dart';
+import '../browse/photos_page.dart';
+import '../browse/services.dart';
 import 'account_page.dart';
 
-/// The app once paired: Home, Photos, Uploads and Account behind a bottom bar. Uploads and Account work; Home and
-/// Photos are placeholders for now.
+/// The app once paired: Home, Photos, Uploads and Account behind a bottom bar.
 class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
     required this.session,
     required this.backup,
     required this.deviceName,
+    required this.browse,
   });
 
   final Session session;
   final BackupServices backup;
   final Future<String> Function() deviceName;
+  final BrowseServices Function() browse;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -26,14 +31,39 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  late final BrowseServices _browse = widget.browse();
+
+  /// The screens opened from Home stay above the bottom bar.
+  final GlobalKey<NavigatorState> _home = GlobalKey<NavigatorState>();
+
+  @override
+  void dispose() {
+    _browse.dispose();
+    super.dispose();
+  }
+
+  void _select(int i) {
+    if (i == 0 && _index == 0) {
+      _home.currentState?.popUntil((r) => r.isFirst);
+    }
+    setState(() => _index = i);
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final host = widget.session.credentials?.host ?? '';
     final pages = <Widget>[
-      _HomePage(host: host),
-      _Placeholder(icon: Icons.photo_library_outlined, title: l10n.navPhotos),
+      NavigatorPopHandler(
+        enabled: _index == 0,
+        onPopWithResult: (_) => _home.currentState?.maybePop(),
+        child: Navigator(
+          key: _home,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => HomePage(services: _browse),
+          ),
+        ),
+      ),
+      PhotosPage(services: _browse, active: _index == 1),
       UploadsPage(
         services: widget.backup,
         deviceName: widget.deviceName,
@@ -47,11 +77,18 @@ class _HomeShellState extends State<HomeShell> {
     ];
     return Scaffold(
       body: SafeArea(
-        child: IndexedStack(index: _index, children: pages),
+        child: Column(
+          children: [
+            Expanded(
+              child: IndexedStack(index: _index, children: pages),
+            ),
+            DownloadBar(downloads: _browse.downloads),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: _select,
         destinations: [
           NavigationDestination(
             icon: const Icon(Icons.home_outlined),
@@ -73,64 +110,6 @@ class _HomeShellState extends State<HomeShell> {
             selectedIcon: const Icon(Icons.account_circle),
             label: l10n.navAccount,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HomePage extends StatelessWidget {
-  const _HomePage({required this.host});
-
-  final String host;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.cloud_done_outlined,
-              size: 56,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              l10n.homeConnected(host),
-              key: const Key('connected-to'),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.icon, required this.title});
-
-  final IconData icon;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 48, color: muted),
-          const SizedBox(height: 12),
-          Text(title, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 4),
-          Text(l10n.comingSoon, style: TextStyle(color: muted)),
         ],
       ),
     );
