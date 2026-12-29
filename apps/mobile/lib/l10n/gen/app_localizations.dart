@@ -1502,6 +1502,18 @@ abstract class AppLocalizations {
   /// **'Unlock'**
   String get lockUnlock;
 
+  /// No description provided for @lockPromptTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm it is you'**
+  String get lockPromptTitle;
+
+  /// No description provided for @lockPromptHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Fingerprint, face or screen lock'**
+  String get lockPromptHint;
+
   /// No description provided for @lockReason.
   ///
   /// In en, this message translates to:

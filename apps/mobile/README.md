@@ -172,7 +172,15 @@ web app. The `*.g.dart` files are built, not committed (`.gitignore`).
 
 `.github/workflows/mobile.yml` (on changes under `apps/mobile`, `packages/e_drive_api`, the spec) checks formatting and
 localisation files, runs `flutter analyze` and `flutter test`, builds a release APK and uploads it as the workflow
-artifact `e-drive-android-apk`. It is not attached to releases yet.
+artifact `e-drive-android-apk`, to try a branch.
+
+On a `v*` tag, the `apk` job of `ci.yml` builds the APK of the release with its version, checks that it carries the
+release key, puts it in the `app` image (the instance serves it, see "App updates", and its page `/install` offers it to
+phones) and attaches it to the GitHub release. Without the secrets below, the release is made without the APK.
+
+Both use `.github/actions/flutter-setup`, which pins the Flutter version (keep `scripts/flutter-docker.sh` equal), and
+`.github/actions/android-apk`. The oldest app version an instance accepts is in
+`apps/server/internal/mobileapp/min-app-version`.
 
 The APK is one universal file with `arm64-v8a` and `armeabi-v7a` (phones of self-hosters vary, and a single file is the
 simplest to sideload); x86 is left out. Per-ABI split APKs would be about half the size each but require choosing one.
@@ -197,7 +205,7 @@ Then add four repository secrets (Settings â€º Secrets and variables â€º
 | `ANDROID_KEY_ALIAS`         | `edrive` (the `-alias` above)                 |
 | `ANDROID_KEY_PASSWORD`      | the key password (the same one if you gave only one) |
 
-Without them (and on pull requests from forks) the workflow signs with the debug key: fine to try the APK, not to
+Without them (and on pull requests from forks) `mobile.yml` signs with the debug key: fine to try the APK, not to
 distribute it. To sign a local build, create `android/key.properties` (gitignored) next to the keystore copied to
 `android/app/`:
 

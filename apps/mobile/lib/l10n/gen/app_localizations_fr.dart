@@ -866,6 +866,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get lockUnlock => 'Déverrouiller';
 
   @override
+  String get lockPromptTitle => 'Confirmez votre identité';
+
+  @override
+  String get lockPromptHint => 'Empreinte, visage ou verrouillage de l\'écran';
+
+  @override
   String get lockReason => 'Déverrouiller e-drive';
 
   @override

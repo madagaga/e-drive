@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../../l10n/gen/app_localizations.dart';
+import '../../l10n/phone_strings.dart';
 import '../api_client.dart';
 import '../credentials.dart';
 import '../share/share_scheduler.dart';
@@ -28,16 +29,8 @@ void backupCallbackDispatcher() {
   });
 }
 
-/// Texts for the ongoing notification, in the phone's language (there is no BuildContext in the worker).
-AppLocalizations workerStrings() {
-  try {
-    return lookupAppLocalizations(
-      Locale(PlatformDispatcher.instance.locale.languageCode),
-    );
-  } catch (_) {
-    return lookupAppLocalizations(const Locale('en'));
-  }
-}
+/// Texts for the ongoing notification.
+AppLocalizations workerStrings() => phoneStrings();
 
 BackupNotificationTexts notificationTexts(AppLocalizations l10n) =>
     BackupNotificationTexts(

@@ -861,6 +861,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lockUnlock => 'Unlock';
 
   @override
+  String get lockPromptTitle => 'Confirm it is you';
+
+  @override
+  String get lockPromptHint => 'Fingerprint, face or screen lock';
+
+  @override
   String get lockReason => 'Unlock e-drive';
 
   @override

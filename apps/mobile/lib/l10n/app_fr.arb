@@ -246,6 +246,8 @@
 
   "lockTitle": "e-drive est verrouillé",
   "lockUnlock": "Déverrouiller",
+  "lockPromptTitle": "Confirmez votre identité",
+  "lockPromptHint": "Empreinte, visage ou verrouillage de l'écran",
   "lockReason": "Déverrouiller e-drive",
   "lockEnableReason": "Activer le verrouillage de l'application",
   "lockDisableReason": "Désactiver le verrouillage de l'application",

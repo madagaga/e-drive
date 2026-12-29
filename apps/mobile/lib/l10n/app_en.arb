@@ -277,6 +277,8 @@
 
   "lockTitle": "e-drive is locked",
   "lockUnlock": "Unlock",
+  "lockPromptTitle": "Confirm it is you",
+  "lockPromptHint": "Fingerprint, face or screen lock",
   "lockReason": "Unlock e-drive",
   "lockEnableReason": "Turn on the app lock",
   "lockDisableReason": "Turn off the app lock",
