@@ -9,6 +9,7 @@ import (
 
 	"e-drive/internal/auth"
 	"e-drive/internal/domain"
+	"e-drive/internal/upload"
 )
 
 const (
@@ -147,7 +148,8 @@ func (d Deps) authz(next nethttp.Handler) nethttp.Handler {
 				writeError(w, nethttp.StatusForbidden, "forbidden_for_device", "this operation needs a browser session")
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), deviceKey{}, dev)))
+			ctx := upload.KeepExisting(context.WithValue(r.Context(), deviceKey{}, dev))
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 		sess, ok := d.session(r)

@@ -79,22 +79,45 @@ func (d Deps) device(r *nethttp.Request) (domain.Device, bool) {
 	return dev, true
 }
 
-// deviceForbidden lists what a device token cannot do, whatever the route: account security, the administration of
-// the instance and the pairing of other devices stay reserved to the owner's browser session.
+// deviceRoutes is everything a device token may call: what the mobile app needs to browse, download and back up.
+// A route that is not listed is refused, so a new one stays reserved to the owner's browser session until it is added
+// here. A lost phone can then neither delete, move or rename anything, nor share it, nor change a setting.
+var deviceRoutes = func() *nethttp.ServeMux {
+	mux := nethttp.NewServeMux()
+	for _, pattern := range []string{
+		"GET /api/spaces",
+		"GET /api/spaces/{id}/nodes",
+		"GET /api/spaces/{id}/files",
+		"GET /api/spaces/{id}/nodes/{nodeId}/thumb",
+		"GET /api/spaces/{id}/nodes/{nodeId}/info",
+		"GET /api/search",
+		"GET /api/recent",
+		"GET /api/browse",
+		"GET /api/stats/kinds",
+		"GET /api/photos",
+		"GET /api/photos/summary",
+		"GET /api/favorites",
+		"GET /api/albums",
+		"GET /api/albums/{id}",
+		"GET /api/albums/folders",
+		"GET /api/links",
+		"GET /api/receiving-folder",
+
+		"POST /api/spaces/{id}/folders", // the destination folders of the backup
+		UploadsPath,                     // tus, and POST check; see upload.KeepExisting
+	} {
+		mux.HandleFunc(pattern, func(nethttp.ResponseWriter, *nethttp.Request) {})
+	}
+	return mux
+}()
+
+// deviceForbidden reports whether a device token is refused on a request.
 func deviceForbidden(r *nethttp.Request, dev domain.Device) bool {
-	p := r.URL.Path
-	if r.Method == nethttp.MethodDelete && p == "/api/devices/"+dev.ID { // a device can unpair itself
+	if r.Method == nethttp.MethodDelete && r.URL.Path == "/api/devices/"+dev.ID { // a device can unpair itself
 		return false
 	}
-	for _, prefix := range []string{
-		"/api/auth/", "/api/account", "/api/devices", "/api/admin", "/api/audit", "/api/backup", "/api/imports",
-		"/api/settings", "/api/system", "/api/storage", "/api/alerts", "/api/peer-grants", "/api/remote-disks",
-	} {
-		if p == prefix || strings.HasPrefix(p, prefix+"/") || (strings.HasSuffix(prefix, "/") && strings.HasPrefix(p, prefix)) {
-			return true
-		}
-	}
-	return false
+	_, pattern := deviceRoutes.Handler(r)
+	return pattern == ""
 }
 
 type pairingJSON struct {
