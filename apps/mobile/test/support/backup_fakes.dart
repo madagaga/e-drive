@@ -134,6 +134,11 @@ class FakeRemote implements BackupRemote {
   @override
   Future<List<RemoteSpace>> spaces() async => spaceList;
 
+  bool toSort = true;
+
+  @override
+  Future<bool> toSortReady() async => toSort;
+
   @override
   Future<void> ensureFolder(String spaceId, String path) async =>
       createdFolders.add('$spaceId:$path');
@@ -159,6 +164,9 @@ class FakeRemote implements BackupRemote {
     required int size,
   }) async {
     if (createFailure != null) throw createFailure!;
+    if (spaceId == null && !toSort) {
+      throw const ApiFailure(ApiFailureKind.server, statusCode: 409);
+    }
     final url = 'http://fake/api/uploads/${creates.length + 1}';
     creates.add(url);
     uploads[url] = BytesBuilder();

@@ -44,20 +44,35 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
 
   Future<void> _pickDefaultSpace() async {
     final l10n = AppLocalizations.of(context);
-    final space = await showDialog<RemoteSpace>(
+    final choice = await showDialog<(RemoteSpace?,)>(
       context: context,
       builder: (context) => SimpleDialog(
         title: Text(l10n.backupDefaultSpace),
         children: [
+          ListTile(
+            key: const Key('default-to-sort'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            enabled: _c.toSortReady ?? false,
+            title: Text(l10n.collInbox),
+            subtitle: Text(
+              _c.toSortReady ?? false
+                  ? l10n.backupToSortHint
+                  : l10n.backupToSortOff,
+            ),
+            onTap: () => Navigator.pop(context, (null,)),
+          ),
           for (final s in _c.spaces)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, s),
-              child: Text(s.name),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              title: Text(s.name),
+              onTap: () => Navigator.pop(context, (s,)),
             ),
         ],
       ),
     );
-    if (space != null) await _c.setDefaultSpace(space);
+    if (choice == null) return;
+    final (space,) = choice;
+    await (space == null ? _c.setDefaultToSort() : _c.setDefaultSpace(space));
   }
 
   Future<void> _editDestination(String id, String name) async {
@@ -67,6 +82,10 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
       builder: (context) => _DestinationDialog(
         folder: name,
         spaces: _c.spaces,
+        offerToSort: (_c.toSortReady ?? false) || (cur?.toSort ?? false),
+        toSort:
+            _c.settings.destinationFor(id)?.isToSort ??
+            _c.settings.defaultToSort,
         spaceId: cur?.spaceId ?? _c.settings.defaultSpaceId,
         path: cur?.path ?? _c.settings.defaultPathFor(name),
       ),
@@ -74,6 +93,8 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     if (result == null) return;
     if (result.useDefault) {
       await _c.setBucketDestination(id);
+    } else if (result.toSort) {
+      await _c.setBucketToSort(id);
     } else {
       await _c.setBucketDestination(
         id,
@@ -188,6 +209,8 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
             child: Text(l10n.backupBatteryAllow),
           ),
         ),
+      if (s.enabled && s.usesToSort && _c.toSortReady == false)
+        banner(l10n.uploadsProblemToSortClosed, icon: Icons.inbox_outlined),
       section(l10n.backupDestinationSection),
       ListTile(
         key: const Key('default-space'),
@@ -195,15 +218,19 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
         subtitle: Text(
           _c.spacesFailed
               ? l10n.backupSpacesFailed
+              : s.defaultToSort
+              ? l10n.collInbox
               : _c.spaceName(s.defaultSpaceId) ?? l10n.backupChooseSpace,
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: _c.spaces.isEmpty ? null : _pickDefaultSpace,
+        onTap: _hasDestinations ? _pickDefaultSpace : null,
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Text(
-          l10n.backupDefaultPathHint(s.deviceName),
+          s.defaultToSort
+              ? l10n.backupToSortHint
+              : l10n.backupDefaultPathHint(s.deviceName),
           style: TextStyle(color: scheme.onSurfaceVariant),
         ),
       ),
@@ -243,6 +270,9 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     ];
   }
 
+  bool get _hasDestinations =>
+      _c.spaces.isNotEmpty || (_c.toSortReady ?? false);
+
   Widget _bucketTile(AppLocalizations l10n, MediaBucket b) {
     final s = _c.settings;
     final cfg = s.buckets[b.id];
@@ -250,6 +280,8 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     final String subtitle;
     if (dest == null) {
       subtitle = l10n.backupFolderNeedsSpace(b.count);
+    } else if (dest.isToSort) {
+      subtitle = l10n.backupFolderTo(b.count, l10n.collInbox);
     } else {
       final space = _c.spaceName(dest.spaceId) ?? '';
       subtitle = l10n.backupFolderTo(b.count, '$space${dest.path}');
@@ -267,9 +299,9 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
               ? Theme.of(context).colorScheme.primary
               : null,
         ),
-        onPressed: _c.spaces.isEmpty
-            ? null
-            : () => _editDestination(b.id, b.name),
+        onPressed: _hasDestinations
+            ? () => _editDestination(b.id, b.name)
+            : null,
       ),
       value: cfg?.enabled ?? false,
       onChanged: (v) => _c.setBucketEnabled(b.id, v),
@@ -278,15 +310,24 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
 }
 
 class _DestinationResult {
-  const _DestinationResult.use(this.spaceId, this.path) : useDefault = false;
+  const _DestinationResult.use(this.spaceId, this.path)
+    : useDefault = false,
+      toSort = false;
+  const _DestinationResult.toSort()
+    : spaceId = null,
+      path = null,
+      useDefault = false,
+      toSort = true;
   const _DestinationResult.defaults()
     : spaceId = null,
       path = null,
-      useDefault = true;
+      useDefault = true,
+      toSort = false;
 
   final String? spaceId;
   final String? path;
   final bool useDefault;
+  final bool toSort;
 }
 
 /// Space and folder of one phone folder's destination. Owns its text controller so it outlives the closing animation.
@@ -294,12 +335,18 @@ class _DestinationDialog extends StatefulWidget {
   const _DestinationDialog({
     required this.folder,
     required this.spaces,
+    required this.offerToSort,
+    required this.toSort,
     required this.spaceId,
     required this.path,
   });
 
   final String folder;
   final List<RemoteSpace> spaces;
+
+  /// Whether "To sort" is in the list, and whether it is the current destination.
+  final bool offerToSort;
+  final bool toSort;
   final String? spaceId;
   final String path;
 
@@ -308,10 +355,15 @@ class _DestinationDialog extends StatefulWidget {
 }
 
 class _DestinationDialogState extends State<_DestinationDialog> {
+  /// "To sort" in the list of spaces (their ids are never empty).
+  static const _toSortValue = '';
+
   late final TextEditingController _path = TextEditingController(
     text: widget.path,
   );
-  late String? _spaceId = widget.spaces.any((s) => s.id == widget.spaceId)
+  late String? _spaceId = widget.toSort && widget.offerToSort
+      ? _toSortValue
+      : widget.spaces.any((s) => s.id == widget.spaceId)
       ? widget.spaceId
       : null;
 
@@ -332,19 +384,31 @@ class _DestinationDialogState extends State<_DestinationDialog> {
           DropdownButtonFormField<String>(
             key: const Key('destination-space'),
             initialValue: _spaceId,
-            decoration: InputDecoration(labelText: l10n.backupDestinationSpace),
+            decoration: InputDecoration(
+              labelText: l10n.backupDestinationSection,
+            ),
             items: [
+              if (widget.offerToSort)
+                DropdownMenuItem(
+                  value: _toSortValue,
+                  child: Text(l10n.collInbox),
+                ),
               for (final s in widget.spaces)
                 DropdownMenuItem(value: s.id, child: Text(s.name)),
             ],
             onChanged: (v) => setState(() => _spaceId = v),
           ),
           const SizedBox(height: EDriveTokens.space3),
-          TextField(
-            key: const Key('destination-path'),
-            controller: _path,
-            decoration: InputDecoration(labelText: l10n.backupDestinationPath),
-          ),
+          if (_spaceId == _toSortValue)
+            Text(l10n.backupToSortHint)
+          else
+            TextField(
+              key: const Key('destination-path'),
+              controller: _path,
+              decoration: InputDecoration(
+                labelText: l10n.backupDestinationPath,
+              ),
+            ),
         ],
       ),
       actions: [
@@ -364,7 +428,9 @@ class _DestinationDialogState extends State<_DestinationDialog> {
               ? null
               : () => Navigator.pop(
                   context,
-                  _DestinationResult.use(_spaceId, _path.text),
+                  _spaceId == _toSortValue
+                      ? const _DestinationResult.toSort()
+                      : _DestinationResult.use(_spaceId, _path.text),
                 ),
           child: Text(l10n.backupSave),
         ),

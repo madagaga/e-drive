@@ -149,14 +149,18 @@ class BackupEntry {
   );
 }
 
-/// A destination on the server.
+/// A destination on the server: a folder of a space, or the receiving folder ("To sort"), wherever the instance has it.
 class Destination {
-  const Destination(this.spaceId, this.path);
+  const Destination(String this.spaceId, String this.path);
+  const Destination.toSort() : spaceId = null, path = null;
 
-  final String spaceId;
+  bool get isToSort => spaceId == null;
+
+  /// Null for the receiving folder, like [path].
+  final String? spaceId;
 
   /// Absolute folder path in the space, `/Phone/Pixel 8/Camera`.
-  final String path;
+  final String? path;
 
   @override
   bool operator ==(Object other) =>

@@ -24,6 +24,9 @@ class BackupSettingsController extends ChangeNotifier {
   MediaAccess access = MediaAccess.none;
   bool loading = true;
   bool spacesFailed = false;
+
+  /// Whether the instance has a receiving folder ("To sort") that takes files; null when it could not be asked.
+  bool? toSortReady;
   bool permissionDenied = false;
   bool notificationsAllowed = true;
   bool batteryUnrestricted = true;
@@ -80,8 +83,15 @@ class BackupSettingsController extends ChangeNotifier {
       spacesFailed = true;
       return;
     }
+    try {
+      toSortReady = await remote.toSortReady();
+    } catch (_) {
+      toSortReady = null;
+    }
     // One writable space: no reason to make the user pick it.
-    if (settings.defaultSpaceId == null && spaces.length == 1) {
+    if (settings.defaultSpaceId == null &&
+        !settings.defaultToSort &&
+        spaces.length == 1) {
       settings = settings.copyWith(
         defaultSpaceId: spaces.first.id,
         defaultSpaceName: spaces.first.name,
@@ -152,15 +162,35 @@ class BackupSettingsController extends ChangeNotifier {
       id,
       (b) => spaceId == null || path == null
           ? b.copyWith(clearDestination: true)
-          : b.copyWith(spaceId: spaceId, path: normalizeFolderPath(path)),
+          : b.copyWith(
+              toSort: false,
+              spaceId: spaceId,
+              path: normalizeFolderPath(path),
+            ),
+    ),
+    runNow: true,
+  );
+
+  Future<void> setBucketToSort(String id) => _commit(
+    _withBucket(
+      settings,
+      id,
+      (b) => b.copyWith(clearDestination: true).copyWith(toSort: true),
     ),
     runNow: true,
   );
 
   Future<void> setDefaultSpace(RemoteSpace space) => _commit(
-    settings.copyWith(defaultSpaceId: space.id, defaultSpaceName: space.name),
+    settings.copyWith(
+      defaultToSort: false,
+      defaultSpaceId: space.id,
+      defaultSpaceName: space.name,
+    ),
     runNow: true,
   );
+
+  Future<void> setDefaultToSort() =>
+      _commit(settings.copyWith(defaultToSort: true), runNow: true);
 
   Future<void> setWifiOnly(bool v) => _commit(settings.copyWith(wifiOnly: v));
 

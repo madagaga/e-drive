@@ -169,7 +169,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupDestinationSection => 'Destination';
 
   @override
-  String get backupDefaultSpace => 'Default space';
+  String get backupDefaultSpace => 'Default destination';
+
+  @override
+  String get backupToSortHint =>
+      'Files arrive together in \"To sort\", without subfolders, for you to file later.';
+
+  @override
+  String get backupToSortOff =>
+      'Turn it on first in the settings of your instance.';
 
   @override
   String get backupChooseSpace => 'Choose a space';
@@ -335,6 +343,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get uploadsProblemNoDestination =>
       'Some selected folders have no destination space.';
+
+  @override
+  String get uploadsProblemToSortClosed =>
+      '\"To sort\" is off or not available on your instance. The files wait: turn it on, or choose another destination.';
 
   @override
   String get uploadsProblemOffline =>

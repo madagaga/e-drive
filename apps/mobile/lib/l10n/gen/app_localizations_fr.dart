@@ -169,7 +169,15 @@ class AppLocalizationsFr extends AppLocalizations {
   String get backupDestinationSection => 'Destination';
 
   @override
-  String get backupDefaultSpace => 'Espace par défaut';
+  String get backupDefaultSpace => 'Destination par défaut';
+
+  @override
+  String get backupToSortHint =>
+      'Les fichiers arrivent tous ensemble dans « À ranger », sans sous-dossier, et vous les classez plus tard.';
+
+  @override
+  String get backupToSortOff =>
+      'Activez-le d\'abord dans les réglages de votre instance.';
 
   @override
   String get backupChooseSpace => 'Choisir un espace';
@@ -335,6 +343,10 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get uploadsProblemNoDestination =>
       'Certains dossiers choisis n\'ont pas d\'espace de destination.';
+
+  @override
+  String get uploadsProblemToSortClosed =>
+      '« À ranger » est désactivé ou indisponible sur votre instance. Les fichiers attendent : activez-le, ou choisissez une autre destination.';
 
   @override
   String get uploadsProblemOffline =>

@@ -185,6 +185,83 @@ void main() {
     },
   );
 
+  testWidgets('"To sort" as the default destination, and back to a space', (
+    tester,
+  ) async {
+    final rig = rigWithFolders();
+    tall(tester);
+    await tester.pumpWidget(host(rig));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('default-space')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('default-to-sort')));
+    await tester.pumpAndSettle();
+    expect((await rig.services.settings.load()).defaultToSort, isTrue);
+    expect(find.textContaining('to To sort'), findsNWidgets(2));
+    expect(find.textContaining('Phone/Pixel 8'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('default-space')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Photos').last);
+    await tester.pumpAndSettle();
+    expect((await rig.services.settings.load()).defaultToSort, isFalse);
+    expect(find.textContaining('Photos/Phone/Pixel 8'), findsNWidgets(2));
+  });
+
+  testWidgets('"To sort" for one folder only', (tester) async {
+    final rig = rigWithFolders();
+    tall(tester);
+    await tester.pumpWidget(host(rig));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('bucket-dest-shots')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('destination-space')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('To sort').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('destination-path')), findsNothing);
+    await tester.tap(find.byKey(const Key('destination-save')));
+    await tester.pumpAndSettle();
+    final s = await rig.services.settings.load();
+    expect(s.buckets['shots']!.toSort, isTrue);
+    expect(find.textContaining('to To sort'), findsOneWidget);
+    expect(find.textContaining('Phone/Pixel 8/Camera'), findsOneWidget);
+
+    // It is remembered in the dialog, and can be undone.
+    await tester.tap(find.byKey(const Key('bucket-dest-shots')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('destination-path')), findsNothing);
+    await tester.tap(find.byKey(const Key('destination-default')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('to To sort'), findsNothing);
+  });
+
+  testWidgets('"To sort" turned off on the instance', (tester) async {
+    final rig = rigWithFolders();
+    rig.remote.toSort = false;
+    await rig.saveSettings(
+      const BackupSettings(
+        enabled: true,
+        defaultToSort: true,
+        buckets: {'cam': BucketSetting(name: 'Camera', enabled: true)},
+      ),
+    );
+    tall(tester);
+    await tester.pumpWidget(host(rig));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The files wait'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('default-space')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Turn it on first'), findsOneWidget);
+    expect(
+      tester.widget<ListTile>(find.byKey(const Key('default-to-sort'))).enabled,
+      isFalse,
+    );
+  });
+
   testWidgets('warns about battery optimisation and opens the system dialog', (
     tester,
   ) async {

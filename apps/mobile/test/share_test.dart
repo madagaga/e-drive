@@ -440,6 +440,9 @@ class _Delegate implements BackupRemote {
   final dynamic inner;
 
   @override
+  Future<bool> toSortReady() => inner.toSortReady();
+
+  @override
   Future<List<RemoteSpace>> spaces() => inner.spaces();
   @override
   Future<void> ensureFolder(String spaceId, String path) =>

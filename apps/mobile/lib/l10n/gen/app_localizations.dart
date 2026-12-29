@@ -383,8 +383,20 @@ abstract class AppLocalizations {
   /// No description provided for @backupDefaultSpace.
   ///
   /// In en, this message translates to:
-  /// **'Default space'**
+  /// **'Default destination'**
   String get backupDefaultSpace;
+
+  /// No description provided for @backupToSortHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Files arrive together in \"To sort\", without subfolders, for you to file later.'**
+  String get backupToSortHint;
+
+  /// No description provided for @backupToSortOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn it on first in the settings of your instance.'**
+  String get backupToSortOff;
 
   /// No description provided for @backupChooseSpace.
   ///
@@ -625,6 +637,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Some selected folders have no destination space.'**
   String get uploadsProblemNoDestination;
+
+  /// No description provided for @uploadsProblemToSortClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'\"To sort\" is off or not available on your instance. The files wait: turn it on, or choose another destination.'**
+  String get uploadsProblemToSortClosed;
 
   /// No description provided for @uploadsProblemOffline.
   ///

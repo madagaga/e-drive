@@ -8,6 +8,7 @@ class BucketSetting {
   const BucketSetting({
     required this.name,
     this.enabled = false,
+    this.toSort = false,
     this.spaceId,
     this.path,
   });
@@ -16,21 +17,26 @@ class BucketSetting {
   final String name;
   final bool enabled;
 
+  /// Goes to the receiving folder of the instance, whatever the default destination.
+  final bool toSort;
+
   /// Optional destination: both set, or the default destination applies.
   final String? spaceId;
   final String? path;
 
-  bool get hasCustomDestination => spaceId != null && path != null;
+  bool get hasCustomDestination => toSort || (spaceId != null && path != null);
 
   BucketSetting copyWith({
     String? name,
     bool? enabled,
     String? spaceId,
     String? path,
+    bool? toSort,
     bool clearDestination = false,
   }) => BucketSetting(
     name: name ?? this.name,
     enabled: enabled ?? this.enabled,
+    toSort: !clearDestination && (toSort ?? this.toSort),
     spaceId: clearDestination ? null : (spaceId ?? this.spaceId),
     path: clearDestination ? null : (path ?? this.path),
   );
@@ -38,6 +44,7 @@ class BucketSetting {
   Map<String, Object?> toJson() => {
     'name': name,
     'enabled': enabled,
+    'to_sort': toSort,
     'space_id': spaceId,
     'path': path,
   };
@@ -45,6 +52,7 @@ class BucketSetting {
   static BucketSetting fromJson(Map<String, dynamic> j) => BucketSetting(
     name: (j['name'] as String?) ?? '',
     enabled: (j['enabled'] as bool?) ?? false,
+    toSort: (j['to_sort'] as bool?) ?? false,
     spaceId: j['space_id'] as String?,
     path: j['path'] as String?,
   );
@@ -56,6 +64,7 @@ class BackupSettings {
     this.wifiOnly = true,
     this.chargingOnly = false,
     this.includeVideos = true,
+    this.defaultToSort = false,
     this.defaultSpaceId,
     this.defaultSpaceName,
     this.deviceName = 'Android phone',
@@ -67,6 +76,10 @@ class BackupSettings {
   final bool wifiOnly;
   final bool chargingOnly;
   final bool includeVideos;
+
+  /// The folders without a destination of their own go to the receiving folder ("To sort"); [defaultSpaceId] is kept
+  /// but does not apply.
+  final bool defaultToSort;
 
   /// Space that receives the folders without a destination of their own.
   final String? defaultSpaceId;
@@ -86,6 +99,7 @@ class BackupSettings {
     bool? wifiOnly,
     bool? chargingOnly,
     bool? includeVideos,
+    bool? defaultToSort,
     String? defaultSpaceId,
     String? defaultSpaceName,
     String? deviceName,
@@ -95,6 +109,7 @@ class BackupSettings {
     wifiOnly: wifiOnly ?? this.wifiOnly,
     chargingOnly: chargingOnly ?? this.chargingOnly,
     includeVideos: includeVideos ?? this.includeVideos,
+    defaultToSort: defaultToSort ?? this.defaultToSort,
     defaultSpaceId: defaultSpaceId ?? this.defaultSpaceId,
     defaultSpaceName: defaultSpaceName ?? this.defaultSpaceName,
     deviceName: deviceName ?? this.deviceName,
@@ -105,13 +120,19 @@ class BackupSettings {
   Destination? destinationFor(String bucketId) {
     final b = buckets[bucketId];
     if (b == null) return null;
+    if (b.toSort) return const Destination.toSort();
     if (b.hasCustomDestination) {
       return Destination(b.spaceId!, normalizeFolderPath(b.path!));
     }
+    if (defaultToSort) return const Destination.toSort();
     final space = defaultSpaceId;
     if (space == null) return null;
     return Destination(space, defaultPathFor(b.name));
   }
+
+  /// Whether a selected folder goes to the receiving folder.
+  bool get usesToSort =>
+      enabledBuckets.any((e) => destinationFor(e.key)?.isToSort ?? false);
 
   String defaultPathFor(String bucketName) =>
       '/Phone/${sanitizeSegment(deviceName)}/${sanitizeSegment(bucketName)}';
@@ -121,6 +142,7 @@ class BackupSettings {
     'wifi_only': wifiOnly,
     'charging_only': chargingOnly,
     'include_videos': includeVideos,
+    'default_to_sort': defaultToSort,
     'default_space_id': defaultSpaceId,
     'default_space_name': defaultSpaceName,
     'device_name': deviceName,
@@ -132,6 +154,7 @@ class BackupSettings {
     wifiOnly: (j['wifi_only'] as bool?) ?? true,
     chargingOnly: (j['charging_only'] as bool?) ?? false,
     includeVideos: (j['include_videos'] as bool?) ?? true,
+    defaultToSort: (j['default_to_sort'] as bool?) ?? false,
     defaultSpaceId: j['default_space_id'] as String?,
     defaultSpaceName: j['default_space_name'] as String?,
     deviceName: (j['device_name'] as String?) ?? 'Android phone',

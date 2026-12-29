@@ -41,6 +41,9 @@ class PatchResult {
 abstract interface class BackupRemote {
   Future<List<RemoteSpace>> spaces();
 
+  /// Whether the receiving folder ("To sort") is on and takes files right now.
+  Future<bool> toSortReady();
+
   /// Creates the folder and its missing parents; existing folders are fine.
   Future<void> ensureFolder(String spaceId, String path);
 
@@ -92,6 +95,12 @@ class HttpBackupRemote implements BackupRemote {
               raw['status'] == 'active' && (raw['read_only'] as bool?) != true,
         ),
     ];
+  });
+
+  @override
+  Future<bool> toSortReady() => _guard(() async {
+    final res = await _dio.get<Map<String, dynamic>>('/api/receiving-folder');
+    return res.data?['enabled'] == true && res.data?['problem'] == null;
   });
 
   @override

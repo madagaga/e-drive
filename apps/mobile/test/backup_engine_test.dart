@@ -350,6 +350,72 @@ void main() {
     expect(rig.remote.createdFolders, ['sp2:/Holidays/2026']);
   });
 
+  group('to the receiving folder', () {
+    BackupSettings toSort({bool everything = true}) => BackupSettings(
+      enabled: true,
+      defaultToSort: everything,
+      defaultSpaceId: 'sp1',
+      deviceName: 'Pixel 8',
+      buckets: {
+        'cam': BucketSetting(name: 'cam', enabled: true, toSort: !everything),
+        'shots': const BucketSetting(name: 'shots', enabled: true),
+      },
+    );
+
+    test('as the default, names no space and creates no folder', () async {
+      await rig.saveSettings(toSort());
+      rig.media.add('cam', 'a.jpg', [1]);
+      rig.media.add('shots', 'b.jpg', [2]);
+      expect((await engine().run()).uploaded, 2);
+      expect(rig.remote.uploadFolders.values, ['null:null', 'null:null']);
+      expect(rig.remote.createdFolders, isEmpty);
+    });
+
+    test('for one folder, the others keep the default space', () async {
+      await rig.saveSettings(toSort(everything: false));
+      rig.media.add('cam', 'a.jpg', [1]);
+      rig.media.add('shots', 'b.jpg', [2]);
+      expect((await engine().run()).uploaded, 2);
+      expect(
+        rig.remote.uploadFolders.values,
+        unorderedEquals(['null:null', 'sp1:/Phone/Pixel 8/shots']),
+      );
+    });
+
+    test('turned off: its files wait without failing, others go', () async {
+      await rig.saveSettings(toSort(everything: false));
+      rig.remote.toSort = false;
+      for (var i = 0; i < 60; i++) {
+        rig.media.add('cam', 'a$i.jpg', [1, i]); // more than one batch
+      }
+      rig.media.add('shots', 'b.jpg', [2]);
+      for (var i = 0; i < 7; i++) {
+        final s = await engine().run(); // more runs than maxAttempts
+        expect(s.problem, RunProblem.toSortClosed);
+        expect(s.failed, 0);
+      }
+      expect(rig.remote.uploadNames.values, ['b.jpg']);
+      expect((await rig.store.entry('cam/a0.jpg'))!.attempts, 0);
+
+      rig.remote.toSort = true;
+      final s = await engine().run();
+      expect(s.uploaded, 60);
+      expect(s.problem, isNull);
+    });
+
+    test('a refusal about one file does not stop the others', () async {
+      await rig.saveSettings(toSort());
+      rig.media.add('cam', 'a.jpg', [1]);
+      rig.remote.createFailure = const ApiFailure(
+        ApiFailureKind.server,
+        statusCode: 409,
+      );
+      final s = await engine().run();
+      expect(s.failed, 1);
+      expect(s.problem, isNull);
+    });
+  });
+
   test('off, no permission, no destination, empty or missing files', () async {
     rig.media.add('cam', 'a.jpg', [1]);
     final off = await engine().run();
