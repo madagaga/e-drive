@@ -5,8 +5,8 @@ This page covers upgrading to a new release, backing up first, and going back. T
 Update).
 
 A release (`vX.Y.Z`) updates up to three things: the `edrive` server binary, the Docker image (OS layer, helper tools
-such as ffmpeg and vips, entrypoint) and, later, the mobile app. **Settings > System > Updates** shows the state of
-each.
+such as ffmpeg and vips, entrypoint), which also carries the Android app, and that app on your phones.
+**Settings > System > Updates** shows the state of each.
 
 ## 1. Before you upgrade: back up the databases
 

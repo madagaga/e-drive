@@ -5,6 +5,43 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-29
+
+**Pull the new image** (`docker compose pull && docker compose up -d`): it carries the Android app. The binary-only
+update from Settings > System works too, but the instance then has no app to offer.
+
+After the update, the server reads every file once in the background, at low priority, to compute the hash used by
+Duplicates and by the phone backup. This can take hours on a large library; the list of duplicates fills up as it goes.
+Your past decisions on duplicates are kept. To go back to 0.3.x, restore the database copy taken before the update
+(see `docs/upgrading.md`).
+
+### Android app
+
+- New app for Android 8 and later, in English and French. Your instance offers it on its `/install` page: open the QR
+  code in Settings > Sessions & devices > Install the Android app. Later versions are offered by the app itself and
+  downloaded from your instance.
+- Pair a phone by scanning a QR code, with nothing to type, and approve it in the browser. Settings > Sessions & devices
+  lists the paired phones and revokes them.
+- Photo and video backup in the background, folder by folder, each with its own destination if you want one. It uses
+  Wi-Fi only by default, can wait for the charger, resumes after an interruption and does not send again what the
+  instance already has.
+- Browse the files and photos, search, open pictures and videos, and download files to the phone.
+- Send files from any app with the Android share menu, to To sort or to the folder you choose.
+- Optional lock with the fingerprint, the face or the screen lock of the phone.
+- A paired phone can browse, download and add files. It cannot delete files or change the settings of the instance.
+
+### Duplicates
+
+- Exact duplicates now come from the hash of the whole content of every file.
+
+### API
+
+- New endpoints for the app: device pairing and paired devices, `POST /api/uploads/check`, browsing by kind and recent
+  files, `GET /api/app/android` and the APK. Paired phones authenticate with a bearer token limited to the operations
+  they need.
+- Spaces now include `capacity` (total and free bytes).
+- In the summary of the duplicates, `pending_fingerprints` is replaced by `hashing_pending`.
+
 ## [0.3.0] - 2026-12-16
 
 Can be installed from Settings > System as a binary-only update when you run the 0.2.1 image. The database gains a
