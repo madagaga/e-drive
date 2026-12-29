@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import '../api_client.dart';
 import 'backup_models.dart';
@@ -12,6 +11,7 @@ import 'backup_settings.dart';
 import 'backup_store.dart';
 import 'file_hasher.dart';
 import 'media_source.dart';
+import 'tus_transfer.dart';
 
 /// Why a run ended early, shown on the Uploads tab.
 enum RunProblem {
@@ -70,9 +70,6 @@ class _Revoked implements Exception {}
 class _Offline implements Exception {}
 
 class _Cancelled implements Exception {}
-
-/// The next attempt must start the upload again (the server forgot it, or the file changed).
-class _Restart implements Exception {}
 
 /// Scan the selected folders, hash what is new, ask the server what it already has, upload the rest with tus.
 ///
@@ -354,17 +351,8 @@ class BackupEngine {
   /// Maps a failed call to what the run does about it: stop (revoked, or the server/network is not usable) or let the
   /// caller fail the file (returns null).
   Exception _classify(ApiFailure f) {
-    switch (f.kind) {
-      case ApiFailureKind.unauthorized:
-        return _Revoked();
-      case ApiFailureKind.network:
-      case ApiFailureKind.rateLimited:
-        return _Offline();
-      case ApiFailureKind.server:
-      case ApiFailureKind.notFound:
-        final code = f.statusCode;
-        return (code == null || code >= 500) ? _Offline() : f;
-    }
+    if (f.kind == ApiFailureKind.unauthorized) return _Revoked();
+    return isTransientFailure(f) ? _Offline() : f;
   }
 
   Future<void> _upload(BackupEntry entry) async {
@@ -397,7 +385,7 @@ class BackupEngine {
       try {
         e = await _transfer(e, file, dest, restarted: attempt > 0);
         return;
-      } on _Restart {
+      } on TransferRestart {
         e = e.copyWith(clearUpload: true);
         await store.put(e);
       } on ApiFailure catch (f) {
@@ -459,72 +447,28 @@ class BackupEngine {
       }
     }
 
-    var url = e.uploadUrl;
-    var offset = 0;
-    if (url != null) {
-      final held = await remote.offset(url);
-      if (held == null || held > e.size) {
-        url = null;
-      } else {
-        offset = held;
-      }
-    }
-    // The server forgets an upload once it is complete. A run killed between the last chunk and its answer would send
-    // the file a second time: ask whether it is there first.
-    if (url == null && (restarted || e.uploadUrl != null)) {
-      final res = await remote.check([e.hash!]);
-      if (res.present.contains(e.hash!.toLowerCase())) {
-        final done = _stamped(e.copyWith(clearUpload: true), FileStatus.done);
-        await store.put(done);
-        _uploaded++;
-        return done;
-      }
-    }
-    url ??= await remote.createUpload(
-      spaceId: dest.spaceId,
-      parentPath: dest.path,
-      filename: e.title,
+    var cur = e;
+    final finalPath = await TusTransfer(remote, chunkSize: chunkSize).send(
+      file: file,
       size: e.size,
-    );
-
-    var cur = _stamped(
-      e,
-      FileStatus.uploading,
-      error: null,
-    ).copyWith(uploadUrl: url, offset: offset);
-    await store.put(cur);
-
-    String? finalPath;
-    var resyncs = 0;
-    final raf = await file.open();
-    try {
-      while (offset < e.size) {
-        _checkCancelled();
-        final n = math.min(chunkSize, e.size - offset);
-        await raf.setPosition(offset);
-        final Uint8List bytes = await raf.read(n);
-        if (bytes.length != n) throw _Restart();
-        try {
-          final r = await remote.patch(url, offset, bytes);
-          offset = r.offset;
-          finalPath = r.finalPath ?? finalPath;
-        } on ApiFailure catch (f) {
-          // 409: the server's offset is not ours (a previous PATCH landed, or still holds the lock). Ask it.
-          if (f.statusCode == 409 && resyncs++ < 3) {
-            final held = await remote.offset(url);
-            if (held == null) throw _Restart();
-            offset = held;
-            continue;
-          }
-          if (f.statusCode == 404 || f.statusCode == 410) throw _Restart();
-          rethrow;
-        }
-        cur = cur.copyWith(offset: offset, updatedAt: _now);
+      hash: e.hash!,
+      resumeUrl: e.uploadUrl,
+      restarted: restarted,
+      checkCancelled: _checkCancelled,
+      create: () => remote.createUpload(
+        spaceId: dest.spaceId,
+        parentPath: dest.path,
+        filename: e.title,
+        size: e.size,
+      ),
+      save: (url, offset) async {
+        cur = _stamped(
+          cur,
+          FileStatus.uploading,
+        ).copyWith(uploadUrl: url, offset: offset);
         await store.put(cur);
-      }
-    } finally {
-      await raf.close();
-    }
+      },
+    );
     final done = _stamped(
       cur.copyWith(clearUpload: true),
       FileStatus.done,
