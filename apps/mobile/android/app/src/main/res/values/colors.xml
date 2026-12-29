@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The page background of lib/theme/tokens.dart, so that the app does not open with a white flash. -->
+    <color name="edrive_bg">#F1F1EE</color>
+    <color name="edrive_accent">#0F766E</color>
+</resources>
