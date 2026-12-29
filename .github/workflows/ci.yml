@@ -14,13 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The tests on a real arm64 machine (the Raspberry Pi target): cross-compiling is not enough to run them. go-tools
+  # below runs the same tests on amd64.
   go:
-    name: go (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+    name: go (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
     defaults:
       run:
         working-directory: apps/server
@@ -30,7 +28,6 @@ jobs:
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
-      - run: go vet ./...
       - run: go test ./...
 
   web:
@@ -56,7 +53,7 @@ jobs:
         working-directory: apps/web
         run: bun run test
 
-  # Runs the tests that skip when external tools are missing (see exec.LookPath
+  # The amd64 tests, with the tests that skip when external tools are missing (see exec.LookPath
   # skips in rsync, pdftotext and vipsthumbnail tests), so they actually execute.
   go-tools:
     name: go tests with external tools
@@ -70,6 +67,7 @@ jobs:
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
+      - run: go vet ./...
       - name: Install external tools
         run: |
           sudo apt-get update
