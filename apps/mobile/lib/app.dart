@@ -5,19 +5,27 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/backup/backup_remote.dart';
 import 'core/backup/backup_services.dart';
+import 'core/backup/backup_settings.dart';
 import 'core/backup/backup_store.dart';
 import 'core/backup/backup_worker.dart';
 import 'core/credentials.dart';
 import 'core/library/device_files.dart';
 import 'core/library/thumbnails.dart';
+import 'core/library/library_api.dart';
 import 'core/platform.dart';
 import 'core/session.dart';
+import 'core/share/share_platform.dart';
+import 'core/share/share_scheduler.dart';
+import 'core/share/share_services.dart';
+import 'core/share/share_store.dart';
+import 'core/share/share_worker.dart';
 import 'features/browse/services.dart';
 import 'features/pairing/http_pairing_backend.dart';
 import 'features/pairing/pair_controller.dart';
 import 'features/pairing/pair_screen.dart';
 import 'features/pairing/pairing_flow.dart';
 import 'features/pairing/qr_scanner.dart';
+import 'features/share/share_coordinator.dart';
 import 'features/shell/home_shell.dart';
 import 'l10n/gen/app_localizations.dart';
 import 'theme/theme.dart';
@@ -37,9 +45,10 @@ class EDriveApp extends StatefulWidget {
     required this.backup,
     required this.browse,
     this.clearCache,
+    this.shares,
   });
 
-  factory EDriveApp.production(BackupStore backupStore) {
+  factory EDriveApp.production(BackupStore backupStore, ShareStore shareStore) {
     final session = Session(store: SecureCredentialsStore());
     final files = ChannelDeviceFiles();
     return EDriveApp(
@@ -53,6 +62,20 @@ class EDriveApp extends StatefulWidget {
         return client == null ? null : HttpBackupRemote(client);
       }),
       browse: () => BrowseServices.production(session, files),
+      shares: ShareServices(
+        store: shareStore,
+        platform: ChannelSharePlatform(),
+        scheduler: WorkmanagerShareScheduler(),
+        backupSettings: BackupSettingsStore(backupStore),
+        remote: () {
+          final client = session.client;
+          return client == null ? null : HttpBackupRemote(client);
+        },
+        library: () {
+          final client = session.client;
+          return client == null ? null : HttpLibraryApi(client);
+        },
+      ),
       clearCache: () async {
         await DiskCache(files.cacheDirectory).clear();
         PaintingBinding.instance.imageCache.clear();
@@ -70,6 +93,9 @@ class EDriveApp extends StatefulWidget {
   /// Builds what the browsing screens need, once paired.
   final BrowseServices Function() browse;
 
+  /// Receiving files from the share sheet; null leaves it out.
+  final ShareServices? shares;
+
   /// Forgets the thumbnails kept on the phone.
   final Future<void> Function()? clearCache;
 
@@ -82,6 +108,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
   StreamSubscription<Uri>? _linkSub;
   SessionPhase? _lastPhase;
   final GlobalKey<NavigatorState> _navigator = GlobalKey<NavigatorState>();
+  ShareCoordinator? _sharing;
 
   @override
   void initState() {
@@ -94,6 +121,16 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
     );
     widget.session.addListener(_onSession);
     unawaited(widget.session.start());
+    final shares = widget.shares;
+    if (shares != null) {
+      _sharing = ShareCoordinator(
+        services: shares,
+        session: widget.session,
+        navigator: _navigator,
+        texts: () => shareNotificationTexts(workerStrings()),
+      );
+      unawaited(_sharing!.start());
+    }
     _linkSub = widget.deepLinks.stream.listen(_onLink);
     unawaited(
       widget.deepLinks.initial().then((uri) {
@@ -110,12 +147,17 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
       _lastLink = null;
       // Screens opened on top (viewer, settings) belong to the pairing that just ended.
       _navigator.currentState?.popUntil((r) => r.isFirst);
+      _sharing?.sessionEnded();
+      final shares = widget.shares;
+      if (shares != null) unawaited(shares.reset().catchError((_) {}));
       final clear = widget.clearCache;
       if (clear != null) unawaited(clear().catchError((_) {}));
       // Unpaired or revoked: stop the backup and forget its queue.
       unawaited(widget.backup.reset(notificationTexts(workerStrings())));
     }
     _lastPhase = widget.session.phase;
+    // A share that arrived while the session was being read.
+    _sharing?.show();
   }
 
   void _onLink(Uri uri) {
@@ -142,6 +184,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _sharing?.dispose();
     _linkSub?.cancel();
     widget.session.removeListener(_onSession);
     _pairing.dispose();
@@ -181,6 +224,7 @@ class _EDriveAppState extends State<EDriveApp> with WidgetsBindingObserver {
             backup: widget.backup,
             deviceName: widget.deviceName,
             browse: widget.browse,
+            shares: widget.shares,
           ),
         },
       ),

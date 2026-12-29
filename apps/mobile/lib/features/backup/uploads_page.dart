@@ -5,6 +5,9 @@ import '../../core/backup/backup_engine.dart';
 import '../../core/backup/backup_models.dart';
 import '../../core/backup/backup_services.dart';
 import '../../core/backup/backup_worker.dart';
+import '../../core/share/share_services.dart';
+import '../../core/share/share_worker.dart';
+import '../share/share_tiles.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theme/tokens.dart';
 import 'backup_settings_screen.dart';
@@ -17,10 +20,12 @@ class UploadsPage extends StatefulWidget {
     required this.services,
     required this.deviceName,
     required this.active,
+    this.shares,
   });
 
   final BackupServices services;
   final Future<String> Function() deviceName;
+  final ShareServices? shares;
 
   /// Whether the tab is the one on screen: the page only polls then.
   final bool active;
@@ -30,7 +35,10 @@ class UploadsPage extends StatefulWidget {
 }
 
 class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
-  late final UploadsController _c = UploadsController(widget.services);
+  late final UploadsController _c = UploadsController(
+    widget.services,
+    shareServices: widget.shares,
+  );
 
   @override
   void initState() {
@@ -193,6 +201,21 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
                 ),
               ),
             ),
+            if (_c.shares.isNotEmpty) ...[
+              const SizedBox(height: EDriveTokens.space4),
+              Text(
+                l10n.uploadsShared,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final s in _c.shares)
+                ShareTile(
+                  key: Key('share-${s.id}'),
+                  item: s,
+                  onRetry: () =>
+                      _c.retryShare(s.id, shareNotificationTexts(l10n)),
+                  onRemove: () => _c.removeShare(s.id),
+                ),
+            ],
             const SizedBox(height: EDriveTokens.space4),
             Row(
               children: [

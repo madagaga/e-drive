@@ -200,10 +200,17 @@ class RecentFolder {
 }
 
 class ReceivingState {
-  const ReceivingState({required this.enabled, required this.pending});
+  const ReceivingState({
+    required this.enabled,
+    required this.pending,
+    this.blocked = false,
+  });
 
   final bool enabled;
   final int pending;
+
+  /// Enabled, but uploads would be refused right now (its space is offline or read-only).
+  final bool blocked;
 }
 
 class AlbumInfo {

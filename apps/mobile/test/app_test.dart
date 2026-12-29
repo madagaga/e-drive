@@ -6,6 +6,7 @@ import 'package:edrive/core/api_client.dart';
 import 'package:edrive/core/credentials.dart';
 import 'package:edrive/core/platform.dart';
 import 'package:edrive/core/session.dart';
+import 'package:edrive/core/share/share_services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -34,7 +35,9 @@ EDriveApp appWith({
   required FakeAdapter adapter,
   FakeBackend? backend,
   FakeDeepLinks? links,
+  ShareServices? shares,
 }) => EDriveApp(
+  shares: shares,
   session: Session(
     store: store,
     clientFactory: (c, onUnauthorized) => ApiClient(

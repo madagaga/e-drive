@@ -9,6 +9,8 @@ import '../../core/backup/backup_scanner.dart';
 import '../../core/backup/backup_scheduler.dart';
 import '../../core/backup/backup_services.dart';
 import '../../core/backup/backup_settings.dart';
+import '../../core/share/share_models.dart';
+import '../../core/share/share_services.dart';
 
 enum UploadsState { off, running, waiting, ready, idle, problem }
 
@@ -33,11 +35,16 @@ class LastRun {
 class UploadsController extends ChangeNotifier {
   UploadsController(
     this._services, {
+    this.shareServices,
     DateTime Function()? clock,
     this.pollEvery = const Duration(seconds: 3),
   }) : _clock = clock ?? DateTime.now;
 
   final BackupServices _services;
+  final ShareServices? shareServices;
+
+  /// Files shared with the app, newest first.
+  List<ShareItem> shares = const [];
   final DateTime Function() _clock;
   final Duration pollEvery;
 
@@ -122,7 +129,9 @@ class UploadsController extends ChangeNotifier {
     final last = _parseLastRun(
       await _services.store.getKv(BackupEngine.lastRunKey),
     );
+    final shared = await shareServices?.store.all() ?? const <ShareItem>[];
     if (_disposed) return;
+    shares = shared.reversed.toList();
     settings = s;
     counts = c;
     queue = q;
@@ -201,6 +210,16 @@ class UploadsController extends ChangeNotifier {
   Future<void> retryFailed() async {
     await _services.store.retryFailed();
     await backUpNow();
+  }
+
+  Future<void> retryShare(String id, BackupNotificationTexts texts) async {
+    await shareServices?.retry(id, texts);
+    await refresh();
+  }
+
+  Future<void> removeShare(String id) async {
+    await shareServices?.remove(id);
+    await refresh();
   }
 
   @override

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/backup/backup_services.dart';
 import '../../core/session.dart';
+import '../../core/share/share_services.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../backup/backup_settings_screen.dart';
+import '../share/destination_tile.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({
@@ -11,11 +13,13 @@ class AccountPage extends StatefulWidget {
     required this.session,
     required this.backup,
     required this.deviceName,
+    this.shares,
   });
 
   final Session session;
   final BackupServices backup;
   final Future<String> Function() deviceName;
+  final ShareServices? shares;
 
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -106,6 +110,10 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ),
         ),
+        if (widget.shares case final shares?) ...[
+          const SizedBox(height: 8),
+          Card(child: ShareDestinationTile(services: shares)),
+        ],
         const SizedBox(height: 16),
         OutlinedButton.icon(
           key: const Key('unpair'),

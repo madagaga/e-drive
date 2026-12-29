@@ -239,7 +239,11 @@ class HttpLibraryApi implements LibraryApi {
   @override
   Future<ReceivingState> receiving() async {
     final res = await _guard(() => _api.getReceivingFolder());
-    return ReceivingState(enabled: res.enabled, pending: res.pending);
+    return ReceivingState(
+      enabled: res.enabled,
+      pending: res.pending,
+      blocked: res.problem != null,
+    );
   }
 
   @override

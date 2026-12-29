@@ -52,6 +52,25 @@ How it works (`lib/core/backup/`):
 
 The server does not take a modification time with an upload, so uploaded files get the upload time as mtime.
 
+## Sharing to e-drive
+
+e-drive is in the Android share sheet for one or several files (`ACTION_SEND`, `ACTION_SEND_MULTIPLE`). A confirmation
+screen lists them and shows the destination: "To sort" when the instance has its receiving folder enabled, else the
+default space of the backup, else the user picks a space and folder. The last choice is remembered (Account tab,
+"Destination of shared files"). Send returns to the app the files came from.
+
+How it works (`lib/core/share/`):
+
+- **Copy first**: Android only lends access to a shared file, so each one is streamed into the app's private storage
+  (`MainActivity.kt`, after a free space check). Only `content://` URIs of other apps are accepted. Names are sanitized.
+  The copy is deleted once uploaded, found on the instance already, or removed; orphans are purged at the next start.
+- **Upload**: a WorkManager job of its own (`edrive.share.send`), with the same tus transfer, duplicate check and
+  remote as the backup. It needs any network: the backup's switch, "Wi-Fi only" and "charging only" do not apply. Its
+  queue is a separate database (`edrive_share.db`), so shares and backup runs cannot disturb each other.
+- Plain text and links are not accepted. The manifest lists the accepted types and cannot ask for an attached file, so
+  a single `.txt` (or `.html`) file announced as `text/plain` (`text/html`) is not offered to e-drive either; several
+  files at once always are.
+
 ## Browsing
 
 Read-only: nothing is deleted, moved, renamed, shared or marked as favourite from the phone.
@@ -156,10 +175,12 @@ lib/
   main.dart, app.dart          entry point; the root widget (pair screen or app, deep links)
   core/                        ApiClient (bearer, timeouts, 401), credentials storage, Session, deep links, device name
   core/library/                browsing: API mapping, pagination, day index, thumbnail cache, downloads
+  core/share/                  files shared to the app: queue, upload engine, destination, name sanitizing, scheduling
   core/backup/                 photo backup: engine, tus client, media access, SQLite store, settings, WorkManager worker
   features/pairing/            link parsing, PairingFlow (state machine), PairController, pair and manual entry screens
   features/backup/             backup settings screen, Uploads tab
   features/browse/             Home, category, folder, photos, search, viewer and download screens
+  features/share/              confirmation screen, destination picker, rows of the Uploads tab
   features/shell/              bottom bar, Account (backup settings, unpair)
   theme/                       design tokens and Material 3 themes
   l10n/                        ARB files and generated localisations

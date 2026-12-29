@@ -686,4 +686,101 @@ class AppLocalizationsEn extends AppLocalizations {
   String sizeTB(String n) {
     return '$n TB';
   }
+
+  @override
+  String get shareTitle => 'Send to e-drive';
+
+  @override
+  String get shareDestination => 'Destination';
+
+  @override
+  String get shareDefaultDestination => 'Destination of shared files';
+
+  @override
+  String get shareAutomatic => 'Automatic';
+
+  @override
+  String get shareAutomaticHint =>
+      '\"To sort\" when your instance has it, else the default space of the backup.';
+
+  @override
+  String get shareLooking => 'Looking for the destination…';
+
+  @override
+  String get shareChooseDestination => 'Choose where to send';
+
+  @override
+  String get shareChooseFolder => 'Choose this folder';
+
+  @override
+  String get shareSend => 'Send';
+
+  @override
+  String get shareNothing => 'There is no file to send.';
+
+  @override
+  String shareRefused(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items cannot be sent.',
+      one: '1 item cannot be sent.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String shareCopying(int index, int total) {
+    return 'Preparing file $index of $total…';
+  }
+
+  @override
+  String get shareNoSpace =>
+      'Not enough free space on the phone to prepare these files.';
+
+  @override
+  String get shareUnreadable =>
+      'A file could not be read. Share it again from the other app.';
+
+  @override
+  String get shareUnexpected => 'The files could not be prepared. Try again.';
+
+  @override
+  String get shareNotPaired =>
+      'This phone is not paired with an instance. Pair it first, then share the files again.';
+
+  @override
+  String get shareChannelName => 'Shared files';
+
+  @override
+  String get shareNotificationTitle => 'Sending to e-drive';
+
+  @override
+  String shareNotificationProgress(int done, int total) {
+    return 'Sending file $done of $total';
+  }
+
+  @override
+  String get uploadsShared => 'Shared with e-drive';
+
+  @override
+  String get uploadsShareDone => 'Sent';
+
+  @override
+  String get uploadsShareFailedDestination =>
+      'Failed: the destination does not accept files';
+
+  @override
+  String get uploadsShareFailedTooLarge =>
+      'Failed: the file is too large for the instance';
+
+  @override
+  String get uploadsShareFailedRejected => 'Failed: refused by the instance';
+
+  @override
+  String get uploadsShareFailedMissing =>
+      'Failed: the file cannot be read any more';
+
+  @override
+  String get uploadsShareRemove => 'Remove';
 }
