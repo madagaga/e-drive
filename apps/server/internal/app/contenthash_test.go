@@ -148,11 +148,7 @@ func TestInterruptedUploadIsHashedByTheWorker(t *testing.T) {
 
 	_, loc := c.create(len(data), meta("space_id", sp.ID, "parent_path", "/", "filename", "resumed.bin"))
 	// The connection drops in the first chunk: the hash of what was streamed cannot be trusted.
-	if r, err := c.do("PATCH", loc, map[string]string{"Upload-Offset": "0", "Content-Type": "application/offset+octet-stream"},
-		&breakingReader{data: data, n: 300 << 10}, int64(len(data))); err == nil {
-		r.Body.Close()
-		t.Fatal("interrupted patch succeeded")
-	}
+	c.interrupt(loc, data, 300<<10)
 	c.resume(loc, data).Body.Close()
 	h := want(data)
 	if got := checkHashes(t, srv, h); len(got.Present) != 0 || got.Complete {
