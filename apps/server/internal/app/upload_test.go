@@ -108,6 +108,29 @@ func (c tusClient) resume(loc string, data []byte) *nethttp.Response {
 	}
 }
 
+// interrupt starts sending data and drops the connection after n bytes, until the server has kept a part of them. When
+// the connection drops before the server read anything, nothing was sent as far as it knows: that attempt is made again.
+func (c tusClient) interrupt(loc string, data []byte, n int) {
+	c.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		r, err := c.do("PATCH", loc, map[string]string{"Upload-Offset": "0", "Content-Type": "application/offset+octet-stream"},
+			&breakingReader{data: data, n: n}, int64(len(data)))
+		if err == nil { // the server may answer the broken request before the client notices, but never accept it
+			r.Body.Close()
+			if r.StatusCode < 400 {
+				c.t.Fatalf("interrupted patch: status %d", r.StatusCode)
+			}
+		}
+		for range 10 { // the server may still be storing what it read
+			if c.offset(loc) > 0 {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	c.t.Fatal("the server never kept a part of the interrupted upload")
+}
+
 // breakingReader yields n bytes, then fails like a dropped connection.
 type breakingReader struct {
 	data []byte
