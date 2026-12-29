@@ -66,5 +66,10 @@ void main() {
       // TODO
     });
 
+    // SpaceCapacity capacity
+    test('to test the property `capacity`', () async {
+      // TODO
+    });
+
   });
 }

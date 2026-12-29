@@ -34,6 +34,15 @@ void main() {
       // TODO
     });
 
+    // The Android app this instance offers
+    //
+    // Public: a phone that does not have the app yet has no credential. `HEAD` is accepted too. A server without an app (a development build, a binary outside the image) answers `available: false` with null fields. 
+    //
+    //Future<AndroidApp> getAndroidApp() async
+    test('test getAndroidApp', () async {
+      // TODO
+    });
+
     // Authentication state
     //
     // Always public. `setup_required` is true while no account exists; the one-time setup token is then printed in the server log (and in `edrive serve` output). 

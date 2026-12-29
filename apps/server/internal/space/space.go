@@ -21,6 +21,7 @@ import (
 	"e-drive/internal/domain"
 	"e-drive/internal/scan"
 	"e-drive/internal/storage"
+	"e-drive/internal/sysinfo"
 )
 
 const maxNameLen = 255
@@ -74,6 +75,8 @@ type Config struct {
 	Settings domain.SettingsStore
 	// Remover deletes the system database rows of a removed space (see remove.go); without it removal is unavailable.
 	Remover domain.SpaceRemover
+	// Disk measures a filesystem for Capacities (sysinfo.DiskUsage when nil); tests replace it.
+	Disk func(path string) (sysinfo.Disk, error)
 }
 
 // LiveSettings are the scan settings that can change while the server runs.
@@ -118,6 +121,9 @@ type Service struct {
 
 	// moves runs the jobs that move entries to another space.
 	moves moveRegistry
+
+	// capacity remembers the disk figures and keeps one measure per space in flight.
+	capacity capacityCache
 }
 
 // New builds a Service.
@@ -130,6 +136,9 @@ func New(cfg Config) *Service {
 	}
 	if cfg.Rename == nil {
 		cfg.Rename = os.Rename
+	}
+	if cfg.Disk == nil {
+		cfg.Disk = sysinfo.DiskUsage
 	}
 	return &Service{
 		cfg:     cfg,

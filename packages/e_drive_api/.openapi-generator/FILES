@@ -4,6 +4,7 @@ README.md
 analysis_options.yaml
 doc/Album.md
 doc/AlbumView.md
+doc/AndroidApp.md
 doc/AuthState.md
 doc/BrowseItem.md
 doc/BrowsePage.md
@@ -38,6 +39,7 @@ doc/SearchResult.md
 doc/ShareLink.md
 doc/SkippedSpace.md
 doc/Space.md
+doc/SpaceCapacity.md
 doc/Version.md
 lib/e_drive_api.dart
 lib/src/api.dart
@@ -51,6 +53,7 @@ lib/src/auth/oauth.dart
 lib/src/date_serializer.dart
 lib/src/model/album.dart
 lib/src/model/album_view.dart
+lib/src/model/android_app.dart
 lib/src/model/auth_state.dart
 lib/src/model/browse_item.dart
 lib/src/model/browse_page.dart
@@ -85,11 +88,13 @@ lib/src/model/search_result.dart
 lib/src/model/share_link.dart
 lib/src/model/skipped_space.dart
 lib/src/model/space.dart
+lib/src/model/space_capacity.dart
 lib/src/model/version.dart
 lib/src/serializers.dart
 pubspec.yaml
 test/album_test.dart
 test/album_view_test.dart
+test/android_app_test.dart
 test/auth_state_test.dart
 test/browse_item_test.dart
 test/browse_page_test.dart
@@ -123,5 +128,6 @@ test/search_hit_test.dart
 test/search_result_test.dart
 test/share_link_test.dart
 test/skipped_space_test.dart
+test/space_capacity_test.dart
 test/space_test.dart
 test/version_test.dart

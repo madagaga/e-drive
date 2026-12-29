@@ -32,6 +32,7 @@ import (
 	"e-drive/internal/licenses"
 	"e-drive/internal/links"
 	"e-drive/internal/media"
+	"e-drive/internal/mobileapp"
 	"e-drive/internal/notify"
 	"e-drive/internal/photos"
 	"e-drive/internal/search"
@@ -489,6 +490,7 @@ func (c *Core) Handler(version string, webHandler nethttp.Handler) (nethttp.Hand
 		Links: c.Links, Audit: c.Audit, Profiles: c.Store, Settings: c.Settings, Admin: c.Admin, Backup: c.Backup, Import: c.Import, Update: c.Update, Notifications: c.Notify,
 		Federation: c.Federation, FederationMaxUpload: c.Settings.MaxUploadSize,
 		Licenses: licenses.Text(),
+		App:      mobileapp.Load(c.cfg.AppDir, c.log),
 	}), nil
 }
 

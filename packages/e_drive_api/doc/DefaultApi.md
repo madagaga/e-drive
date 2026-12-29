@@ -12,6 +12,7 @@ Method | HTTP request | Description
 [**browseFiles**](DefaultApi.md#browsefiles) | **GET** /api/browse | The files of a kind, newest first
 [**claimDevicePairing**](DefaultApi.md#claimdevicepairing) | **POST** /api/devices/pair/claim | Claim a pairing with the scanned code (phone)
 [**getAlbum**](DefaultApi.md#getalbum) | **GET** /api/albums/{albumId} | Get an album with its items
+[**getAndroidApp**](DefaultApi.md#getandroidapp) | **GET** /api/app/android | The Android app this instance offers
 [**getAuthState**](DefaultApi.md#getauthstate) | **GET** /api/auth/me | Authentication state
 [**getKindStats**](DefaultApi.md#getkindstats) | **GET** /api/stats/kinds | Number and size of the files per kind
 [**getMediaInfo**](DefaultApi.md#getmediainfo) | **GET** /api/spaces/{id}/nodes/{nodeId}/info | Details of an image or a video
@@ -175,6 +176,45 @@ Name | Type | Description  | Notes
 ### Authorization
 
 [csrfHeader](../README.md#csrfHeader), [cookieAuth](../README.md#cookieAuth), [bearerAuth](../README.md#bearerAuth)
+
+### HTTP request headers
+
+ - **Content-Type**: Not defined
+ - **Accept**: application/json
+
+[[Back to top]](#) [[Back to API list]](../README.md#documentation-for-api-endpoints) [[Back to Model list]](../README.md#documentation-for-models) [[Back to README]](../README.md)
+
+# **getAndroidApp**
+> AndroidApp getAndroidApp()
+
+The Android app this instance offers
+
+Public: a phone that does not have the app yet has no credential. `HEAD` is accepted too. A server without an app (a development build, a binary outside the image) answers `available: false` with null fields. 
+
+### Example
+```dart
+import 'package:e_drive_api/api.dart';
+
+final api = EDriveApi().getDefaultApi();
+
+try {
+    final response = api.getAndroidApp();
+    print(response);
+} catch on DioException (e) {
+    print('Exception when calling DefaultApi->getAndroidApp: $e\n');
+}
+```
+
+### Parameters
+This endpoint does not need any parameter.
+
+### Return type
+
+[**AndroidApp**](AndroidApp.md)
+
+### Authorization
+
+No authorization required
 
 ### HTTP request headers
 

@@ -11,7 +11,7 @@ $env:EDRIVE_STATE_DIR='.\tmp\state'; $env:EDRIVE_DATA_DIR='.\tmp\data'; go run .
 Variables: `EDRIVE_STATE_DIR` (`/var/lib/edrive`), `EDRIVE_DATA_DIR` (`/data`), `EDRIVE_LISTEN` (`:8080`),
 `EDRIVE_MAX_UPLOAD_SIZE` (bytes, default 20 GiB), `EDRIVE_MINISCAN` (`true`), `EDRIVE_SCAN_INTERVAL` (`24h`, `0` =
 disabled; default of new spaces), `EDRIVE_SCAN_STABLE_AFTER` (`10s`, `0` = off); see "External changes" below. Authentication: `EDRIVE_TRUSTED_PROXIES` (empty), `EDRIVE_INSECURE_COOKIES` (`false`);
-see "Authentication" below. Google Takeout import: `EDRIVE_IMPORT_DIR` (empty = no import folder), `EDRIVE_IMPORT_ALLOW_HTTP` (`false`), `EDRIVE_IMPORT_MAX_DOWNLOAD` (bytes, default 256 GiB); see "Google Takeout import" below.
+see "Authentication" below. Google Takeout import: `EDRIVE_IMPORT_DIR` (empty = no import folder), `EDRIVE_IMPORT_ALLOW_HTTP` (`false`), `EDRIVE_IMPORT_MAX_DOWNLOAD` (bytes, default 256 GiB); see "Google Takeout import" below. Android app served to phones: `EDRIVE_APP_DIR` (`/usr/share/edrive/app`: `e-drive.apk` and `app.json`; see `deploy/README.md`).
 Cross-compilation: `CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/edrive`.
 
 ## Native storage (POC 1)

@@ -16,6 +16,8 @@ const (
 	DefaultStateDir = "/var/lib/edrive"
 	DefaultDataDir  = "/data"
 	DefaultListen   = ":8080"
+	// DefaultAppDir is where the image keeps the Android app it serves.
+	DefaultAppDir = "/usr/share/edrive/app"
 
 	// DefaultMaxUploadSize is 20 GiB.
 	DefaultMaxUploadSize int64 = 20 << 30
@@ -70,6 +72,8 @@ type Config struct {
 	UpdateCheck bool
 	// ImageVersion (EDRIVE_IMAGE_VERSION, set by the image) is the version of the image; empty outside of it.
 	ImageVersion string
+	// AppDir (EDRIVE_APP_DIR) holds the Android app served to phones: e-drive.apk and app.json.
+	AppDir string
 	// BinaryOverride (EDRIVE_BINARY_OVERRIDE, set by the image entrypoint) says that the running binary is an
 	// updated one from the state directory.
 	BinaryOverride bool
@@ -103,6 +107,7 @@ func Load(getenv func(string) string) (Config, error) {
 
 		UpdateCheck:    true,
 		ImageVersion:   get("EDRIVE_IMAGE_VERSION", ""),
+		AppDir:         get("EDRIVE_APP_DIR", DefaultAppDir),
 		LinkMaxDays:    DefaultLinkMaxDays,
 		AuditRetention: DefaultAuditRetention,
 	}

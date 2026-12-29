@@ -8,8 +8,9 @@ info:
     **Authentication.** The instance has a single account (password + TOTP). A browser
     session is an `edrive_session` cookie (HttpOnly, SameSite=Lax, Secure) obtained from
     `POST /api/auth/login`. Every `/api` route requires it, except `GET /api/version`,
-    `GET /api/auth/me`, `POST /api/auth/login` and `POST /api/auth/setup/*`; unauthenticated
-    requests get `401 {"error":"unauthenticated"}`. `/healthz` and the web interface are public.
+    `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/setup/*` and `GET`/`HEAD` on
+    `/api/app/android` and `/api/app/android/apk`; unauthenticated requests get
+    `401 {"error":"unauthenticated"}`. `/healthz` and the web interface are public.
 
     **Devices.** The mobile app has no cookie: it is paired by scanning a QR code shown in the web UI
     (`/api/devices/pairings`, `/api/devices/pair/*`; also public: `claim` and `poll`) and then sends
@@ -56,6 +57,59 @@ paths:
                 $ref: "#/components/schemas/Version"
         "500":
           description: Internal error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/app/android:
+    get:
+      operationId: getAndroidApp
+      security: []
+      summary: The Android app this instance offers
+      description: |
+        Public: a phone that does not have the app yet has no credential. `HEAD` is accepted too. A server without
+        an app (a development build, a binary outside the image) answers `available: false` with null fields.
+      responses:
+        "200":
+          description: The app on offer, if any.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AndroidApp"
+  /api/app/android/apk:
+    get:
+      operationId: downloadAndroidApp
+      security: []
+      summary: Download the Android app (APK)
+      description: |
+        Public. Served as an attachment named `e-drive-<version>.apk`, with `Content-Length`, an `ETag` made of the
+        SHA-256 of the file and support for `Range` requests. `HEAD` is accepted too.
+      responses:
+        "200":
+          description: The APK.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/vnd.android.package-archive:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The requested range of the APK.
+          content:
+            application/vnd.android.package-archive:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: The copy of the client is current (`If-None-Match`).
+        "404":
+          description: This server has no app to download (`app_unavailable`).
           content:
             application/json:
               schema:
@@ -5799,7 +5853,8 @@ components:
         Device token of a paired phone (`edv_...`, see `pollDevicePairing`), sent as `Authorization: Bearer <token>`.
         Such a request is authenticated by the token alone (a cookie is ignored) and does not need the CSRF header.
         A revoked or unknown token answers `401`. A device token may only browse, download and add files; every
-        other route answers `403` (`forbidden_for_device`). Allowed: `GET` on `/api/spaces`, on `nodes`, `files`,
+        other route answers `403` (`forbidden_for_device`). Allowed: `GET` on `/api/app/android` and its `apk`
+        (public anyway), on `/api/spaces`, on `nodes`, `files`,
         `nodes/{nodeId}/thumb` and `nodes/{nodeId}/info` of a space, `/api/search`, `/api/recent`, `/api/browse`,
         `/api/stats/kinds`, `/api/photos`, `/api/photos/summary`, `/api/favorites`, `/api/albums`,
         `/api/albums/{albumId}`, `/api/albums/folders`, `/api/links` and `/api/receiving-folder`;
@@ -6858,6 +6913,49 @@ components:
         created_at:
           type: string
           format: date-time
+        capacity:
+          description: |
+            Size of the disk that holds the space; null when the space is offline or suspended, or when the figure is
+            unavailable (the disk does not answer in time). Spaces on the same disk report the same figures.
+          oneOf:
+            - $ref: "#/components/schemas/SpaceCapacity"
+            - type: "null"
+    SpaceCapacity:
+      type: object
+      required: [total_bytes, free_bytes]
+      properties:
+        total_bytes:
+          type: integer
+          format: int64
+        free_bytes:
+          type: integer
+          format: int64
+          description: Space available to the server.
+    AndroidApp:
+      type: object
+      required: [available, version, version_code, size, sha256, min_app]
+      properties:
+        available:
+          type: boolean
+          description: False when this server has no app to offer; the four next fields are then null.
+        version:
+          type: [string, "null"]
+          examples: ["0.4.0"]
+        version_code:
+          type: [integer, "null"]
+          description: Android version code (major*10000 + minor*100 + patch).
+          examples: [400]
+        size:
+          type: [integer, "null"]
+          format: int64
+          description: Size of the APK in bytes.
+        sha256:
+          type: [string, "null"]
+          description: SHA-256 of the APK, lowercase hexadecimal.
+        min_app:
+          type: string
+          description: Oldest app version the running server still serves.
+          examples: ["0.0.0"]
     Node:
       type: object
       required: [id, name, path, kind, size, mtime, favorite]

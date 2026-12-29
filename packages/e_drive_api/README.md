@@ -4,8 +4,9 @@ e-drive server API (skeleton).
 **Authentication.** The instance has a single account (password + TOTP). A browser
 session is an `edrive_session` cookie (HttpOnly, SameSite=Lax, Secure) obtained from
 `POST /api/auth/login`. Every `/api` route requires it, except `GET /api/version`,
-`GET /api/auth/me`, `POST /api/auth/login` and `POST /api/auth/setup/_*`; unauthenticated
-requests get `401 {\"error\":\"unauthenticated\"}`. `/healthz` and the web interface are public.
+`GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/setup/_*` and `GET`/`HEAD` on
+`/api/app/android` and `/api/app/android/apk`; unauthenticated requests get
+`401 {\"error\":\"unauthenticated\"}`. `/healthz` and the web interface are public.
 
 **Devices.** The mobile app has no cookie: it is paired by scanning a QR code shown in the web UI
 (`/api/devices/pairings`, `/api/devices/pair/_*`; also public: `claim` and `poll`) and then sends
@@ -92,6 +93,7 @@ Class | Method | HTTP request | Description
 [*DefaultApi*](doc/DefaultApi.md) | [**browseFiles**](doc/DefaultApi.md#browsefiles) | **GET** /api/browse | The files of a kind, newest first
 [*DefaultApi*](doc/DefaultApi.md) | [**claimDevicePairing**](doc/DefaultApi.md#claimdevicepairing) | **POST** /api/devices/pair/claim | Claim a pairing with the scanned code (phone)
 [*DefaultApi*](doc/DefaultApi.md) | [**getAlbum**](doc/DefaultApi.md#getalbum) | **GET** /api/albums/{albumId} | Get an album with its items
+[*DefaultApi*](doc/DefaultApi.md) | [**getAndroidApp**](doc/DefaultApi.md#getandroidapp) | **GET** /api/app/android | The Android app this instance offers
 [*DefaultApi*](doc/DefaultApi.md) | [**getAuthState**](doc/DefaultApi.md#getauthstate) | **GET** /api/auth/me | Authentication state
 [*DefaultApi*](doc/DefaultApi.md) | [**getKindStats**](doc/DefaultApi.md#getkindstats) | **GET** /api/stats/kinds | Number and size of the files per kind
 [*DefaultApi*](doc/DefaultApi.md) | [**getMediaInfo**](doc/DefaultApi.md#getmediainfo) | **GET** /api/spaces/{id}/nodes/{nodeId}/info | Details of an image or a video
@@ -114,6 +116,7 @@ Class | Method | HTTP request | Description
 
  - [Album](doc/Album.md)
  - [AlbumView](doc/AlbumView.md)
+ - [AndroidApp](doc/AndroidApp.md)
  - [AuthState](doc/AuthState.md)
  - [BrowseItem](doc/BrowseItem.md)
  - [BrowsePage](doc/BrowsePage.md)
@@ -147,6 +150,7 @@ Class | Method | HTTP request | Description
  - [ShareLink](doc/ShareLink.md)
  - [SkippedSpace](doc/SkippedSpace.md)
  - [Space](doc/Space.md)
+ - [SpaceCapacity](doc/SpaceCapacity.md)
  - [Version](doc/Version.md)
 
 

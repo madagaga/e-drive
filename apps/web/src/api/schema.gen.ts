@@ -38,6 +38,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/android": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Android app this instance offers
+         * @description Public: a phone that does not have the app yet has no credential. `HEAD` is accepted too. A server without
+         *     an app (a development build, a binary outside the image) answers `available: false` with null fields.
+         */
+        get: operations["getAndroidApp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/android/apk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the Android app (APK)
+         * @description Public. Served as an attachment named `e-drive-<version>.apk`, with `Content-Length`, an `ETag` made of the
+         *     SHA-256 of the file and support for `Range` requests. `HEAD` is accepted too.
+         */
+        get: operations["downloadAndroidApp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/licenses": {
         parameters: {
             query?: never;
@@ -4323,6 +4365,43 @@ export interface components {
             scan_interval: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description Size of the disk that holds the space; null when the space is offline or suspended, or when the figure is
+             *     unavailable (the disk does not answer in time). Spaces on the same disk report the same figures.
+             */
+            capacity?: components["schemas"]["SpaceCapacity"] | null;
+        };
+        SpaceCapacity: {
+            /** Format: int64 */
+            total_bytes: number;
+            /**
+             * Format: int64
+             * @description Space available to the server.
+             */
+            free_bytes: number;
+        };
+        AndroidApp: {
+            /** @description False when this server has no app to offer; the four next fields are then null. */
+            available: boolean;
+            /** @example 0.4.0 */
+            version: string | null;
+            /**
+             * @description Android version code (major*10000 + minor*100 + patch).
+             * @example 400
+             */
+            version_code: number | null;
+            /**
+             * Format: int64
+             * @description Size of the APK in bytes.
+             */
+            size: number | null;
+            /** @description SHA-256 of the APK, lowercase hexadecimal. */
+            sha256: string | null;
+            /**
+             * @description Oldest app version the running server still serves.
+             * @example 0.0.0
+             */
+            min_app: string;
         };
         Node: {
             /** Format: uuid */
@@ -5975,6 +6054,73 @@ export interface operations {
             };
             /** @description Internal error. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAndroidApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app on offer, if any. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AndroidApp"];
+                };
+            };
+        };
+    };
+    downloadAndroidApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The APK. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.android.package-archive": string;
+                };
+            };
+            /** @description The requested range of the APK. */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.android.package-archive": string;
+                };
+            };
+            /** @description The copy of the client is current (`If-None-Match`). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description This server has no app to download (`app_unavailable`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

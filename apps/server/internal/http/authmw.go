@@ -63,6 +63,8 @@ func isPublicAPI(r *nethttp.Request) bool {
 	switch {
 	case p == "/api/version":
 		return r.Method == nethttp.MethodGet || r.Method == nethttp.MethodHead
+	case p == "/api/app/android", p == "/api/app/android/apk": // the phone has no app yet, so no credential
+		return r.Method == nethttp.MethodGet || r.Method == nethttp.MethodHead
 	case p == "/api/auth/me":
 		return r.Method == nethttp.MethodGet
 	case p == "/api/auth/login", p == "/api/auth/setup/start", p == "/api/auth/setup/finish":

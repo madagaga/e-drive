@@ -360,6 +360,7 @@ func TestBadBearerIsDeniedOnEveryRoute(t *testing.T) {
 
 // deviceMayCall is the exact list of what a paired phone can reach (see deviceRoutes in the http package).
 var deviceMayCall = map[string]bool{
+	"GET /api/app/android": true, "GET /api/app/android/apk": true,
 	"GET /api/spaces": true, "GET /api/spaces/x/nodes": true, "GET /api/spaces/x/files": true,
 	"GET /api/spaces/x/nodes/x/thumb": true, "GET /api/spaces/x/nodes/x/info": true,
 	"GET /api/search": true, "GET /api/recent": true, "GET /api/browse": true, "GET /api/stats/kinds": true,
@@ -375,7 +376,7 @@ func TestDeviceIsConfinedToItsRoutes(t *testing.T) {
 	api := owner.phone()
 	seen := 0
 	for _, route := range apiRoutes(t) {
-		if publicAPI[route] {
+		if publicAPI[route] && !deviceMayCall[route] {
 			continue
 		}
 		method, p, _ := strings.Cut(route, " ")
