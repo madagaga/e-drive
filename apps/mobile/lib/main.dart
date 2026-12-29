@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'app.dart';
@@ -10,5 +10,7 @@ Future<void> main() async {
   // The backup runs in WorkManager's isolate: register its entry point before anything is scheduled.
   await Workmanager().initialize(backupCallbackDispatcher);
   final store = await SqliteBackupStore.open();
+  // Sober phones: less than Flutter's 100 MB of decoded pictures.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 60 << 20;
   runApp(EDriveApp.production(store));
 }

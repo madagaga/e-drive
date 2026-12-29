@@ -55,6 +55,23 @@ Future<bool> runBackupOnce() async {
   }
 }
 
+/// A run the system has just killed (network lost, app replaced) still holds its lease for a moment. Waiting for it to
+/// expire resumes much sooner than WorkManager's backoff, which reaches several minutes.
+Future<RunSummary> runWhenFree(
+  Future<RunSummary> Function() run, {
+  Duration pause = const Duration(seconds: 5),
+}) async {
+  final tries =
+      BackupEngine.leaseTtl.inSeconds ~/ const Duration(seconds: 5).inSeconds +
+      1;
+  var summary = await run();
+  for (var i = 0; i < tries && !summary.ran && summary.incomplete; i++) {
+    await Future<void>.delayed(pause);
+    summary = await run();
+  }
+  return summary;
+}
+
 Future<bool> _runBackupOnce() async {
   final creds = await SecureCredentialsStore().read();
   if (creds == null) return true;
@@ -116,7 +133,7 @@ Future<bool> _runBackupOnce() async {
       remote: HttpBackupRemote(client),
       onProgress: show,
     );
-    final summary = await engine.run();
+    final summary = await runWhenFree(engine.run);
     if (summary.problem == RunProblem.revoked) {
       // The phone was revoked on the server: forget the token and stop for good. The app notices the missing
       // credentials (or the 401) when it is opened and goes back to pairing.

@@ -59,6 +59,11 @@ class ApiClient {
 
   DefaultApi get defaultApi => api.getDefaultApi();
 
+  /// For what does not go through [dio] (the video player).
+  Map<String, String> get authHeaders => {
+    if (_token != null) 'Authorization': 'Bearer $_token',
+  };
+
   void close() => dio.close(force: true);
 
   static Uri _withoutTrailingSlash(Uri u) {

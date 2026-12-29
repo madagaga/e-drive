@@ -195,6 +195,25 @@ void main() {
     },
   );
 
+  test(
+    'an upload that completed just before a kill is not sent twice',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', [1, 2, 3]);
+      rig.remote.failPatchNumber = 1;
+      await engine().run();
+      expect(rig.remote.creates, hasLength(1));
+      // The server did get everything: it stored the file and forgot the upload.
+      rig.remote.uploads.clear();
+      rig.remote.presentHashes.add((await rig.store.entry('cam/a.jpg'))!.hash!);
+      final s = await engine().run();
+      expect(s.uploaded, 1);
+      expect(rig.remote.creates, hasLength(1));
+      final e = (await rig.store.entry('cam/a.jpg'))!;
+      expect((e.status, e.uploadUrl), (FileStatus.done, null));
+    },
+  );
+
   test('an upload the server forgot is created again', () async {
     await rig.saveSettings(settingsFor(rig));
     final a = rig.media.add('cam', 'a.jpg', [1, 2, 3, 4, 5, 6]);
@@ -333,7 +352,9 @@ void main() {
 
   test('off, no permission, no destination, empty or missing files', () async {
     rig.media.add('cam', 'a.jpg', [1]);
-    expect((await engine().run()).ran, isFalse);
+    final off = await engine().run();
+    expect(off.ran, isFalse);
+    expect(off.incomplete, isFalse);
 
     await rig.saveSettings(settingsFor(rig));
     rig.media.accessState = MediaAccess.none;
@@ -365,7 +386,10 @@ void main() {
       BackupEngine.leaseKey,
       '${DateTime.now().millisecondsSinceEpoch}',
     );
-    expect((await engine().run()).ran, isFalse);
+    final aside = await engine().run();
+    expect(aside.ran, isFalse);
+    // Tried again later: the holder may have been killed.
+    expect(aside.incomplete, isTrue);
     // A lease nobody refreshes expires.
     await rig.store.setKv(
       BackupEngine.leaseKey,

@@ -39,7 +39,9 @@ class RunSummary {
   });
 
   /// The run did not start: backup off, or another run holds the lease.
-  const RunSummary.notRun() : this(ran: false);
+  /// With [busy] it must be tried again: the holder may be a run the system has just killed.
+  const RunSummary.notRun({bool busy = false})
+    : this(ran: false, incomplete: busy);
 
   final int uploaded;
   final int duplicates;
@@ -110,7 +112,7 @@ class BackupEngine {
   static const currentKey = 'current';
 
   /// A run that has not refreshed its lease for this long is considered dead.
-  static const leaseTtl = Duration(minutes: 2);
+  static const leaseTtl = Duration(seconds: 45);
 
   int get _now => _clock().millisecondsSinceEpoch;
 
@@ -130,14 +132,16 @@ class BackupEngine {
   Future<RunSummary> run({bool Function()? isCancelled}) async {
     _settings = await BackupSettingsStore(store).load();
     if (!_settings.enabled) return const RunSummary.notRun();
-    if (await isRunning(store, _clock())) return const RunSummary.notRun();
+    if (await isRunning(store, _clock())) {
+      return const RunSummary.notRun(busy: true);
+    }
     _cancelled = isCancelled ?? () => false;
     _uploaded = _duplicates = _failed = 0;
     _ensured.clear();
 
     await store.setKv(leaseKey, '$_now');
     final beat = Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 10),
       (_) => store.setKv(leaseKey, '$_now'),
     );
     RunProblem? problem;
@@ -391,7 +395,7 @@ class BackupEngine {
     }
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        e = await _transfer(e, file, dest);
+        e = await _transfer(e, file, dest, restarted: attempt > 0);
         return;
       } on _Restart {
         e = e.copyWith(clearUpload: true);
@@ -442,8 +446,9 @@ class BackupEngine {
   Future<BackupEntry> _transfer(
     BackupEntry e,
     File file,
-    Destination dest,
-  ) async {
+    Destination dest, {
+    bool restarted = false,
+  }) async {
     final key = '${dest.spaceId}|${dest.path}';
     if (_ensured.add(key)) {
       try {
@@ -462,6 +467,17 @@ class BackupEngine {
         url = null;
       } else {
         offset = held;
+      }
+    }
+    // The server forgets an upload once it is complete. A run killed between the last chunk and its answer would send
+    // the file a second time: ask whether it is there first.
+    if (url == null && (restarted || e.uploadUrl != null)) {
+      final res = await remote.check([e.hash!]);
+      if (res.present.contains(e.hash!.toLowerCase())) {
+        final done = _stamped(e.copyWith(clearUpload: true), FileStatus.done);
+        await store.put(done);
+        _uploaded++;
+        return done;
       }
     }
     url ??= await remote.createUpload(

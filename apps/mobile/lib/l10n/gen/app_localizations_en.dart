@@ -116,14 +116,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navAccount => 'Account';
 
   @override
-  String homeConnected(String host) {
-    return 'Connected to $host';
-  }
-
-  @override
-  String get comingSoon => 'Coming soon.';
-
-  @override
   String get accountInstance => 'Instance';
 
   @override
@@ -401,5 +393,297 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String uploadsFilePercent(int percent) {
     return '$percent %';
+  }
+
+  @override
+  String get searchHint => 'Search e-drive';
+
+  @override
+  String get search => 'Search';
+
+  @override
+  String get searchPrompt => 'Type the name of a file, or words it contains.';
+
+  @override
+  String get searchEmpty => 'Nothing found.';
+
+  @override
+  String get homeRecent => 'Recent';
+
+  @override
+  String get seeAll => 'See all';
+
+  @override
+  String get homeRecentEmpty => 'No recent files.';
+
+  @override
+  String get homeCategories => 'Categories';
+
+  @override
+  String get homeCollections => 'Collections';
+
+  @override
+  String get homeSpaces => 'Spaces';
+
+  @override
+  String get homeNoSpaces => 'No space on this instance yet.';
+
+  @override
+  String homeItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String spaceUsage(int count, String size) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files',
+      one: '1 file',
+    );
+    return '$_temp0 · $size';
+  }
+
+  @override
+  String get spaceOffline => 'Offline';
+
+  @override
+  String get spaceSuspended => 'Suspended';
+
+  @override
+  String get catImages => 'Images';
+
+  @override
+  String get catVideos => 'Videos';
+
+  @override
+  String get catDocuments => 'Documents';
+
+  @override
+  String get catAudio => 'Audio';
+
+  @override
+  String get catArchives => 'Archives';
+
+  @override
+  String get catOther => 'Other';
+
+  @override
+  String get collFavorites => 'Favourites';
+
+  @override
+  String get collInbox => 'To sort';
+
+  @override
+  String get collAlbums => 'Albums';
+
+  @override
+  String get collLinks => 'Shared links';
+
+  @override
+  String get tabAll => 'All';
+
+  @override
+  String get viewList => 'Show as a list';
+
+  @override
+  String get viewGrid => 'Show as a grid';
+
+  @override
+  String get today => 'Today';
+
+  @override
+  String get yesterday => 'Yesterday';
+
+  @override
+  String get emptyHere => 'Nothing here.';
+
+  @override
+  String get emptyPhotos => 'No photos or videos yet.';
+
+  @override
+  String get jumpToDate => 'Go to a month';
+
+  @override
+  String jumpedTo(String date) {
+    return 'From $date';
+  }
+
+  @override
+  String get backToLatest => 'Back to the latest';
+
+  @override
+  String get errorOffline =>
+      'Could not reach your instance. Check the connection.';
+
+  @override
+  String get errorServer => 'Your instance answered with an error.';
+
+  @override
+  String get errorNotFound => 'This no longer exists on your instance.';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get skippedOffline => 'Offline or suspended spaces are not included.';
+
+  @override
+  String albumCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get noAlbums => 'No album yet.';
+
+  @override
+  String get noLinks => 'No shared link.';
+
+  @override
+  String linkExpires(String date) {
+    return 'Expires $date';
+  }
+
+  @override
+  String get linkActive => 'Active';
+
+  @override
+  String get linkExpired => 'Expired';
+
+  @override
+  String get linkRevoked => 'Revoked';
+
+  @override
+  String get linkExhausted => 'Download limit reached';
+
+  @override
+  String get linkBroken => 'The file is gone';
+
+  @override
+  String get linkConsumed => 'Already used';
+
+  @override
+  String get download => 'Download';
+
+  @override
+  String get info => 'Information';
+
+  @override
+  String get infoName => 'Name';
+
+  @override
+  String get infoSize => 'Size';
+
+  @override
+  String get infoDate => 'Date';
+
+  @override
+  String get infoFolder => 'Folder';
+
+  @override
+  String get infoSpace => 'Space';
+
+  @override
+  String get infoCamera => 'Camera';
+
+  @override
+  String get infoDimensions => 'Dimensions';
+
+  @override
+  String viewerPosition(int index, int total) {
+    return '$index of $total';
+  }
+
+  @override
+  String get viewerNoPreview => 'No preview is available for this file.';
+
+  @override
+  String get viewerVideoFailed =>
+      'This video cannot be played here. You can download it.';
+
+  @override
+  String get play => 'Play';
+
+  @override
+  String get pause => 'Pause';
+
+  @override
+  String get downloadWaiting => 'Waiting';
+
+  @override
+  String downloadProgress(String done, String total) {
+    return '$done of $total';
+  }
+
+  @override
+  String get downloadDone => 'Downloaded';
+
+  @override
+  String get downloadFailed => 'Download failed';
+
+  @override
+  String downloadMore(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count more',
+      one: '1 more',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get downloadOpen => 'Open';
+
+  @override
+  String get downloadShare => 'Share';
+
+  @override
+  String get downloadNoApp => 'No app on this phone can open this file.';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get dismiss => 'Dismiss';
+
+  @override
+  String get favorite => 'Favourite';
+
+  @override
+  String sizeB(String n) {
+    return '$n B';
+  }
+
+  @override
+  String sizeKB(String n) {
+    return '$n KB';
+  }
+
+  @override
+  String sizeMB(String n) {
+    return '$n MB';
+  }
+
+  @override
+  String sizeGB(String n) {
+    return '$n GB';
+  }
+
+  @override
+  String sizeTB(String n) {
+    return '$n TB';
   }
 }

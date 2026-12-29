@@ -173,6 +173,7 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
                     const SizedBox(height: EDriveTokens.space3),
                     Wrap(
                       spacing: EDriveTokens.space2,
+                      runSpacing: EDriveTokens.space2,
                       children: [
                         FilledButton.icon(
                           key: const Key('back-up-now'),

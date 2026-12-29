@@ -68,13 +68,17 @@ import 'package:e_drive_api/e_drive_api.dart';
 
 
 final api = EDriveApi().getDefaultApi();
-final ClaimDevicePairingRequest claimDevicePairingRequest = ; // ClaimDevicePairingRequest | 
+final String kind = kind_example; // String | The kind of file (default any file). `media` is images and videos together; `other` is every file that is none of documents, images, videos, audio or archives. 
+final String space = 38400000-8cf0-11bd-b23e-10b96e4ef00d; // String | Restrict the listing to this space (`404` when it does not exist).
+final String source_ = source__example; // String | Restrict the listing to the files waiting in the receiving folder.
+final String cursor = cursor_example; // String | The `next_cursor` of the previous page.
+final int limit = 56; // int | Page size (default 100, at most 500).
 
 try {
-    final response = await api.claimDevicePairing(claimDevicePairingRequest);
+    final response = await api.browseFiles(kind, space, source_, cursor, limit);
     print(response);
 } catch on DioException (e) {
-    print("Exception when calling DefaultApi->claimDevicePairing: $e\n");
+    print("Exception when calling DefaultApi->browseFiles: $e\n");
 }
 
 ```
@@ -85,22 +89,64 @@ All URIs are relative to *http://localhost*
 
 Class | Method | HTTP request | Description
 ------------ | ------------- | ------------- | -------------
+[*DefaultApi*](doc/DefaultApi.md) | [**browseFiles**](doc/DefaultApi.md#browsefiles) | **GET** /api/browse | The files of a kind, newest first
 [*DefaultApi*](doc/DefaultApi.md) | [**claimDevicePairing**](doc/DefaultApi.md#claimdevicepairing) | **POST** /api/devices/pair/claim | Claim a pairing with the scanned code (phone)
+[*DefaultApi*](doc/DefaultApi.md) | [**getAlbum**](doc/DefaultApi.md#getalbum) | **GET** /api/albums/{albumId} | Get an album with its items
 [*DefaultApi*](doc/DefaultApi.md) | [**getAuthState**](doc/DefaultApi.md#getauthstate) | **GET** /api/auth/me | Authentication state
+[*DefaultApi*](doc/DefaultApi.md) | [**getKindStats**](doc/DefaultApi.md#getkindstats) | **GET** /api/stats/kinds | Number and size of the files per kind
+[*DefaultApi*](doc/DefaultApi.md) | [**getMediaInfo**](doc/DefaultApi.md#getmediainfo) | **GET** /api/spaces/{id}/nodes/{nodeId}/info | Details of an image or a video
+[*DefaultApi*](doc/DefaultApi.md) | [**getPhotosSummary**](doc/DefaultApi.md#getphotossummary) | **GET** /api/photos/summary | Entries of the timeline per month
+[*DefaultApi*](doc/DefaultApi.md) | [**getReceivingFolder**](doc/DefaultApi.md#getreceivingfolder) | **GET** /api/receiving-folder | The receiving folder (\&quot;To sort\&quot;)
 [*DefaultApi*](doc/DefaultApi.md) | [**getVersion**](doc/DefaultApi.md#getversion) | **GET** /api/version | Server version and instance identifier
+[*DefaultApi*](doc/DefaultApi.md) | [**listAlbums**](doc/DefaultApi.md#listalbums) | **GET** /api/albums | List the virtual albums
+[*DefaultApi*](doc/DefaultApi.md) | [**listFavorites**](doc/DefaultApi.md#listfavorites) | **GET** /api/favorites | List the favourites of every space
+[*DefaultApi*](doc/DefaultApi.md) | [**listLinks**](doc/DefaultApi.md#listlinks) | **GET** /api/links | List the public links
+[*DefaultApi*](doc/DefaultApi.md) | [**listNodes**](doc/DefaultApi.md#listnodes) | **GET** /api/spaces/{id}/nodes | List the children of a folder
+[*DefaultApi*](doc/DefaultApi.md) | [**listPhotos**](doc/DefaultApi.md#listphotos) | **GET** /api/photos | The photo timeline of every space
+[*DefaultApi*](doc/DefaultApi.md) | [**listRecentFiles**](doc/DefaultApi.md#listrecentfiles) | **GET** /api/recent | Recently added or modified files, grouped by folder
+[*DefaultApi*](doc/DefaultApi.md) | [**listSpaces**](doc/DefaultApi.md#listspaces) | **GET** /api/spaces | List spaces
 [*DefaultApi*](doc/DefaultApi.md) | [**pollDevicePairing**](doc/DefaultApi.md#polldevicepairing) | **POST** /api/devices/pair/poll | Follow a claimed pairing and collect the device token (phone)
 [*DefaultApi*](doc/DefaultApi.md) | [**revokeDevice**](doc/DefaultApi.md#revokedevice) | **DELETE** /api/devices/{id} | Revoke a paired device
+[*DefaultApi*](doc/DefaultApi.md) | [**searchNodes**](doc/DefaultApi.md#searchnodes) | **GET** /api/search | Search files and folders by name, and documents by content
 
 
 ## Documentation For Models
 
+ - [Album](doc/Album.md)
+ - [AlbumView](doc/AlbumView.md)
  - [AuthState](doc/AuthState.md)
+ - [BrowseItem](doc/BrowseItem.md)
+ - [BrowsePage](doc/BrowsePage.md)
  - [ClaimDevicePairing200Response](doc/ClaimDevicePairing200Response.md)
  - [ClaimDevicePairingRequest](doc/ClaimDevicePairingRequest.md)
  - [Error](doc/Error.md)
+ - [FileKind](doc/FileKind.md)
  - [InlineObject1](doc/InlineObject1.md)
+ - [KindStats](doc/KindStats.md)
+ - [KindTotal](doc/KindTotal.md)
+ - [ListAlbums200Response](doc/ListAlbums200Response.md)
+ - [ListLinks200Response](doc/ListLinks200Response.md)
+ - [ListNodes200Response](doc/ListNodes200Response.md)
+ - [ListSpaces200Response](doc/ListSpaces200Response.md)
+ - [Media](doc/Media.md)
+ - [MediaDetail](doc/MediaDetail.md)
+ - [MediaDetailAllOfAlbums](doc/MediaDetailAllOfAlbums.md)
+ - [Node](doc/Node.md)
+ - [Photo](doc/Photo.md)
+ - [PhotosPage](doc/PhotosPage.md)
+ - [PhotosSummary](doc/PhotosSummary.md)
+ - [PhotosSummaryMonthsInner](doc/PhotosSummaryMonthsInner.md)
  - [PollDevicePairing200Response](doc/PollDevicePairing200Response.md)
  - [PollDevicePairingRequest](doc/PollDevicePairingRequest.md)
+ - [ReceivingFolder](doc/ReceivingFolder.md)
+ - [ReceivingFolderProposed](doc/ReceivingFolderProposed.md)
+ - [RecentFiles](doc/RecentFiles.md)
+ - [RecentGroup](doc/RecentGroup.md)
+ - [SearchHit](doc/SearchHit.md)
+ - [SearchResult](doc/SearchResult.md)
+ - [ShareLink](doc/ShareLink.md)
+ - [SkippedSpace](doc/SkippedSpace.md)
+ - [Space](doc/Space.md)
  - [Version](doc/Version.md)
 
 
