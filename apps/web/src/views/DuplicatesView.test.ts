@@ -125,4 +125,83 @@ describe('DuplicatesView', () => {
     expect(keep).toHaveBeenCalledTimes(1)
     w.unmount()
   })
+
+  describe('while the server analyses the files', () => {
+    const named = (id: string, n: number): DuplicateGroup => ({ ...group('exact', n), id, members: Array.from({ length: n }, (_, i) => ({ ...member(i), id: `${id}-${i}`, name: `${id}.jpg` })) })
+    const summaryAt = (updated_at: string, hashing_pending: number) =>
+      vi.spyOn(api, 'getDuplicatesSummary').mockResolvedValue({
+        groups: 2, exact_groups: 2, similar_groups: 0, reclaimable_bytes: 0, similar_bytes: 0, hashing_pending, working: false, updated_at,
+      })
+    const list = (...items: DuplicateGroup[]) => vi.spyOn(api, 'listDuplicates').mockResolvedValue({ items, next_cursor: null, total: items.length })
+    const poll = async () => {
+      vi.advanceTimersByTime(10_000)
+      await flushPromises()
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.spyOn(spacesApi, 'listSpaces').mockResolvedValue([])
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('says how many files are left, until none is', async () => {
+      list(named('a', 2))
+      summaryAt('2026-01-01T00:00:00Z', 1234)
+      const w = mount(DuplicatesView, { attachTo: document.body })
+      await flushPromises()
+      expect(w.find('.analysis').text()).toContain('1,234 files left')
+      summaryAt('2026-01-01T00:00:00Z', 0)
+      await poll()
+      expect(w.find('.analysis').exists()).toBe(false)
+      w.unmount()
+    })
+
+    it('takes the new groups without moving the user or losing a choice', async () => {
+      list(named('a', 3), named('b', 3))
+      summaryAt('2026-01-01T00:00:00Z', 10)
+      const w = mount(DuplicatesView, { attachTo: document.body })
+      await flushPromises()
+      await w.findAll('.grp')[1]!.trigger('click')
+      await w.findAll('.pickbtn')[1]!.trigger('click')
+      expect(w.findAll('.card.kept')).toHaveLength(2)
+
+      // Nothing recomputed: nothing is asked for again.
+      const same = list(named('a', 3), named('b', 3))
+      same.mockClear()
+      await poll()
+      expect(same).not.toHaveBeenCalled()
+
+      list(named('new', 5), named('a', 3), named('b', 3))
+      summaryAt('2026-01-01T00:05:00Z', 5)
+      await poll()
+      expect(w.findAll('.grp')).toHaveLength(3)
+      expect(w.find('h2').text()).toContain('b.jpg')
+      expect(w.findAll('.card.kept')).toHaveLength(2)
+
+      // A copy joined the group: the choice made without it is forgotten.
+      list(named('new', 5), named('a', 3), named('b', 4))
+      summaryAt('2026-01-01T00:10:00Z', 0)
+      await poll()
+      expect(w.findAll('.card')).toHaveLength(4)
+      expect(w.findAll('.card.kept')).toHaveLength(1)
+      w.unmount()
+    })
+
+    it('waits for an open confirmation before changing the list', async () => {
+      list(named('a', 12))
+      summaryAt('2026-01-01T00:00:00Z', 10)
+      const w = mount(DuplicatesView, { attachTo: document.body })
+      await flushPromises()
+      await trashButton(w).trigger('click')
+      list(named('new', 5), named('a', 12))
+      summaryAt('2026-01-01T00:05:00Z', 5)
+      await poll()
+      expect(w.findAll('.grp')).toHaveLength(1)
+      const cancel = [...document.querySelectorAll('dialog button')].find((b) => /Cancel/.test(b.textContent ?? '')) as HTMLButtonElement
+      cancel.click()
+      await flushPromises()
+      expect(w.findAll('.grp')).toHaveLength(2)
+      w.unmount()
+    })
+  })
 })

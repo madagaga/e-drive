@@ -51,6 +51,7 @@ import {
   trashesAll,
   trashNote,
 } from '../lib/duplicates'
+import { formatNumber } from '../i18n'
 import { formatDateTime, formatSize } from '../lib/format'
 import { keepReason } from '../lib/serverReasons'
 import { hiddenUrl } from '../router/routes'
@@ -62,6 +63,10 @@ import { onLinkClick, useRoute } from '../router/useRoute'
 // and what is discarded goes to the trash (Undo in the toast).
 
 const PAGE = 20
+// Largest page the server accepts.
+const MAX_PAGE = 100
+// How often the counters are asked for while the page is on screen.
+const POLL_MS = 10_000
 
 const { summary } = useDuplicates()
 const { spaces } = useSpaces()
@@ -82,6 +87,9 @@ const confirmTrash = ref(false)
 // How many member cards of the selected group are rendered (a group can have over a thousand members).
 const shown = ref(CARDS_PAGE)
 let ctrl: AbortController | null = null
+let refreshCtrl: AbortController | null = null
+// When the server had last computed the groups (updated_at) as the shown list was asked for.
+const shownAt = ref<string | null>(null)
 
 // Per group, the suggested member when it has media (its thumbnail); computed once instead of several times per row.
 const thumbs = computed(() => {
@@ -116,9 +124,11 @@ function showMoreCards(): void {
 
 async function load(reset: boolean): Promise<void> {
   ctrl?.abort()
+  refreshCtrl?.abort()
   const mine = new AbortController()
   ctrl = mine
   loading.value = true
+  const at = summary.value?.updated_at ?? null
   try {
     const page = await listDuplicates(
       { kind: tab.value, type: type.value, space: spaceFilter.value || undefined, cursor: reset ? undefined : (cursor.value ?? undefined), limit: PAGE },
@@ -129,7 +139,10 @@ async function load(reset: boolean): Promise<void> {
     cursor.value = page.next_cursor
     total.value = page.total
     error.value = null
-    if (reset) choices.value = new Map()
+    if (reset) {
+      choices.value = new Map()
+      shownAt.value = at
+    }
   } catch (e) {
     if (mine.signal.aborted) return
     error.value = describeError(e)
@@ -138,8 +151,70 @@ async function load(reset: boolean): Promise<void> {
   }
 }
 
+const memberKeys = (g: DuplicateGroup): string => g.members.map(memberKey).sort().join('\n')
+
+/**
+ * Takes the groups the server has recomputed meanwhile, without disturbing the user: as many groups as were loaded, the
+ * same group on screen, and the choices already made, except for a group whose files are not the same any more.
+ */
+async function refreshList(): Promise<void> {
+  if (refreshCtrl) return
+  const mine = new AbortController()
+  refreshCtrl = mine
+  const at = summary.value?.updated_at ?? null
+  const want = Math.max(PAGE, groups.value.length)
+  try {
+    const fresh = new Map<string, DuplicateGroup>()
+    let next: string | null = null
+    let count = 0
+    do {
+      const page = await listDuplicates(
+        { kind: tab.value, type: type.value, space: spaceFilter.value || undefined, cursor: next ?? undefined, limit: Math.min(MAX_PAGE, want - fresh.size) },
+        mine.signal,
+      )
+      if (mine.signal.aborted) return
+      for (const g of page.items) fresh.set(g.id, g)
+      next = page.items.length > 0 ? page.next_cursor : null
+      count = page.total
+    } while (next !== null && fresh.size < want)
+    const before = new Map(groups.value.map((g) => [g.id, g]))
+    const current = selected.value
+    const index = selectedIndex.value
+    choices.value = new Map(
+      [...choices.value].filter(([id]) => {
+        const a = before.get(id)
+        const b = fresh.get(id)
+        return a !== undefined && b !== undefined && memberKeys(a) === memberKeys(b)
+      }),
+    )
+    groups.value = [...fresh.values()]
+    cursor.value = next
+    total.value = count
+    error.value = null
+    shownAt.value = at
+    if (current) selectedId.value = fresh.has(current.id) ? current.id : (listed.value[Math.min(index, listed.value.length - 1)]?.id ?? null)
+  } catch {
+    // The list on screen stays; the next poll tries again.
+  } finally {
+    if (refreshCtrl === mine) refreshCtrl = null
+  }
+}
+
 void load(true)
 void refreshDuplicates()
+watch([summary, loading, busy, confirmTrash, batch], () => {
+  // Not while something is being decided: the list would change under the user's hand.
+  if (loading.value || busy.value || confirmTrash.value || batch.value) {
+    refreshCtrl?.abort()
+    refreshCtrl = null
+    return
+  }
+  const at = summary.value?.updated_at
+  if (at && at !== shownAt.value) void refreshList()
+})
+const poll = setInterval(() => {
+  if (document.visibilityState === 'visible') void refreshDuplicates()
+}, POLL_MS)
 watch([tab, type, spaceFilter], () => {
   selectedId.value = null
   void load(true)
@@ -154,6 +229,8 @@ const offJobs = onJobFinished((job) => {
   }
 })
 onBeforeUnmount(() => {
+  clearInterval(poll)
+  refreshCtrl?.abort()
   ctrl?.abort()
   offJobs()
 })
@@ -294,7 +371,6 @@ const analysing = computed(() => (summary.value?.hashing_pending ?? 0) > 0)
         <p class="sub">
           <template v-if="summary">
             <strong>{{ headerLine(summary) }}</strong>
-            <span v-if="analysing"> · {{ t('duplicates.analysing', { count: summary.hashing_pending }) }}</span>
           </template>
           <span v-else>{{ t('duplicates.loading') }}</span>
         </p>
@@ -305,6 +381,14 @@ const analysing = computed(() => (summary.value?.hashing_pending ?? 0) > 0)
           {{ t('duplicates.applyAll', { count: summary?.exact_groups ?? 0 }) }}
         </button>
       </div>
+    </div>
+
+    <div v-if="analysing && summary" class="analysis">
+      <Icon name="refresh" :size="20" class="spin" />
+      <p>
+        <strong>{{ t('duplicates.analysing', { count: summary.hashing_pending, n: formatNumber(summary.hashing_pending) }) }}</strong>
+        <span>{{ t('duplicates.analysingHint') }}</span>
+      </p>
     </div>
 
     <div class="panes">
@@ -521,6 +605,27 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.analysis {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 16px 12px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+}
+.analysis .spin {
+  flex: none;
+  animation-duration: 2.5s;
+}
+.analysis p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 14px;
 }
 .panes {
   display: flex;

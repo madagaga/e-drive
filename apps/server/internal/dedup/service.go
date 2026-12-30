@@ -80,6 +80,10 @@ type Service struct {
 	roundMu  sync.Mutex // one round at a time
 	verifyMu sync.Mutex // one verification read at a time (user actions)
 
+	// known holds the groups that are not news any more, announcedAt when it was last updated (guarded by roundMu).
+	known       map[string]*Group
+	announcedAt time.Time
+
 	mu   sync.Mutex
 	snap *snapshot
 	kick chan struct{}
@@ -259,22 +263,31 @@ func (s *Service) rebuild(ctx context.Context, rts []*spaceRT) error {
 		snap.byID[g.ID] = g
 	}
 	s.mu.Lock()
-	old := s.snap
 	s.snap = snap
 	s.mu.Unlock()
-	s.announce(ctx, old, snap)
+	s.announce(ctx, snap)
 	return nil
 }
 
-// announce tells the notification center about the groups of snap that old did not have. The very first round of a
-// run is only the baseline: the groups that already existed before the server started are not news.
-func (s *Service) announce(ctx context.Context, old, snap *snapshot) {
-	if s.cfg.Notify == nil || old.at.IsZero() {
+// announce tells the notification center about the groups that appeared since it was last told. The very first
+// round of a run is only the baseline: the groups that already existed before the server started are not news. While
+// files are still being hashed the groups change every few minutes: the user hears about it once per Every at most.
+func (s *Service) announce(ctx context.Context, snap *snapshot) {
+	if s.cfg.Notify == nil {
+		return
+	}
+	first := s.known == nil
+	if !first && s.cfg.Pending != nil && snap.at.Sub(s.announcedAt) < s.cfg.Every && s.cfg.Pending() > 0 {
+		return
+	}
+	known := s.known
+	s.known, s.announcedAt = snap.byID, snap.at
+	if first {
 		return
 	}
 	fresh := 0
 	for id := range snap.byID {
-		if _, ok := old.byID[id]; !ok {
+		if _, ok := known[id]; !ok {
 			fresh++
 		}
 	}
