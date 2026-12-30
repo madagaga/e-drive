@@ -16,6 +16,7 @@ import (
 
 	"e-drive/internal/audit"
 	"e-drive/internal/domain"
+	"e-drive/internal/inbox"
 	"e-drive/internal/space"
 	"e-drive/internal/storage"
 )
@@ -68,6 +69,10 @@ type SpaceService interface {
 	// ReceivingFolder and SetReceivingFolder read and change the setting of the receiving folder.
 	ReceivingFolder(ctx context.Context) (space.ReceivingInfo, error)
 	SetReceivingFolder(ctx context.Context, cfg space.ReceivingConfig) (space.ReceivingInfo, error)
+	// SortingRules, SetSortingRules and PreviewRule read, replace and try the rules that suggest a destination.
+	SortingRules(ctx context.Context) ([]inbox.Rule, error)
+	SetSortingRules(ctx context.Context, rules []inbox.Rule) ([]inbox.Rule, error)
+	PreviewRule(ctx context.Context, r inbox.Rule, sample string) (space.RulePreview, error)
 	DismissInbox(ctx context.Context, id, nodeID string) error
 	UndoInbox(ctx context.Context, id, nodeID string) (space.MoveResult, error)
 	// StartMove moves entries to another space in the background (a persisted job).

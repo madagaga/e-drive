@@ -45,7 +45,7 @@ export function newlyFinished(before: ReadonlySet<string>, after: readonly Job[]
 
 export function jobName(j: Pick<Job, 'kind'>): string {
   const key = `jobs.kind.${j.kind}`
-  const known = ['duplicates.apply', 'trash.restore', 'trash.purge', 'trash.empty'].includes(j.kind)
+  const known = ['duplicates.apply', 'trash.restore', 'trash.purge', 'trash.empty', 'inbox.sort'].includes(j.kind)
   return known ? t(key as 'jobs.kind.trash.empty') : j.kind
 }
 
@@ -65,6 +65,9 @@ export function resultSummary(j: Job): string {
       break
     case 'trash.empty':
       summary = t('jobs.done.trash.empty', { count: n })
+      break
+    case 'inbox.sort':
+      summary = t('jobs.done.inbox.sort', { count: n })
       break
     default:
       summary = t('jobs.done.other', { count: n })

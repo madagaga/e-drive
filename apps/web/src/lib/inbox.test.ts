@@ -17,7 +17,7 @@ function item(over: Partial<InboxItem> = {}): InboxItem {
   }
 }
 
-const sug = { space_id: 's1', space_name: 'Docs', path: '/Admin', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
+const sug = { space_id: 's1', space_name: 'Docs', path: '/Admin', new_folder: false, reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Admin' } }
 
 describe('inboxSubtitle', () => {
   it('counts the items', () => {

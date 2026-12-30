@@ -76,9 +76,12 @@ type CrossMoveRequest struct {
 	DestPath    string
 	// Origin is domain.MoveOriginInbox when the move is the acceptance of an inbox item ("" for a manual move).
 	Origin string
+	// Quiet leaves out the notification of the end: the caller waits for the job and reports it.
+	Quiet bool
 }
 
 type liveMove struct {
+	quiet    bool
 	cancel   context.CancelFunc
 	canceled bool // by the user (as opposed to the server stopping)
 }
@@ -188,7 +191,7 @@ func (s *Service) StartMove(ctx context.Context, srcID string, req CrossMoveRequ
 	if err := store.CreateMoveJob(ctx, job); err != nil {
 		return domain.MoveJob{}, err
 	}
-	s.launchMove(job)
+	s.launchMove(job, req.Quiet)
 	return job, nil
 }
 
@@ -290,12 +293,12 @@ func (s *Service) ResumeMoves(ctx context.Context) error {
 			continue
 		}
 		s.cfg.Log.Info("resuming a move between spaces", "job", j.ID, "src", j.SrcSpaceID, "dest", j.DestSpaceID)
-		s.launchMove(j)
+		s.launchMove(j, false)
 	}
 	return nil
 }
 
-func (s *Service) launchMove(job domain.MoveJob) {
+func (s *Service) launchMove(job domain.MoveJob, quiet bool) {
 	bg := s.moves.background()
 	jctx, cancel := context.WithCancel(bg)
 	s.moves.mu.Lock()
@@ -307,7 +310,7 @@ func (s *Service) launchMove(job domain.MoveJob) {
 		cancel()
 		return
 	}
-	lm := &liveMove{cancel: cancel}
+	lm := &liveMove{cancel: cancel, quiet: quiet}
 	s.moves.live[job.ID] = lm
 	s.moves.wg.Add(1)
 	s.moves.mu.Unlock()
@@ -400,7 +403,7 @@ func (s *Service) finishMove(ctx context.Context, lm *liveMove, r *moveRun) {
 	}
 	r.persist()
 	s.cfg.Log.Info("move between spaces finished", "job", j.ID, "state", j.State, "files", j.Files, "folders", j.Folders, "failed", j.Failed)
-	if s.cfg.Notify == nil || j.State == domain.MoveCanceled {
+	if s.cfg.Notify == nil || lm.quiet || j.State == domain.MoveCanceled {
 		return
 	}
 	n := domain.Notification{

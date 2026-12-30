@@ -14,6 +14,7 @@ func (d Deps) registerInbox(mux *nethttp.ServeMux) {
 	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/accept", d.acceptInbox)
 	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/dismiss", d.dismissInbox)
 	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/undo", d.undoInbox)
+	d.registerSorting(mux)
 	mux.HandleFunc("GET /api/receiving-folder", d.getReceiving)
 	mux.HandleFunc("PUT /api/receiving-folder", d.putReceiving)
 }
@@ -23,6 +24,8 @@ type suggestionJSON struct {
 	SpaceID   string `json:"space_id"`
 	SpaceName string `json:"space_name"`
 	Path      string `json:"path"`
+	// NewFolder is true when accepting creates the folder.
+	NewFolder bool   `json:"new_folder"`
 	Reason    string `json:"reason"`
 	// ReasonCode and ReasonParams are the translatable form of Reason; Reason stays the English fallback.
 	ReasonCode   string         `json:"reason_code"`
@@ -67,6 +70,9 @@ func (d Deps) listInbox(w nethttp.ResponseWriter, r *nethttp.Request) {
 				Mtime: n.Mtime.UTC().Format(time.RFC3339Nano),
 			},
 		}
+		if it.Media != nil {
+			j.Node.Media = toMediaJSON(*it.Media)
+		}
 		if it.Suggestion != nil {
 			sg := it.Suggestion
 			params := sg.ReasonParams
@@ -74,7 +80,7 @@ func (d Deps) listInbox(w nethttp.ResponseWriter, r *nethttp.Request) {
 				params = map[string]any{}
 			}
 			j.Suggestion = &suggestionJSON{
-				SpaceID: sg.SpaceID, SpaceName: sg.SpaceName, Path: path.Join("/", sg.Path), Reason: sg.Reason,
+				SpaceID: sg.SpaceID, SpaceName: sg.SpaceName, Path: path.Join("/", sg.Path), NewFolder: sg.NewFolder, Reason: sg.Reason,
 				ReasonCode: sg.ReasonCode, ReasonParams: params,
 			}
 		}

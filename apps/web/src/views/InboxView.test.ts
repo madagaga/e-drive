@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import * as movesApi from '../api/moves'
+import * as sortingApi from '../api/sorting'
 import * as spacesApi from '../api/spaces'
 import type { FsNode, InboxItem, InboxResult, ReceivingFolder, Space } from '../api/types'
 import { loadReceiving } from '../composables/useReceiving'
@@ -39,7 +40,7 @@ const result = (items: InboxItem[], over: Partial<InboxResult> = {}): InboxResul
 })
 
 const suggestion = (spaceId: string, spaceName: string) => ({
-  space_id: spaceId, space_name: spaceName, path: '/Admin/Bank', reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Bank' },
+  space_id: spaceId, space_name: spaceName, path: '/Admin/Bank', new_folder: false, reason: 'r', reason_code: 'folderName', reason_params: { folder: 'Bank' },
 })
 
 const getReceiving = vi.spyOn(spacesApi, 'getReceivingFolder') as unknown as MockInstance<() => Promise<ReceivingFolder>>
@@ -121,11 +122,31 @@ describe('InboxView', () => {
     getJob.mockResolvedValue({ id: 'job1', state: 'done', files: 1, failed: 0 } as never)
     const w = await mountView(true, result([entry('a.pdf', 'file', { suggestion: suggestion('s2', 'Photos') })]))
     expect(w.find('.path').text()).toBe('/Admin/Bank · Photos')
-    await w.find('button.btn-primary:not([disabled])').trigger('click')
+    await w.find('tbody .btn-primary').trigger('click')
     await flushPromises()
     expect(acceptApi).toHaveBeenCalledWith('s1', 'id-a.pdf', undefined, undefined)
     expect(w.find('tbody').text()).toContain('Moving…')
     expect(w.findAll('tbody button').some((b) => b.text().includes('Undo'))).toBe(false)
+    w.unmount()
+  })
+
+  it('shows the picture of a photo, in the row and in the panel', async () => {
+    const photo = entry('a.jpg', 'file')
+    photo.node.media = { kind: 'image', mime: 'image/jpeg', has_thumb: true, thumb_key: 'k1', thumb_status: 'ready' } as unknown as FsNode['media']
+    const w = await mountView(true, result([photo, entry('b.pdf', 'file')]))
+    expect(w.findAll('tbody .thumb')).toHaveLength(1)
+    expect(w.findAll('.panel .thumb')).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('accepts everything with one job when a suggestion is in another space', async () => {
+    const sort = vi.spyOn(sortingApi, 'sortInbox').mockResolvedValue({ id: 'j1', kind: 'inbox.sort', status: 'done' } as never)
+    const w = await mountView(true, result([entry('a.pdf', 'file', { suggestion: suggestion('s2', 'Photos') }), entry('b.pdf', 'file', { suggestion: suggestion('s1', 'Docs') }), entry('c.pdf', 'file')]))
+    await w.findAll('.head-actions button').find((b) => b.text().includes('Accept all'))!.trigger('click')
+    await flushPromises()
+    expect(sort).toHaveBeenCalledWith(['id-a.pdf', 'id-b.pdf'])
+    expect(acceptApi).not.toHaveBeenCalled()
+    expect(w.findAll('tbody .ok')).toHaveLength(2)
     w.unmount()
   })
 

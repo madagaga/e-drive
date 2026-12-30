@@ -100,7 +100,9 @@ onMounted(() => {
 })
 
 // A rescan replaced the file or finished its thumbnail: the listing then carries a new key or status.
-watch(() => [props.media.thumb_key, props.media.thumb_status, props.nodeId] as const, reset)
+// One getter per value: a listing read again with the same ones must not start over (the address of the image would not
+// change, so its load event would never come).
+watch([() => props.media.thumb_key, () => props.media.thumb_status, () => props.nodeId], reset)
 
 onBeforeUnmount(() => {
   observer?.disconnect()

@@ -1937,7 +1937,8 @@ paths:
         While the feature is off the answer is `enabled: false` with no items. When the space of the folder is not
         available `problem` says why and the list is empty.
 
-        `suggestion` is computed on each call, among the folders of every writable space: the folder most often used
+        `suggestion` is computed on each call. The first enabled sorting rule (see `listSortingRules`) that applies to a
+        file wins; its folder may not exist yet (`new_folder`). Else, among the folders of every writable space: the folder most often used
         for files with the same extension and a common word in their name (at least two past moves made through
         e-drive), else a folder whose name appears in the entry name. The receiving folder itself is never suggested.
         It is `null` when nothing fits.
@@ -1959,6 +1960,128 @@ paths:
                 $ref: "#/components/schemas/InboxResult"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/inbox/sort:
+    post:
+      operationId: sortInbox
+      summary: Accept the suggestions of many entries
+      description: |
+        Starts a background job (kind `inbox.sort`) that moves each entry to the destination suggested for it, as
+        `acceptInboxItem` does without a destination: missing folders of a sorting rule are created, a taken name gets
+        a suffix. An entry without a suggestion any more counts as failed. 409 `receiving_disabled` fails the job.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              additionalProperties: false
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 5000
+                  description: Node ids of entries of the receiving folder.
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "202":
+          description: The job. Follow it with `getJob` or `listJobs`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/sorting-rules:
+    get:
+      operationId: listSortingRules
+      summary: The sorting rules, in order of priority
+      description: |
+        A rule says where some files of the receiving folder belong. It only makes suggestions (see `listInbox`):
+        nothing moves until the user accepts.
+      responses:
+        "200":
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SortingRules"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/Internal"
+    put:
+      operationId: setSortingRules
+      summary: Replace the sorting rules
+      description: |
+        Replaces the whole list (100 rules at most). A rule with an empty `id` gets one. A new or changed rule that is
+        not valid refuses the list with 400; `previewSortingRule` says why in a translatable form.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SortingRules"
+      responses:
+        "200":
+          description: The saved rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SortingRules"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
+        "500":
+          $ref: "#/components/responses/Internal"
+  /api/sorting-rules/preview:
+    post:
+      operationId: previewSortingRule
+      summary: Try a rule without saving it
+      description: |
+        Applies the rule, as if it were the only one, to the loose files waiting in the receiving folder. Changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rule]
+              additionalProperties: false
+              properties:
+                rule:
+                  $ref: "#/components/schemas/SortingRule"
+                sample:
+                  type: string
+                  description: A file name to try as well.
+      responses:
+        "200":
+          description: What the rule would do.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SortingRulePreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/CsrfRejected"
         "500":
           $ref: "#/components/responses/Internal"
   /api/inbox/count:
@@ -6991,7 +7114,7 @@ components:
         media:
           description: |
             Media metadata and thumbnail state of an image or a video. Set only in folder
-            listings (`listNodes`) and in the files of `listRecentFiles` and `browseFiles`; `null` for every other
+            listings (`listNodes`) and in the files of `listRecentFiles`, `browseFiles` and `listInbox`; `null` for every other
             node and in other responses.
           oneOf:
             - $ref: "#/components/schemas/Media"
@@ -7660,9 +7783,100 @@ components:
         cover_id:
           type: [string, "null"]
           description: Node id of the chosen cover; `null` when the cover is the first item.
+    SortingRule:
+      type: object
+      required: [id, name, enabled, mode, kind, contains, pattern, space_id, target]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Empty for a new rule.
+        name:
+          type: string
+        enabled:
+          type: boolean
+        mode:
+          type: string
+          enum: [simple, pattern]
+          description: "`simple` uses `kind` and `contains`, `pattern` uses `pattern`."
+        kind:
+          type: string
+          enum: [any, photos, images, videos, documents, audio, archives, other]
+          description: Kind of the files (`photos` is images and videos).
+        contains:
+          type: string
+          description: Text the file name must contain, ignoring case and accents (empty for any name).
+        pattern:
+          type: string
+          description: |
+            Regular expression (RE2 syntax) found anywhere in the file name, ignoring case. Its named groups are
+            variables of the target.
+          examples: ['^IMG_(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})_']
+        space_id:
+          type: string
+          description: Space of the target.
+        target:
+          type: string
+          description: |
+            Folder of that space, with variables written `<name>`: the named groups of the pattern, and `<year>`,
+            `<month>` and `<day>`, which default to the date written in the file name, else to the date the
+            picture was taken. The rule does not apply to a file that lacks a value.
+          examples: ["Photos/<year>/<year>-<month>-<day>"]
+    SortingRules:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/SortingRule"
+    SortingRulePreview:
+      type: object
+      required: [problem, matches, total, examples, sample_path]
+      properties:
+        problem:
+          description: Why the rule cannot be used, else null.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [code, params, error]
+              properties:
+                code:
+                  type: string
+                  description: |
+                    `kind`, `pattern` (param `detail`), `target` (param `detail`), `variable` (param `name`: nothing sets
+                    it), `space` (it does not exist) or `inside` (the target is in the receiving folder).
+                params:
+                  $ref: "#/components/schemas/MessageParams"
+                error:
+                  type: string
+                  description: English text.
+        matches:
+          type: integer
+          description: Files waiting that the rule applies to.
+        total:
+          type: integer
+          description: Files waiting.
+        examples:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [name, path]
+            properties:
+              name:
+                type: string
+              path:
+                type: string
+                description: Destination folder.
+        sample_path:
+          type: [string, "null"]
+          description: Destination folder of the sample; null when the rule does not apply to it.
     InboxSuggestion:
       type: object
-      required: [space_id, space_name, path, reason, reason_code, reason_params]
+      required: [space_id, space_name, path, new_folder, reason, reason_code, reason_params]
       properties:
         space_id:
           type: string
@@ -7672,8 +7886,11 @@ components:
           type: string
         path:
           type: string
-          description: Existing folder of that space.
+          description: Folder of that space.
           examples: ["/Admin/Bank"]
+        new_folder:
+          type: boolean
+          description: The folder does not exist yet; accepting creates it.
         reason:
           type: string
           description: English text of the reason (the fallback of `reason_code`).
@@ -7682,7 +7899,8 @@ components:
           type: string
           description: |
             Stable code of the reason, for translation: `journal` (params `count`, `path`: files with a similar name were
-            moved to that folder) or `folderName` (param `folder`: the file name matches the folder).
+            moved to that folder) `folderName` (param `folder`: the file name matches the folder) or `rule` (param `rule`: the
+            name of the sorting rule).
         reason_params:
           $ref: "#/components/schemas/MessageParams"
     InboxItem:
@@ -7926,7 +8144,7 @@ components:
       type: object
       description: |
         A long action run in the background, one at a time. `kind` is `duplicates.apply`, `trash.restore`,
-        `trash.purge` or `trash.empty`. `interrupted` means a restart ended the job (it is not resumed).
+        `trash.purge`, `trash.empty` or `inbox.sort`. `interrupted` means a restart ended the job (it is not resumed).
       required: [id, kind, status, progress, result, created_at, started_at, finished_at]
       properties:
         id:

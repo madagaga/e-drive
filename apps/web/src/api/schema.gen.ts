@@ -1100,7 +1100,8 @@ export interface paths {
          *     While the feature is off the answer is `enabled: false` with no items. When the space of the folder is not
          *     available `problem` says why and the list is empty.
          *
-         *     `suggestion` is computed on each call, among the folders of every writable space: the folder most often used
+         *     `suggestion` is computed on each call. The first enabled sorting rule (see `listSortingRules`) that applies to a
+         *     file wins; its folder may not exist yet (`new_folder`). Else, among the folders of every writable space: the folder most often used
          *     for files with the same extension and a common word in their name (at least two past moves made through
          *     e-drive), else a folder whose name appears in the entry name. The receiving folder itself is never suggested.
          *     It is `null` when nothing fits.
@@ -1108,6 +1109,74 @@ export interface paths {
         get: operations["listInbox"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/inbox/sort": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept the suggestions of many entries
+         * @description Starts a background job (kind `inbox.sort`) that moves each entry to the destination suggested for it, as
+         *     `acceptInboxItem` does without a destination: missing folders of a sorting rule are created, a taken name gets
+         *     a suffix. An entry without a suggestion any more counts as failed. 409 `receiving_disabled` fails the job.
+         */
+        post: operations["sortInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sorting-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sorting rules, in order of priority
+         * @description A rule says where some files of the receiving folder belong. It only makes suggestions (see `listInbox`):
+         *     nothing moves until the user accepts.
+         */
+        get: operations["listSortingRules"];
+        /**
+         * Replace the sorting rules
+         * @description Replaces the whole list (100 rules at most). A rule with an empty `id` gets one. A new or changed rule that is
+         *     not valid refuses the list with 400; `previewSortingRule` says why in a translatable form.
+         */
+        put: operations["setSortingRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sorting-rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try a rule without saving it
+         * @description Applies the rule, as if it were the only one, to the loose files waiting in the receiving folder. Changes nothing.
+         */
+        post: operations["previewSortingRule"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4428,7 +4497,7 @@ export interface components {
             hidden?: boolean;
             /**
              * @description Media metadata and thumbnail state of an image or a video. Set only in folder
-             *     listings (`listNodes`) and in the files of `listRecentFiles` and `browseFiles`; `null` for every other
+             *     listings (`listNodes`) and in the files of `listRecentFiles`, `browseFiles` and `listInbox`; `null` for every other
              *     node and in other responses.
              */
             media?: components["schemas"]["Media"] | null;
@@ -4844,6 +4913,66 @@ export interface components {
             /** @description Node id of the chosen cover; `null` when the cover is the first item. */
             cover_id: string | null;
         };
+        SortingRule: {
+            /** @description Empty for a new rule. */
+            id: string;
+            name: string;
+            enabled: boolean;
+            /**
+             * @description `simple` uses `kind` and `contains`, `pattern` uses `pattern`.
+             * @enum {string}
+             */
+            mode: "simple" | "pattern";
+            /**
+             * @description Kind of the files (`photos` is images and videos).
+             * @enum {string}
+             */
+            kind: "any" | "photos" | "images" | "videos" | "documents" | "audio" | "archives" | "other";
+            /** @description Text the file name must contain, ignoring case and accents (empty for any name). */
+            contains: string;
+            /**
+             * @description Regular expression (RE2 syntax) found anywhere in the file name, ignoring case. Its named groups are
+             *     variables of the target.
+             * @example ^IMG_(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})_
+             */
+            pattern: string;
+            /** @description Space of the target. */
+            space_id: string;
+            /**
+             * @description Folder of that space, with variables written `<name>`: the named groups of the pattern, and `<year>`,
+             *     `<month>` and `<day>`, which default to the date written in the file name, else to the date the
+             *     picture was taken. The rule does not apply to a file that lacks a value.
+             * @example Photos/<year>/<year>-<month>-<day>
+             */
+            target: string;
+        };
+        SortingRules: {
+            items: components["schemas"]["SortingRule"][];
+        };
+        SortingRulePreview: {
+            /** @description Why the rule cannot be used, else null. */
+            problem: null | {
+                /**
+                 * @description `kind`, `pattern` (param `detail`), `target` (param `detail`), `variable` (param `name`: nothing sets
+                 *     it), `space` (it does not exist) or `inside` (the target is in the receiving folder).
+                 */
+                code: string;
+                params: components["schemas"]["MessageParams"];
+                /** @description English text. */
+                error: string;
+            };
+            /** @description Files waiting that the rule applies to. */
+            matches: number;
+            /** @description Files waiting. */
+            total: number;
+            examples: {
+                name: string;
+                /** @description Destination folder. */
+                path: string;
+            }[];
+            /** @description Destination folder of the sample; null when the rule does not apply to it. */
+            sample_path: string | null;
+        };
         InboxSuggestion: {
             /**
              * Format: uuid
@@ -4852,10 +4981,12 @@ export interface components {
             space_id: string;
             space_name: string;
             /**
-             * @description Existing folder of that space.
+             * @description Folder of that space.
              * @example /Admin/Bank
              */
             path: string;
+            /** @description The folder does not exist yet; accepting creates it. */
+            new_folder: boolean;
             /**
              * @description English text of the reason (the fallback of `reason_code`).
              * @example 3 similar files were moved to Admin/Bank
@@ -4863,7 +4994,8 @@ export interface components {
             reason: string;
             /**
              * @description Stable code of the reason, for translation: `journal` (params `count`, `path`: files with a similar name were
-             *     moved to that folder) or `folderName` (param `folder`: the file name matches the folder).
+             *     moved to that folder) `folderName` (param `folder`: the file name matches the folder) or `rule` (param `rule`: the
+             *     name of the sorting rule).
              */
             reason_code: string;
             reason_params: components["schemas"]["MessageParams"];
@@ -4997,7 +5129,7 @@ export interface components {
         };
         /**
          * @description A long action run in the background, one at a time. `kind` is `duplicates.apply`, `trash.restore`,
-         *     `trash.purge` or `trash.empty`. `interrupted` means a restart ended the job (it is not resumed).
+         *     `trash.purge`, `trash.empty` or `inbox.sort`. `interrupted` means a restart ended the job (it is not resumed).
          */
         Job: {
             id: string;
@@ -7819,6 +7951,120 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    sortInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Node ids of entries of the receiving folder. */
+                    items: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The job. Follow it with `getJob` or `listJobs`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    listSortingRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortingRules"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    setSortingRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SortingRules"];
+            };
+        };
+        responses: {
+            /** @description The saved rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortingRules"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    previewSortingRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rule: components["schemas"]["SortingRule"];
+                    /** @description A file name to try as well. */
+                    sample?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description What the rule would do. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortingRulePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["CsrfRejected"];
             500: components["responses"]["Internal"];
         };
     };

@@ -11,6 +11,8 @@ const (
 	KindTrashPurge = "trash.purge"
 	// KindTrashEmpty permanently deletes the whole trash of every space, or of one.
 	KindTrashEmpty = "trash.empty"
+	// KindInboxSort accepts the suggestions of entries of the receiving folder.
+	KindInboxSort = "inbox.sort"
 )
 
 const (
@@ -40,6 +42,11 @@ type TrashParams struct {
 // EmptyParams are the parameters of KindTrashEmpty.
 type EmptyParams struct {
 	SpaceID string `json:"space_id,omitempty"`
+}
+
+// SortParams are the parameters of KindInboxSort: the nodes to sort.
+type SortParams struct {
+	Items []string `json:"items"`
 }
 
 // Failure is an item a job could not process.

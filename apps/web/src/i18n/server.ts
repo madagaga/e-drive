@@ -109,6 +109,7 @@ const en = {
 
   // Why a destination is suggested in the inbox ("To sort")
   'inboxReason.journal': { one: '{count} similar file was moved to {path}', other: '{count} similar files were moved to {path}' },
+  'inboxReason.rule': 'Rule “{rule}”',
   'inboxReason.folderName': 'File name matches folder “{folder}”',
 
   // Why a copy of a group of duplicates is the one to keep
@@ -245,6 +246,7 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'apiError.internal': 'Le serveur a rencontré une erreur inattendue. Réessayez.',
 
   'inboxReason.journal': { one: '{count} fichier similaire a été déplacé vers {path}', other: '{count} fichiers similaires ont été déplacés vers {path}' },
+  'inboxReason.rule': 'Règle « {rule} »',
   'inboxReason.folderName': 'Le nom du fichier correspond au dossier « {folder} »',
 
   'dupReason.album': 'Dans un album',

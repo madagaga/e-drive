@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
+import { sortInbox } from '../api/sorting'
 import { acceptInboxItem, dismissInboxItem, listInbox, undoInboxItem } from '../api/spaces'
 import type { InboxItem, InboxResult } from '../api/types'
 import ConflictDialog from '../components/ConflictDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
 import MoveToSpaceDialog from '../components/MoveToSpaceDialog.vue'
+import NodeThumb from '../components/NodeThumb.vue'
 import ReceivingFolderSetup from '../components/ReceivingFolderSetup.vue'
+import SortingRulesDialog from '../components/SortingRulesDialog.vue'
 import { useDriveUpload } from '../composables/drive/useDriveUpload'
 import { refreshInboxCount, setInboxCount } from '../composables/useInbox'
+import { onJobFinished, trackJob } from '../composables/useJobs'
 import { moveFinishedTick, trackMoveJob } from '../composables/useMoveJobs'
 import { loadReceiving, useReceiving } from '../composables/useReceiving'
 import { pushToast } from '../composables/useToasts'
@@ -18,6 +22,7 @@ import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, landsInReceivi
 import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { suggestionReason } from '../lib/serverReasons'
 import { t } from '../i18n/inbox'
+import { t as tr } from '../i18n/sorting'
 import { formatSize } from '../lib/format'
 
 const { enabled, receiving } = useReceiving()
@@ -41,6 +46,7 @@ const expanded = ref<ReadonlyMap<string, readonly InboxItem[] | 'loading'>>(new 
 const selectedKey = ref<string | null>(null)
 const picking = ref<InboxItem | null>(null)
 const acceptingAll = ref(false)
+const showRules = ref(false)
 let ctrl: AbortController | null = null
 
 interface Row {
@@ -101,6 +107,9 @@ onBeforeUnmount(() => ctrl?.abort())
 // another space that ends in the background.
 watch(enabled, () => void load())
 watch(moveFinishedTick, () => void load())
+onBeforeUnmount(onJobFinished((job) => {
+  if (job.kind === 'inbox.sort') void load()
+}))
 
 function setBusy(key: string, on: boolean): void {
   const next = new Set(busy.value)
@@ -177,10 +186,27 @@ async function acceptTo(it: InboxItem, destSpaceId: string, destSpaceName: strin
   report(it, await accept(it, destination, destSpaceId, destSpaceName))
 }
 
+/** From this many entries on, "Accept all" is a background job. */
+const JOB_FROM = 30
+/** Largest job the server accepts. */
+const MAX_JOB_ITEMS = 5000
+
 async function acceptAll(): Promise<void> {
   const todo = suggested.value
   if (todo.length === 0) return
   acceptingAll.value = true
+  // Many entries, or a move to another space: one background job, which goes on when the page is closed.
+  if (todo.length > JOB_FROM || todo.some((it) => it.suggestion?.space_id !== it.space_id)) {
+    try {
+      trackJob(await sortInbox(todo.slice(0, MAX_JOB_ITEMS).map((it) => it.node.id)))
+      for (const it of todo.slice(0, MAX_JOB_ITEMS)) decide(inboxKey(it), { label: t('inbox.movingNow'), moving: true })
+    } catch (e) {
+      pushToast(describeError(e), { kind: 'error' })
+    } finally {
+      acceptingAll.value = false
+    }
+    return
+  }
   let ok = 0
   let firstError: string | null = null
   const results = await mapLimit(todo, BATCH_CONCURRENCY, (it) => accept(it))
@@ -265,10 +291,12 @@ onBeforeUnmount(() => {
       <div v-if="enabled" class="head-actions">
         <button type="button" class="btn" :disabled="!canUpload" :title="uploadBlockedReason" @click="fileInput?.click()"><Icon name="upload" :size="16" />{{ t('inbox.upload') }}</button>
         <button type="button" class="btn" :disabled="!canUpload" :title="uploadBlockedReason" @click="folderInput?.click()"><Icon name="upload" :size="16" />{{ t('inbox.uploadFolder') }}</button>
+        <button type="button" class="btn" @click="showRules = true"><Icon name="sliders" :size="16" />{{ tr('rules.open') }}</button>
         <button v-if="suggested.length > 0" type="button" class="btn btn-primary" :disabled="acceptingAll" @click="acceptAll">
           <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : t('inbox.acceptAll') }}
         </button>
-      </div>    </div>
+      </div>
+    </div>
 
     <div v-if="!enabled" class="setup">
       <ReceivingFolderSetup />
@@ -321,7 +349,10 @@ onBeforeUnmount(() => {
                     </button>
                     <button type="button" class="pick" :aria-label="t('inbox.showDetails', { name: row.item.node.name })" @click="selectedKey = inboxKey(row.item)">
                       <Icon v-if="isUnit(row.item)" name="folder" :size="22" class="fold" />
-                      <FileIcon v-else :name="row.item.node.name" size="sm" />
+                      <span v-else class="thumbbox">
+                        <FileIcon :name="row.item.node.name" size="sm" />
+                        <NodeThumb v-if="row.item.node.media" :space-id="row.item.space_id" :node-id="row.item.node.id" :media="row.item.node.media" />
+                      </span>
                       <span class="info">
                         <span class="name" :title="row.item.node.name">{{ row.item.node.name }}</span>
                         <span class="meta">{{ isUnit(row.item) ? t('inbox.unit', { count: row.item.children }) : itemOrigin(row.item) }}</span>
@@ -336,7 +367,7 @@ onBeforeUnmount(() => {
                   </template>
                   <template v-else-if="row.item.suggestion">
                     <span class="path"><Icon name="folder" :size="16" class="fold" /><span class="p">{{ t('inbox.destinationIn', { path: row.item.suggestion.path, space: row.item.suggestion.space_name }) }}</span></span>
-                    <span class="reason">{{ suggestionReason(row.item.suggestion) }}</span>
+                    <span class="reason">{{ suggestionReason(row.item.suggestion) }}<span v-if="row.item.suggestion.new_folder" class="new">{{ t('inbox.newFolder') }}</span></span>
                   </template>
                   <span v-else class="reason none">{{ t('inbox.noSuggestion') }}</span>
                 </td>
@@ -377,6 +408,10 @@ onBeforeUnmount(() => {
       </div>
 
       <aside v-if="selected" class="panel" :aria-label="t('inbox.why')">
+        <div v-if="selected.node.media" class="bigthumb">
+          <FileIcon :name="selected.node.name" size="lg" />
+          <NodeThumb :key="inboxKey(selected)" :space-id="selected.space_id" :node-id="selected.node.id" :media="selected.node.media" />
+        </div>
         <h2>{{ t('inbox.why') }}</h2>
         <dl>
           <dt>{{ t('inbox.file') }}</dt>
@@ -403,7 +438,9 @@ onBeforeUnmount(() => {
     <input ref="folderInput" class="visually-hidden" type="file" webkitdirectory tabindex="-1" aria-hidden="true" @change="upload.onFolderPicked" />
     <ConflictDialog v-if="conflict" :name="conflict.name" :remaining="conflict.remaining" @answer="(choice, all) => conflict?.resolve({ choice, all })" />
 
-    <MoveToSpaceDialog      v-if="picking"
+    <SortingRulesDialog v-if="showRules" @close="showRules = false" @changed="load" />
+    <MoveToSpaceDialog
+      v-if="picking"
       :space-id="picking.space_id"
       :items="[picking.node]"
       include-current
@@ -414,6 +451,50 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.thumbbox {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+/* The length of a video does not fit in the small square. */
+.thumbbox :deep(.badge) {
+  bottom: 4px;
+  left: 4px;
+  padding: 3px;
+}
+.thumbbox :deep(.badge > span:not(.visually-hidden)) {
+  display: none;
+}
+.bigthumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-surface-2);
+}
+.bigthumb :deep(img) {
+  object-fit: contain;
+  background: var(--color-surface-2);
+}
+.new {
+  flex: none;
+  align-self: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
 .cell {
   display: flex;
   align-items: center;
@@ -427,7 +508,8 @@ onBeforeUnmount(() => {
 .loadingrow td {
   color: var(--color-text-muted);
   font-size: 13px;
-}.head-actions {
+}
+.head-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -540,11 +622,14 @@ tr.sel td {
   min-width: 0;
 }
 .name,
-.meta,
-.p {
+.meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The end of the path tells the most: it wraps rather than being cut. */
+.p {
+  overflow-wrap: anywhere;
 }
 .name {
   font-size: 14px;
@@ -649,13 +734,29 @@ dd {
     display: none;
   }
 }
+/* Narrow screens: the item, its destination and the buttons below each other. */
 @media (max-width: 760px) {
-  .dest {
+  .tbl,
+  .tbl tbody,
+  .tbl tr,
+  .tbl td {
+    display: block;
+  }
+  .tbl thead {
     display: none;
   }
-  .file {
+  .tbl tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+  .tbl td {
     width: auto;
     max-width: none;
+    padding: 4px 8px;
+    border-bottom: none;
+  }
+  .tbl .dest {
+    padding-left: 68px;
   }
 }
 </style>
