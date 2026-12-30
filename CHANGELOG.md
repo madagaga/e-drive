@@ -5,6 +5,33 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-30
+
+No change to the database or to the settings. The binary-only update from Settings > System is enough; the Android app
+has no new feature in this version.
+
+### Added
+
+- "To sort" has sorting rules (button Rules). A rule takes some files, by kind and by a text of their name, or with a
+  regular expression, and suggests a folder made from their date: `Photos/<year>/<year>-<month>-<day>`. The named groups
+  of an expression can be used in the folder: `^Bill_(?<client>[^_]+)_(?<year>\d{4})` with `Bills/<client>/<year>`. The
+  form shows where the files waiting would go before you save.
+- Rules only suggest: nothing moves until you accept, and the missing folders are created then. When no rule fits, the
+  suggestions made from your past moves and the names of your folders are still there.
+- "To sort" shows a thumbnail of the photos and videos, and a larger one next to the reason of the suggestion.
+
+### Changed
+
+- Accepting all the suggestions is now one background task when there are more than 30, or when files go to another
+  space. It goes on when you close the page.
+- The Duplicates page fills up while the files are being analysed, without reloading it, and says that the analysis is
+  still running. Your selection is kept.
+
+### Fixed
+
+- Thumbnails could vanish when a list was refreshed.
+- On a phone, "To sort" did not show the suggested destination.
+
 ## [0.4.1] - 2026-12-29
 
 Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update
