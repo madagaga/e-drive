@@ -46,8 +46,11 @@ type Config struct {
 	// Pause returns how long to rest after hashing a file that took the given time. Default: half of it, one second
 	// at most, so the worker never takes the disk or the CPU for itself.
 	Pause func(took time.Duration) time.Duration
-	// Done, when set, is called with the id of a space after the worker hashed files of it.
+	// Done, when set, is called with the id of a space after the worker hashed files of it, and every DoneEvery while
+	// a long pass goes on (a first pass can take days: what it found so far must show up).
 	Done func(spaceID string)
+	// DoneEvery is the period of these calls (5 minutes when 0).
+	DoneEvery time.Duration
 }
 
 // Service hashes the files of the spaces. It is safe for concurrent use.
@@ -64,6 +67,9 @@ type Service struct {
 	pendMu   sync.Mutex
 	pendAt   time.Time
 	pendLast int
+	// skipped counts, per space, the files the last complete pass could not hash (unreadable, or changing). They are
+	// tried again at every pass, but nobody should wait for them.
+	skipped map[string]int
 }
 
 // New builds the service; call Run to start it.
@@ -74,7 +80,10 @@ func New(cfg Config) *Service {
 	if cfg.Pause == nil {
 		cfg.Pause = func(took time.Duration) time.Duration { return min(took/2, maxPause) }
 	}
-	return &Service{cfg: cfg, dirty: map[string]struct{}{}, wake: make(chan struct{}, 1)}
+	if cfg.DoneEvery <= 0 {
+		cfg.DoneEvery = 5 * time.Minute
+	}
+	return &Service{cfg: cfg, skipped: map[string]int{}, dirty: map[string]struct{}{}, wake: make(chan struct{}, 1)}
 }
 
 // SetScanning installs the check that lets the worker give way to the scan of a space (it needs the space service,
@@ -109,8 +118,8 @@ func (s *Service) Kick(spaceID string) {
 // pendingTTL is how long a count of the files waiting for their hash is reused.
 const pendingTTL = 5 * time.Second
 
-// Pending is the number of live files, in the active spaces, that have no fresh hash yet. The count is cached for a
-// few seconds (the duplicates page polls it).
+// Pending is the number of live files, in the active spaces, that have no fresh hash yet, without those that the last
+// pass could not read. The count is cached for a few seconds (the duplicates page polls it).
 func (s *Service) Pending() int {
 	s.pendMu.Lock()
 	defer s.pendMu.Unlock()
@@ -133,7 +142,7 @@ func (s *Service) Pending() int {
 			continue
 		}
 		if n, err := ns.CountUnhashed(ctx); err == nil {
-			total += n
+			total += max(0, n-s.skipped[sp.ID])
 		}
 	}
 	s.pendAt, s.pendLast = time.Now(), total
@@ -208,8 +217,18 @@ func (s *Service) space(ctx context.Context, sp domain.Space) {
 		log.Warn("content hashing: prune", "err", err)
 	}
 	var after int64
-	var done int
+	var done, skipped int
 	started := time.Now()
+	announced := started
+	fresh := false
+	announce := func() {
+		if fresh && s.cfg.Done != nil {
+			s.cfg.Done(sp.ID)
+		}
+		fresh, announced = false, time.Now()
+	}
+	// Also when the pass is cut short by a scan: the files hashed so far count.
+	defer announce()
 	for ctx.Err() == nil {
 		page, err := ns.ListUnhashed(ctx, after, pageSize)
 		if err != nil {
@@ -233,7 +252,13 @@ func (s *Service) space(ctx context.Context, sp domain.Space) {
 			took, ok := s.hashOne(ctx, log, sp, ns, drv, c)
 			if ok {
 				done++
+				fresh = true
 				s.hashed.Add(1)
+			} else {
+				skipped++
+			}
+			if time.Since(announced) >= s.cfg.DoneEvery {
+				announce()
 			}
 			// A rest shorter than a couple of milliseconds is not worth a timer (small files: the per-file cost is
 			// the database, and timers have a coarse resolution on some systems).
@@ -246,10 +271,14 @@ func (s *Service) space(ctx context.Context, sp domain.Space) {
 			}
 		}
 	}
+	if ctx.Err() != nil {
+		return
+	}
+	s.pendMu.Lock()
+	s.skipped[sp.ID] = skipped
+	s.pendAt = time.Time{}
+	s.pendMu.Unlock()
 	if done > 0 {
-		if s.cfg.Done != nil {
-			s.cfg.Done(sp.ID)
-		}
 		log.Info("content hashing: space up to date", "files", done, "duration_ms", time.Since(started).Milliseconds())
 	}
 }

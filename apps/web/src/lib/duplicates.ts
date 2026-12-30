@@ -84,7 +84,7 @@ export function reclaimableText(bytes: number): string {
 /** Header line of the page: "37 groups · 4.2 GB can be freed". */
 export function headerLine(s: DuplicatesSummary): string {
   const n = s.groups
-  return n === 0 ? t('duplicates.none') : t('duplicates.headerLine', { count: n, reclaim: reclaimableText(s.reclaimable_bytes) })
+  return n === 0 ? t(s.hashing_pending > 0 ? 'duplicates.noneYet' : 'duplicates.none') : t('duplicates.headerLine', { count: n, reclaim: reclaimableText(s.reclaimable_bytes) })
 }
 
 /** The reminder that the space is not freed at once. */

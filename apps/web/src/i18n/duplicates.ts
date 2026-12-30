@@ -19,6 +19,7 @@ export const t = defineMessages(
     'duplicates.canFree': '{size} can be freed',
     'duplicates.nothingToFree': 'Nothing to free',
     'duplicates.none': 'No duplicates found',
+    'duplicates.noneYet': 'No duplicates found yet',
     'duplicates.headerLine': { one: '{count} group · {reclaim}', other: '{count} groups · {reclaim}' },
     'duplicates.trashNote': 'Space is freed only when the trash is emptied (or after 30 days).',
     'duplicates.copies': { one: '{count} copy', other: '{count} copies' },
@@ -30,7 +31,8 @@ export const t = defineMessages(
 
     // DuplicatesView
     'duplicates.title': 'Duplicates',
-    'duplicates.analysing': { one: 'analysis in progress, {count} file left', other: 'analysis in progress, {count} files left' },
+    'duplicates.analysing': { one: 'Analysis in progress: {n} file left', other: 'Analysis in progress: {n} files left' },
+    'duplicates.analysingHint': 'Exact copies show up as the files are read. The list updates by itself.',
     'duplicates.loading': 'Loading…',
     'duplicates.hidden': 'Hidden items',
     'duplicates.applyAll': {
@@ -122,6 +124,7 @@ export const t = defineMessages(
     'duplicates.canFree': '{size} libérables',
     'duplicates.nothingToFree': 'Rien à libérer',
     'duplicates.none': 'Aucun doublon trouvé',
+    'duplicates.noneYet': 'Aucun doublon pour le moment',
     'duplicates.headerLine': { one: '{count} groupe · {reclaim}', other: '{count} groupes · {reclaim}' },
     'duplicates.trashNote': 'L’espace n’est libéré qu’au vidage de la corbeille (ou après 30 jours).',
     'duplicates.copies': { one: '{count} copie', other: '{count} copies' },
@@ -132,7 +135,8 @@ export const t = defineMessages(
     'duplicates.batchPreview': 'Conserver l’original suggéré de {groups} et déplacer {files} ({size}) vers la corbeille.',
 
     'duplicates.title': 'Doublons',
-    'duplicates.analysing': { one: 'analyse en cours, {count} fichier restant', other: 'analyse en cours, {count} fichiers restants' },
+    'duplicates.analysing': { one: 'Analyse en cours : {n} fichier restant', other: 'Analyse en cours : {n} fichiers restants' },
+    'duplicates.analysingHint': 'Les copies exactes apparaissent au fil de la lecture des fichiers. La liste se met à jour toute seule.',
     'duplicates.loading': 'Chargement…',
     'duplicates.hidden': 'Éléments masqués',
     'duplicates.applyAll': {
