@@ -1,9 +1,6 @@
 name: lint-workflows
 
 on:
-  push:
-    branches: [main]
-    paths: [".github/**"]
   pull_request:
     paths: [".github/**"]
 

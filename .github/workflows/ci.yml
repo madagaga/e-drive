@@ -1,8 +1,8 @@
 name: ci
 
+# Pull requests and release tags only: a merge to main would run again what its pull request just ran.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
 
@@ -198,8 +198,8 @@ jobs:
           fi
 
   # The Android app embedded in the image of a release, signed with the release key. Tags only: the secrets are never
-  # given to a pull request, and main ("edge") images carry no app. Without the four secrets the release goes on
-  # without an app, with a warning: a debug-signed APK is never embedded.
+  # given to a pull request. Without the four secrets the release goes on without an app, with a warning: a debug-signed
+  # APK is never embedded.
   apk:
     name: Android app (signed APK)
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -277,8 +277,7 @@ jobs:
 
   image:
     needs: [go, go-tools, web, openapi, security-go, security-web, notices, apk]
-    # apk is skipped on main: that must not skip the image (a failure or a cancellation still does).
-    if: ${{ !cancelled() && !failure() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -301,11 +300,10 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=edge,branch=main
             type=ref,event=tag
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest
             type=sha
-      # v1.2.3 -> 1.2.3 (the version the server compares); a branch build keeps its name and counts as unversioned.
+      # v1.2.3 -> 1.2.3 (the version the server compares).
       - name: Image version
         id: ver
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"

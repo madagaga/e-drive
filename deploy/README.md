@@ -9,8 +9,8 @@ Requirements: a Linux machine (amd64 or arm64) with Docker and the Compose plugi
 ## 1. Get the image
 
 CI publishes a multi-architecture image (linux/amd64 and linux/arm64) to
-`ghcr.io/madagaga/e-drive`: `latest` follows the newest release tag (`vX.Y.Z`),
-`edge` follows `main`. `docker-compose.yml` uses `latest`. Get the compose files
+`ghcr.io/madagaga/e-drive`: `latest` follows the newest release tag (`vX.Y.Z`).
+`docker-compose.yml` uses `latest`. Get the compose files
 (clone the repository, or copy the `deploy/` folder), then:
 
 ```sh
@@ -272,7 +272,7 @@ The image of a release carries the signed Android app in `/usr/share/edrive/app/
 - `GET /api/app/android` (version, size, sha256, oldest version the server serves) and `GET /api/app/android/apk` are
   public too. Android only installs an update signed with the same key as the app already on the phone.
 
-`edge` images, local builds and releases made without the signing secrets have no app: the page says so. **A
+Local builds and releases made without the signing secrets have no app: the page says so. **A
 binary-only update keeps the app of the image**: run `docker compose pull && docker compose up -d` to get the app of
 the new release. If the new binary no longer serves the app of the image, the server logs a warning at start.
 

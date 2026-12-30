@@ -96,8 +96,8 @@ Pin the previous image tag in `deploy/docker-compose.yml` instead of `latest`:
 image: ghcr.io/madagaga/e-drive:v0.1.0   # the release tag you want to go back to
 ```
 
-then `docker compose up -d app`. Image tags are the release tags, with the leading `v` (`edge` follows `main`, and
-`latest` the newest release); the list is on
+then `docker compose up -d app`. Image tags are the release tags, with the leading `v` (`latest` is the
+newest release); the list is on
 [GHCR](https://github.com/madagaga/e-drive/pkgs/container/e-drive). While an older tag is pinned, Settings keeps
 offering the newer release; turn the check off with `EDRIVE_UPDATE_CHECK=false` if it bothers you.
 

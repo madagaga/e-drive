@@ -3,15 +3,6 @@ name: mobile
 # The Flutter app (apps/mobile): analysis, tests and a release APK as a build artifact. The APK that releases publish
 # (in the image and on GitHub) is built by the apk job of ci.yml, with the same two actions.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - "packages/e_drive_api/**"
-      - "api/openapi.yaml"
-      - "scripts/gen-api-dart.sh"
-      - ".github/workflows/mobile.yml"
-      - ".github/actions/**"
   pull_request:
     paths:
       - "apps/mobile/**"
