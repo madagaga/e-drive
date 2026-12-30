@@ -40,6 +40,8 @@ const (
 	ReasonCodeJournal = "journal"
 	// ReasonCodeFolderName: param folder (the name of the folder).
 	ReasonCodeFolderName = "folderName"
+	// ReasonCodeRule: param rule (the name of the sorting rule).
+	ReasonCodeRule = "rule"
 )
 
 // Ext returns the lowercase extension of a file name, without the dot ("" when none).

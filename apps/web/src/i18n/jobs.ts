@@ -17,6 +17,7 @@ export const t = defineMessages(
     'jobs.kind.trash.restore': 'Restore from the trash',
     'jobs.kind.trash.purge': 'Delete from the trash',
     'jobs.kind.trash.empty': 'Empty the trash',
+    'jobs.kind.inbox.sort': 'Accept suggestions',
 
     // Status line
     'jobs.waiting': 'Waiting',
@@ -35,6 +36,7 @@ export const t = defineMessages(
     'jobs.done.trash.restore': { one: '{count} item restored', other: '{count} items restored' },
     'jobs.done.trash.purge': { one: '{count} item deleted', other: '{count} items deleted' },
     'jobs.done.trash.empty': { one: '{count} item deleted', other: '{count} items deleted' },
+    'jobs.done.inbox.sort': { one: '{count} item sorted', other: '{count} items sorted' },
     'jobs.done.other': { one: '{count} item processed', other: '{count} items processed' },
 
     // Toasts
@@ -58,6 +60,7 @@ export const t = defineMessages(
     'jobs.kind.trash.restore': 'Restaurer depuis la corbeille',
     'jobs.kind.trash.purge': 'Supprimer de la corbeille',
     'jobs.kind.trash.empty': 'Vider la corbeille',
+    'jobs.kind.inbox.sort': 'Accepter les suggestions',
 
     'jobs.waiting': 'En attente',
     'jobs.starting': 'Démarrage',
@@ -74,6 +77,7 @@ export const t = defineMessages(
     'jobs.done.trash.restore': { one: '{count} élément restauré', other: '{count} éléments restaurés' },
     'jobs.done.trash.purge': { one: '{count} élément supprimé', other: '{count} éléments supprimés' },
     'jobs.done.trash.empty': { one: '{count} élément supprimé', other: '{count} éléments supprimés' },
+    'jobs.done.inbox.sort': { one: '{count} élément rangé', other: '{count} éléments rangés' },
     'jobs.done.other': { one: '{count} élément traité', other: '{count} éléments traités' },
 
     'jobs.toast.canceled': '{name} annulé. {summary}',

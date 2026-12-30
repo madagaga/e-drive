@@ -22,6 +22,7 @@ func (c *Core) registerJobs() {
 	}))
 	c.Jobs.Register(jobs.KindTrashPurge, c.runTrashItems(c.Spaces.PurgeTrashItem))
 	c.Jobs.Register(jobs.KindTrashEmpty, c.runEmptyTrash)
+	c.Jobs.Register(jobs.KindInboxSort, c.runSortInbox)
 }
 
 func oneLine(err error) string {
@@ -84,6 +85,26 @@ func (c *Core) runTrashItems(op func(ctx context.Context, spaceID, trashID strin
 		}
 		return nil
 	}
+}
+
+func (c *Core) runSortInbox(ctx context.Context, run *jobs.Run) error {
+	var p jobs.SortParams
+	if err := json.Unmarshal(run.Params(), &p); err != nil {
+		return fmt.Errorf("decode params: %w", err)
+	}
+	res := &jobs.Result{}
+	run.SetResult(func() any { return res.Snapshot() })
+	run.SetTotal(int64(len(p.Items)), 0)
+	return c.Spaces.SortInbox(ctx, p.Items, space.SortProgress{
+		Done: func(n int) {
+			res.Done += n
+			run.Advance(int64(n), 0)
+		},
+		Failed: func(spaceID string, err error) {
+			res.AddFailure(jobs.Failure{SpaceID: spaceID, Error: oneLine(err), Code: edhttp.ErrorCode(err)})
+			run.Advance(1, 0)
+		},
+	})
 }
 
 func (c *Core) runEmptyTrash(ctx context.Context, run *jobs.Run) error {
