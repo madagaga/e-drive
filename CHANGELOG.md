@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   Android asks for the access to all files when you add the first one; the app reads the folders you add and nothing
   else, and never changes or deletes a file on the phone.
 
+### Changed
+
+- The search finds a text anywhere in a name, not only at the beginning of a word: `20260715` finds
+  `IMG20260715.jpg`, `annual` finds `MyAnnualReport.pdf`. It needs three characters or more, and these results come
+  after the others. The search in Photos does the same. The index is built once, at the first start.
+
 ## [0.4.2] - 2026-12-30
 
 No change to the database or to the settings. The binary-only update from Settings > System is enough; the Android app

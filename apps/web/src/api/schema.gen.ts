@@ -431,7 +431,8 @@ export interface paths {
          *     Matching is case- and diacritic-insensitive; names are split into words on every
          *     non-alphanumeric character (`_ - . space`...). Every word of `q` is a prefix match
          *     and all words must match (`rep` finds `Report.pdf`, `final docx` finds
-         *     `Resume_final-v2.docx`). `q` is plain text: quotes, `*`, `-`, `NEAR`, parentheses
+         *     `Resume_final-v2.docx`). A word of three characters or more is also found anywhere in a name
+         *     (`annual` finds `MyAnnualReport.pdf`); these names come after the prefix matches. `q` is plain text: quotes, `*`, `-`, `NEAR`, parentheses
          *     etc. have no special meaning, and a query without any word returns no item.
          *     Results are ordered by relevance, then by name. Spaces that are not active are
          *     not queried and are listed in `skipped_spaces`.
@@ -6108,9 +6109,9 @@ export interface components {
         /** @description Keeps only the media of that camera, as named by `listPhotoCameras` (make and model). */
         PhotosCamera: string;
         /**
-         * @description A search: keeps only the media whose name or camera matches every word of this text. A word of the name
-         *     matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
-         *     anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+         * @description A search: keeps only the media whose name or camera matches every word of this text. A word of three characters
+         *     or more matches anywhere in the name (`2026` finds `IMG20260715.jpg`, case- and diacritic-insensitive), a shorter
+         *     one as a prefix of a word of the name; a word of the camera matches anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
          */
         PhotosText: string;
         /** @description Keeps only the members of that virtual album (`404` when it does not exist). */
@@ -6982,9 +6983,9 @@ export interface operations {
                 /** @description Keeps only the media of that camera, as named by `listPhotoCameras` (make and model). */
                 camera?: components["parameters"]["PhotosCamera"];
                 /**
-                 * @description A search: keeps only the media whose name or camera matches every word of this text. A word of the name
-                 *     matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
-                 *     anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+                 * @description A search: keeps only the media whose name or camera matches every word of this text. A word of three characters
+                 *     or more matches anywhere in the name (`2026` finds `IMG20260715.jpg`, case- and diacritic-insensitive), a shorter
+                 *     one as a prefix of a word of the name; a word of the camera matches anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
                  */
                 q?: components["parameters"]["PhotosText"];
                 /** @description Keeps only the members of that virtual album (`404` when it does not exist). */
@@ -7042,9 +7043,9 @@ export interface operations {
                 /** @description Keeps only the media of that camera, as named by `listPhotoCameras` (make and model). */
                 camera?: components["parameters"]["PhotosCamera"];
                 /**
-                 * @description A search: keeps only the media whose name or camera matches every word of this text. A word of the name
-                 *     matches as a prefix (`bea` finds `beach.jpg`, case- and diacritic-insensitive); a word of the camera matches
-                 *     anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
+                 * @description A search: keeps only the media whose name or camera matches every word of this text. A word of three characters
+                 *     or more matches anywhere in the name (`2026` finds `IMG20260715.jpg`, case- and diacritic-insensitive), a shorter
+                 *     one as a prefix of a word of the name; a word of the camera matches anywhere in "make model". Plain text, like the `q` of `searchNodes`; a text without any word does not filter.
                  */
                 q?: components["parameters"]["PhotosText"];
                 /** @description Keeps only the members of that virtual album (`404` when it does not exist). */

@@ -60,4 +60,22 @@ func TestSearchMigrationBackfills(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes_fts WHERE nodes_fts MATCH '"rep"* OR "resume"*'`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("backfilled rows found: %d, %v", n, err)
 	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes_tri WHERE nodes_tri MATCH '"epo" OR "sum"'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("backfilled rows found inside words: %d, %v", n, err)
+	}
+	// The index still agrees with the names after every kind of change (the triggers give it the old names).
+	for _, stmt := range []string{
+		`UPDATE nodes SET name = 'Invoice.pdf' WHERE name = 'Report.pdf'`,
+		`DELETE FROM nodes WHERE name LIKE '%.txt'`,
+		`INSERT INTO nodes (uuid, parent_id, kind, name, created_at, updated_at) VALUES ('z', 1, 'file', 'new.txt', 'x', 'x')`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for q, want := range map[string]int{"epo": 0, "sum": 0, "voi": 1, "new": 1} {
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes_tri WHERE nodes_tri MATCH ?`, `"`+q+`"`).Scan(&n); err != nil || n != want {
+			t.Fatalf("%q: %d rows, %v; want %d", q, n, err, want)
+		}
+	}
 }
