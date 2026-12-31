@@ -297,11 +297,14 @@ func (d Deps) checkUploads(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.fail(w, r, err)
 		return
 	}
-	out := make([]string, 0, len(res.Present))
+	present := make([]string, 0, len(res.Present))
+	deleted := make([]string, 0, len(res.Deleted))
 	for _, h := range clean { // keep the request order
 		if res.Present[h] {
-			out = append(out, h)
+			present = append(present, h)
+		} else if res.Deleted[h] {
+			deleted = append(deleted, h)
 		}
 	}
-	writeJSON(w, nethttp.StatusOK, map[string]any{"present": out, "pending": res.Pending, "complete": res.Complete})
+	writeJSON(w, nethttp.StatusOK, map[string]any{"present": present, "deleted": deleted, "pending": res.Pending, "complete": res.Complete})
 }

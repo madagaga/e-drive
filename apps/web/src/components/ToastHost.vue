@@ -7,6 +7,7 @@ const { toasts, dismissToast, holdToasts, releaseToasts } = useToasts()
 
 async function runAction(id: number, fn: () => void | Promise<void>): Promise<void> {
   dismissToast(id)
+  releaseToasts() // the button that held them is gone
   await fn()
 }
 </script>

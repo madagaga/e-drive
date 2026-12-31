@@ -4,15 +4,15 @@
 //   /search?space=S&path=/P        the same scope, kept by the results page (reload, back/forward)
 //   Photos                         the pictures and videos (name, camera): the timeline filtered by ?q=
 //   Trash                          the unified trash filtered by name: /trash?q=
-//   Favourites, Links, Duplicates, Albums   the list on screen, filtered by name: ?q=
-//   anything else (all spaces root, Inbox, Settings...)   every space
+//   Favourites, Links, Duplicates, Albums, To sort   the list on screen, filtered by name: ?q=
+//   anything else (all spaces root, Settings...)   every space
 
 import { baseName } from './paths'
 import { normalizeQuery, queryParam } from './search'
 import { parseRoute, searchUrl, type Route } from '../router/routes'
 
 /** The lists that filter what they already show, by name, with the `q` parameter of their own URL. */
-export type ListView = 'favorites' | 'links' | 'duplicates' | 'albums'
+export type ListView = 'favorites' | 'links' | 'duplicates' | 'albums' | 'inbox'
 
 export type SearchScope =
   | { kind: 'global' }
@@ -42,6 +42,8 @@ export function scopeFromRoute(route: Route, search: string): SearchScope {
       return { kind: 'list', view: 'links' }
     case 'duplicates':
       return { kind: 'list', view: 'duplicates' }
+    case 'inbox':
+      return { kind: 'list', view: 'inbox' }
     default:
       return { kind: 'global' }
   }
@@ -69,8 +71,16 @@ export interface ScopeNames {
 
 /** What the placeholder of the box says: where the search goes. */
 export interface Placeholder {
-  key: 'search.inPhotos' | 'search.inTrash' | 'search.inFavorites' | 'search.inLinks' | 'search.inDuplicates' | 'search.inAlbums' | 'search.inFolder' | 'search.placeholder'
+  key: 'search.inPhotos' | 'search.inTrash' | 'search.inFavorites' | 'search.inLinks' | 'search.inDuplicates' | 'search.inAlbums' | 'search.inInbox' | 'search.inFolder' | 'search.placeholder'
   params?: { name: string }
+}
+
+const LIST_PLACEHOLDERS: Record<ListView, Placeholder['key']> = {
+  favorites: 'search.inFavorites',
+  links: 'search.inLinks',
+  duplicates: 'search.inDuplicates',
+  albums: 'search.inAlbums',
+  inbox: 'search.inInbox',
 }
 
 export function placeholderOf(scope: SearchScope, names: ScopeNames): Placeholder {
@@ -80,9 +90,7 @@ export function placeholderOf(scope: SearchScope, names: ScopeNames): Placeholde
     case 'trash':
       return { key: 'search.inTrash' }
     case 'list':
-      return {
-        key: scope.view === 'favorites' ? 'search.inFavorites' : scope.view === 'links' ? 'search.inLinks' : scope.view === 'duplicates' ? 'search.inDuplicates' : 'search.inAlbums',
-      }
+      return { key: LIST_PLACEHOLDERS[scope.view] }
     case 'folder': {
       const folder = baseName(scope.path.replace(/\/+$/, ''))
       return { key: 'search.inFolder', params: { name: folder || names.spaceName(scope.spaceId) } }

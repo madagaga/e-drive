@@ -73,6 +73,7 @@ export const t = defineMessages(
     'search.inLinks': 'Search in Shared links',
     'search.inDuplicates': 'Search in Duplicates',
     'search.inAlbums': 'Search in Albums',
+    'search.inInbox': 'Search in To sort',
     'search.clear': 'Clear search',
 
     // Toasts
@@ -192,6 +193,7 @@ export const t = defineMessages(
     'search.inLinks': 'Rechercher dans les liens partagés',
     'search.inDuplicates': 'Rechercher dans les doublons',
     'search.inAlbums': 'Rechercher dans les albums',
+    'search.inInbox': 'Rechercher dans À ranger',
     'search.clear': 'Effacer la recherche',
 
     'toast.dismiss': 'Fermer',

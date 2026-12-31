@@ -20,10 +20,17 @@ class RemoteSpace {
 }
 
 class CheckResult {
-  const CheckResult({required this.present, required this.complete});
+  const CheckResult({
+    required this.present,
+    required this.complete,
+    this.deleted = const {},
+  });
 
   /// Lowercase hashes the server already holds.
   final Set<String> present;
+
+  /// Lowercase hashes of contents the user deleted on the instance (none with an older server).
+  final Set<String> deleted;
   final bool complete;
 }
 
@@ -127,8 +134,10 @@ class HttpBackupRemote implements BackupRemote {
       data: {'hashes': hashes},
     );
     final present = (res.data?['present'] as List?) ?? const [];
+    final deleted = (res.data?['deleted'] as List?) ?? const [];
     return CheckResult(
       present: {for (final h in present) (h as String).toLowerCase()},
+      deleted: {for (final h in deleted) (h as String).toLowerCase()},
       complete: (res.data?['complete'] as bool?) ?? false,
     );
   });

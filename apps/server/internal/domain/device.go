@@ -67,6 +67,8 @@ type DeviceStore interface {
 type ContentCheck struct {
 	// Present are the hashes (lowercase hex) of files already stored in an active space.
 	Present map[string]bool
+	// Deleted are the hashes of contents that the user deleted and that no active space holds any more.
+	Deleted map[string]bool
 	// Pending is the number of live files that are not hashed yet; while it is not 0 (or a space is not active), an
 	// absent hash is not authoritative.
 	Pending int

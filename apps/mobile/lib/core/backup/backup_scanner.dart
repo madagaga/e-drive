@@ -104,6 +104,7 @@ class BackupScanner {
     if (known.status == FileStatus.skipped) return known.error == 'missing';
     return known.bucketId != bucketId &&
         known.status != FileStatus.done &&
-        known.status != FileStatus.duplicate;
+        known.status != FileStatus.duplicate &&
+        known.status != FileStatus.deleted;
   }
 }

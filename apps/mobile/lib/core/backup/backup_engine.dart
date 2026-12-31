@@ -124,7 +124,7 @@ class BackupEngine {
 
   late BackupSettings _settings;
   final _ensured = <String>{};
-  int _uploaded = 0, _duplicates = 0, _failed = 0;
+  int _uploaded = 0, _duplicates = 0, _deleted = 0, _failed = 0;
   bool Function() _cancelled = () => false;
 
   /// The instance refused a file for the receiving folder: no other one is tried in this run.
@@ -148,7 +148,7 @@ class BackupEngine {
       return const RunSummary.notRun(busy: true);
     }
     _cancelled = isCancelled ?? () => false;
-    _uploaded = _duplicates = _failed = 0;
+    _uploaded = _duplicates = _deleted = _failed = 0;
     _ensured.clear();
     _toSortClosed = false;
 
@@ -307,7 +307,7 @@ class BackupEngine {
     }
   }
 
-  /// hashed -> duplicate / queued. Returns what must be uploaded.
+  /// hashed -> duplicate / deleted / queued. Returns what must be uploaded.
   Future<List<BackupEntry>> _compare(List<BackupEntry> hashed) async {
     final out = <BackupEntry>[];
     if (hashed.isEmpty) return out;
@@ -330,9 +330,13 @@ class BackupEngine {
         throw _classify(f);
       }
       for (final e in part) {
-        if (res.present.contains(e.hash!.toLowerCase())) {
+        final hash = e.hash!.toLowerCase();
+        if (res.present.contains(hash)) {
           await store.put(_stamped(e, FileStatus.duplicate));
           _duplicates++;
+        } else if (res.deleted.contains(hash)) {
+          await store.put(_stamped(e, FileStatus.deleted));
+          _deleted++;
         } else {
           final q = _stamped(e, FileStatus.queued);
           await store.put(q);
@@ -523,7 +527,7 @@ class BackupEngine {
       FileStatus.queued,
       FileStatus.uploading,
     ].fold<int>(0, (a, s) => a + (counts[s] ?? 0));
-    final done = _uploaded + _duplicates;
+    final done = _uploaded + _duplicates + _deleted;
     cb(EngineProgress(done: done, total: done + waiting, current: current));
   }
 }

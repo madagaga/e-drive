@@ -128,6 +128,44 @@ void main() {
     },
   );
 
+  test(
+    'a content deleted on the instance is not sent again until the file changes',
+    () async {
+      await rig.saveSettings(settingsFor(rig));
+      final bytes = [1, 2, 3, 4, 5];
+      final a = rig.media.add('cam', 'a.jpg', bytes);
+      rig.media.add('cam', 'b.jpg', [9, 9, 9]);
+      rig.remote.deletedHashes.add(await hashOf(bytes));
+      final progress = <EngineProgress>[];
+
+      final summary = await BackupEngine(
+        store: rig.store,
+        media: rig.media,
+        remote: rig.remote,
+        hasher: hasher.call,
+        onProgress: progress.add,
+      ).run();
+      expect(summary.uploaded, 1);
+      expect(summary.duplicates, 0);
+      expect(rig.remote.uploadNames.values, ['b.jpg']);
+      expect((progress.last.done, progress.last.total), (2, 2));
+      Future<FileStatus> status() async =>
+          (await rig.store.entry('cam/a.jpg'))!.status;
+      expect(await status(), FileStatus.deleted);
+
+      // Terminal: not sent even once the server stops reporting it.
+      rig.remote.deletedHashes.clear();
+      await engine().run();
+      expect(await status(), FileStatus.deleted);
+      expect(rig.remote.creates, hasLength(1));
+
+      rig.media.rewrite(a, [1, 2, 3, 4, 5, 6], mtime: 2000);
+      await engine().run();
+      expect(await status(), FileStatus.done);
+      expect(rig.remote.creates, hasLength(2));
+    },
+  );
+
   test('two identical local files make one upload', () async {
     await rig.saveSettings(settingsFor(rig));
     rig.media.add('cam', 'a.jpg', [5, 5, 5, 5]);

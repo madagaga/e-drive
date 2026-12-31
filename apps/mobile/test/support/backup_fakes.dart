@@ -148,6 +148,7 @@ class FakeRemote implements BackupRemote {
     const RemoteSpace(id: 'sp1', name: 'Photos', writable: true),
   ];
   final Set<String> presentHashes = {};
+  final Set<String> deletedHashes = {};
   final List<String> createdFolders = [];
   final List<String> creates = [];
   final Map<String, BytesBuilder> uploads = {};
@@ -188,6 +189,10 @@ class FakeRemote implements BackupRemote {
       present: {
         for (final h in hashes)
           if (presentHashes.contains(h)) h,
+      },
+      deleted: {
+        for (final h in hashes)
+          if (deletedHashes.contains(h)) h,
       },
       complete: true,
     );

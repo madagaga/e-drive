@@ -5,6 +5,31 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- "To sort" can be filtered: the search box looks in the names and the suggested folders, and two menus choose the type
+  of file and whether there is a suggestion. The buttons then only act on the items shown.
+- "To sort" can delete an item, or all the items shown by a filter. They go to the trash.
+- "Sort one by one" in "To sort": each item in large, with what to do with it (accept, another folder, leave, delete,
+  skip, undo), also with the keyboard.
+- The phone backup does not send a file you deleted in e-drive again, even after the app was installed again, from
+  another phone or once the trash is empty: the server remembers the hash of the deleted files. The app shows it as
+  deleted on the instance. Restoring the file, or sending it on purpose, makes the server forget. This needs the new
+  app, and does not cover the files deleted before this version.
+
+### Changed
+
+- Fewer notifications: a series of accepted, deleted or dismissed items is one notification, which undoes them all, and
+  at most three are shown at the same time.
+
+### Fixed
+
+- Editing a sorting rule that uses a regular expression removed the date part of its folder (`<year>/<month>`...). Saving
+  it then sent the files to the wrong folder, or to the root of the space. Check the folder of the rules you edited with
+  0.4.2.
+
 ## [0.4.2] - 2026-12-31
 
 Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update

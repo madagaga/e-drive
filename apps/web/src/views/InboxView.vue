@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { describeError } from '../api/client'
 import { sortInbox } from '../api/sorting'
-import { acceptInboxItem, dismissInboxItem, listInbox, undoInboxItem } from '../api/spaces'
+import { acceptInboxItem, dismissInboxItem, listInbox, restoreTrashItem, trashNode, undoInboxItem } from '../api/spaces'
 import type { InboxItem, InboxResult } from '../api/types'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ConflictDialog from '../components/ConflictDialog.vue'
 import FileIcon from '../components/FileIcon.vue'
 import Icon from '../components/Icon.vue'
@@ -11,19 +12,26 @@ import MoveToSpaceDialog from '../components/MoveToSpaceDialog.vue'
 import NodeThumb from '../components/NodeThumb.vue'
 import ReceivingFolderSetup from '../components/ReceivingFolderSetup.vue'
 import SortingRulesDialog from '../components/SortingRulesDialog.vue'
+import SortOneByOne from '../components/SortOneByOne.vue'
 import { useDriveUpload } from '../composables/drive/useDriveUpload'
 import { refreshInboxCount, setInboxCount } from '../composables/useInbox'
 import { onJobFinished, trackJob } from '../composables/useJobs'
 import { moveFinishedTick, trackMoveJob } from '../composables/useMoveJobs'
 import { loadReceiving, useReceiving } from '../composables/useReceiving'
-import { pushToast } from '../composables/useToasts'
+import { createToastSeries, pushToast } from '../composables/useToasts'
 import { onUploadDone } from '../composables/useUploads'
-import { acceptable, inboxKey, inboxSubtitle, isUnit, itemOrigin, landsInReceiving, relativeToFolder } from '../lib/inbox'
+import {
+  acceptable, filterInbox, INBOX_KINDS, INBOX_SUGGESTIONS, inboxKey, inboxSubtitle, isUnit, itemOrigin, landsInReceiving, relativeToFolder,
+  type InboxFilter,
+} from '../lib/inbox'
 import { BATCH_CONCURRENCY, mapLimit } from '../lib/mapLimit'
 import { suggestionReason } from '../lib/serverReasons'
 import { t } from '../i18n/inbox'
 import { t as tr } from '../i18n/sorting'
 import { formatSize } from '../lib/format'
+import { normalizeQuery, queryParam } from '../lib/search'
+import { navigate, useRoute } from '../router/useRoute'
+import { withQuery } from '../lib/searchScope'
 
 const { enabled, receiving } = useReceiving()
 
@@ -31,6 +39,14 @@ const { enabled, receiving } = useReceiving()
 interface Decision {
   label: string
   moving: boolean
+  /** The entry was deleted: its place in the trash. */
+  trashId?: string
+}
+
+/** How to undo a decision. */
+interface UndoEntry {
+  it: InboxItem
+  run: () => Promise<unknown>
 }
 
 const items = shallowRef<InboxItem[]>([])
@@ -46,7 +62,11 @@ const expanded = ref<ReadonlyMap<string, readonly InboxItem[] | 'loading'>>(new 
 const selectedKey = ref<string | null>(null)
 const picking = ref<InboxItem | null>(null)
 const acceptingAll = ref(false)
+const deleting = ref(false)
 const showRules = ref(false)
+const confirmDelete = ref(false)
+/** The entries being sorted one by one, null when that screen is closed. */
+const oneByOne = shallowRef<InboxItem[] | null>(null)
 let ctrl: AbortController | null = null
 
 interface Row {
@@ -54,6 +74,20 @@ interface Row {
   depth: number
   /** The row stands for the content of an open unit that is still being read. */
   loading?: boolean
+}
+
+// The header search box filters the list (?q=), with the two menus above it. What is done to many entries at once is only
+// done to the ones shown.
+const { search } = useRoute()
+const text = computed(() => normalizeQuery(queryParam(search.value, 'q') ?? ''))
+const kind = ref<InboxFilter['kind']>('all')
+const suggestionFilter = ref<InboxFilter['suggestion']>('all')
+const filtered = computed(() => text.value !== '' || kind.value !== 'all' || suggestionFilter.value !== 'all')
+const shown = computed(() => (filtered.value ? filterInbox(items.value, { text: text.value, kind: kind.value, suggestion: suggestionFilter.value }) : items.value))
+function clearFilters(): void {
+  kind.value = 'all'
+  suggestionFilter.value = 'all'
+  if (text.value !== '') navigate(withQuery(location.pathname, location.search, ''), { replace: true })
 }
 
 /** The entries as rows: each open unit is followed by its own entries, indented. */
@@ -67,14 +101,16 @@ const rows = computed<Row[]>(() => {
       else if (open) walk(open, depth + 1)
     }
   }
-  walk(items.value, 0)
+  walk(shown.value, 0)
   return out
 })
 const flat = computed(() => rows.value.filter((r) => !r.loading).map((r) => r.item))
 const decidedKeys = computed(() => new Set(decided.value.keys()))
 const waiting = computed(() => items.value.filter((i) => !decided.value.has(inboxKey(i))))
+const waitingShown = computed(() => shown.value.filter((i) => !decided.value.has(inboxKey(i))))
+const deletable = computed(() => waitingShown.value.filter((i) => !i.read_only))
 const suggested = computed(() => acceptable(flat.value, decidedKeys.value))
-const selected = computed(() => flat.value.find((i) => inboxKey(i) === selectedKey.value) ?? items.value[0] ?? null)
+const selected = computed(() => flat.value.find((i) => inboxKey(i) === selectedKey.value) ?? shown.value[0] ?? null)
 
 async function load(): Promise<void> {
   ctrl?.abort()
@@ -168,9 +204,17 @@ async function accept(it: InboxItem, destination?: string, destSpaceId?: string,
   }
 }
 
+const sortedSeries = createToastSeries<UndoEntry>({ key: 'inbox.sorted', many: (count) => t('inbox.sortedCount', { count }), undo: { label: t('inbox.undo'), run: undoMany } })
+const deletedSeries = createToastSeries<UndoEntry>({ key: 'inbox.deleted', many: (count) => t('inbox.deletedCount', { count }), undo: { label: t('inbox.undo'), run: undoMany } })
+const leftSeries = createToastSeries<UndoEntry>({ key: 'inbox.left', kind: 'info', many: (count) => t('inbox.staysCount', { count }), undo: { label: t('inbox.undo'), run: undoMany } })
+// A move to another space cannot be undone: its entry is no longer in the folder.
+const movingSeries = createToastSeries<null>({ key: 'inbox.moving', kind: 'info', many: (count) => t('inbox.movingCount', { count }) })
+
+const undoOf = (it: InboxItem, run: () => Promise<unknown> = () => undoInboxItem(it.space_id, it.node.id)): readonly [string, UndoEntry] => [inboxKey(it), { it, run }]
+
 function report(it: InboxItem, r: { text: string; moving: boolean }): void {
-  // A move to another space cannot be undone: its entry is no longer in the folder.
-  pushToast(r.text, r.moving ? { kind: 'info' } : { kind: 'success', action: { label: t('inbox.undo'), run: () => undo(it) } })
+  if (r.moving) movingSeries.add([[inboxKey(it), null]], r.text)
+  else sortedSeries.add([undoOf(it)], r.text)
 }
 
 async function acceptClicked(it: InboxItem): Promise<void> {
@@ -185,7 +229,6 @@ async function acceptClicked(it: InboxItem): Promise<void> {
 async function acceptTo(it: InboxItem, destSpaceId: string, destSpaceName: string, destination: string): Promise<void> {
   report(it, await accept(it, destination, destSpaceId, destSpaceName))
 }
-
 /** From this many entries on, "Accept all" is a background job. */
 const JOB_FROM = 30
 /** Largest job the server accepts. */
@@ -207,19 +250,55 @@ async function acceptAll(): Promise<void> {
     }
     return
   }
-  let ok = 0
-  let firstError: string | null = null
   const results = await mapLimit(todo, BATCH_CONCURRENCY, (it) => accept(it))
-  for (const r of results) {
-    if (r.status === 'fulfilled') ok++
-    else firstError ??= describeError(r.reason)
-  }
   acceptingAll.value = false
-  const failed = todo.length - ok
-  if (ok > 0) pushToast(t('inbox.sortedCount', { count: ok }), { kind: 'success' })
-  if (failed > 0) pushToast(t('inbox.failed', { count: failed, error: firstError ?? '' }).trimEnd(), { kind: 'error' })
+  const { done, error: reason } = outcomeOf(todo, results)
+  sortedSeries.add(done.map((it) => undoOf(it)), t('inbox.sortedCount', { count: done.length }))
+  if (done.length < todo.length) pushToast(t('inbox.failed', { count: todo.length - done.length, error: reason }).trimEnd(), { kind: 'error' })
 }
 
+/** The entries whose request worked, and why the first of the others did not. */
+function outcomeOf(list: readonly InboxItem[], results: ReadonlyArray<PromiseSettledResult<unknown>>): { done: InboxItem[]; error: string } {
+  const bad = results.find((r) => r.status === 'rejected')
+  return { done: list.filter((_, i) => results[i]?.status === 'fulfilled'), error: bad ? describeError(bad.reason) : '' }
+}
+
+/** Moves the entry to the trash; the server then tells the phones not to send it again. */
+async function trash(it: InboxItem): Promise<readonly [string, UndoEntry]> {
+  const key = inboxKey(it)
+  setBusy(key, true)
+  try {
+    const trashed = await trashNode(it.space_id, it.node.path)
+    decide(key, { label: t('inbox.inTrash'), moving: false, trashId: trashed.id })
+    const open = new Map(expanded.value)
+    if (open.delete(key)) expanded.value = open
+    return undoOf(it, () => restoreTrashItem(it.space_id, trashed.id))
+  } finally {
+    setBusy(key, false)
+  }
+}
+
+async function trashClicked(it: InboxItem): Promise<void> {
+  try {
+    deletedSeries.add([await trash(it)], t('inbox.deletedOne', { name: it.node.name }))
+    void refreshInboxCount()
+  } catch (e) {
+    pushToast(describeError(e), { kind: 'error' })
+  }
+}
+
+/** Deletes what the filters show. */
+async function trashShown(): Promise<void> {
+  const todo = deletable.value
+  const undos: Array<readonly [string, UndoEntry]> = []
+  deleting.value = true
+  const results = await mapLimit(todo, BATCH_CONCURRENCY, async (it) => undos.push(await trash(it)))
+  deleting.value = false
+  const { done, error: reason } = outcomeOf(todo, results)
+  deletedSeries.add(undos, t('inbox.deletedCount', { count: undos.length }))
+  if (done.length < todo.length) pushToast(t('inbox.deleteFailed', { count: todo.length - done.length, error: reason }).trimEnd(), { kind: 'error' })
+  void refreshInboxCount()
+}
 async function dismiss(it: InboxItem): Promise<void> {
   const key = inboxKey(it)
   setBusy(key, true)
@@ -230,7 +309,7 @@ async function dismiss(it: InboxItem): Promise<void> {
     for (const [k, list] of open) if (list !== 'loading') open.set(k, list.filter((i) => inboxKey(i) !== key))
     expanded.value = open
     void refreshInboxCount()
-    pushToast(t('inbox.stays', { name: it.node.name }), { action: { label: t('inbox.undo'), run: () => undo(it) } })
+    leftSeries.add([undoOf(it)], t('inbox.stays', { name: it.node.name }))
   } catch (e) {
     pushToast(describeError(e), { kind: 'error' })
   } finally {
@@ -238,15 +317,25 @@ async function dismiss(it: InboxItem): Promise<void> {
   }
 }
 
-/** Moves an accepted entry back or returns a dismissed one to the inbox. */
-async function undo(it: InboxItem): Promise<void> {
-  try {
-    await undoInboxItem(it.space_id, it.node.id)
-  } catch (e) {
-    pushToast(describeError(e), { kind: 'error' })
-    return
+/** Undoes decisions of this visit, then takes the word of the server (an entry may have got another name). */
+async function undoMany(entries: readonly UndoEntry[]): Promise<void> {
+  const results = await mapLimit(entries, BATCH_CONCURRENCY, (e) => e.run())
+  const { done, error: reason } = outcomeOf(entries.map((e) => e.it), results)
+  for (const it of done) for (const s of [sortedSeries, deletedSeries, leftSeries]) s.drop(inboxKey(it))
+  if (done.length < entries.length) {
+    pushToast(entries.length === 1 ? reason : t('inbox.undoFailed', { count: entries.length - done.length, error: reason }), { kind: 'error' })
   }
-  await load() // the entry may have got another name: take the server's word
+  if (done.length > 0) await load()
+}
+
+/** Moves a sorted entry back, or takes a deleted one out of the trash. */
+function undo(it: InboxItem): Promise<void> {
+  const trashId = dec(it)?.trashId
+  return undoMany([undoOf(it, trashId === undefined ? undefined : () => restoreTrashItem(it.space_id, trashId))[1]])
+}
+function closeOneByOne(): void {
+  oneByOne.value = null
+  void load()
 }
 
 const dec = (it: InboxItem): Decision | undefined => decided.value.get(inboxKey(it))
@@ -293,9 +382,28 @@ onBeforeUnmount(() => {
         <button type="button" class="btn" :disabled="!canUpload" :title="uploadBlockedReason" @click="folderInput?.click()"><Icon name="upload" :size="16" />{{ t('inbox.uploadFolder') }}</button>
         <button type="button" class="btn" @click="showRules = true"><Icon name="sliders" :size="16" />{{ tr('rules.open') }}</button>
         <button v-if="suggested.length > 0" type="button" class="btn btn-primary" :disabled="acceptingAll" @click="acceptAll">
-          <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : t('inbox.acceptAll') }}
+          <Icon name="check" :size="16" />{{ acceptingAll ? t('inbox.sorting') : filtered ? t('inbox.acceptShown', { count: suggested.length }) : t('inbox.acceptAll') }}
         </button>
       </div>
+    </div>
+
+    <div v-if="enabled && !error && !problem && items.length > 0" class="filters">
+      <button v-if="waitingShown.length > 0" type="button" class="btn" @click="oneByOne = waitingShown"><Icon name="photos" :size="16" />{{ t('one.title') }}</button>
+      <label class="visually-hidden" for="inbox-kind">{{ t('inbox.kind') }}</label>
+      <select id="inbox-kind" v-model="kind" class="chip">
+        <option v-for="k in INBOX_KINDS" :key="k" :value="k">{{ t(`inbox.kind.${k}`) }}</option>
+      </select>
+      <label class="visually-hidden" for="inbox-suggestion">{{ t('inbox.suggestion') }}</label>
+      <select id="inbox-suggestion" v-model="suggestionFilter" class="chip">
+        <option v-for="s in INBOX_SUGGESTIONS" :key="s" :value="s">{{ t(`inbox.suggestion.${s}`) }}</option>
+      </select>
+      <template v-if="filtered">
+        <span class="count" role="status">{{ t('inbox.shown', { shown: shown.length, total: items.length }) }}</span>
+        <button type="button" class="link" @click="clearFilters">{{ t('inbox.clearFilters') }}</button>
+        <button v-if="deletable.length > 0" type="button" class="btn danger" :disabled="deleting" @click="confirmDelete = true">
+          <Icon name="trash" :size="16" />{{ deleting ? t('inbox.deleting') : t('inbox.deleteShown', { count: deletable.length }) }}
+        </button>
+      </template>
     </div>
 
     <div v-if="!enabled" class="setup">
@@ -318,6 +426,11 @@ onBeforeUnmount(() => {
       <Icon name="inbox" :size="40" />
       <p class="big">{{ t('inbox.emptyTitle') }}</p>
       <p>{{ t('inbox.emptyHint') }}</p>
+    </div>
+    <div v-else-if="shown.length === 0" class="state">
+      <Icon name="search" :size="36" />
+      <p class="big">{{ t('inbox.noMatch') }}</p>
+      <button type="button" class="btn" @click="clearFilters">{{ t('inbox.clearFilters') }}</button>
     </div>
     <div v-else class="body">
       <div class="main">
@@ -362,7 +475,7 @@ onBeforeUnmount(() => {
                 </td>
                 <td class="dest">
                   <template v-if="dec(row.item)">
-                    <span class="ok"><Icon name="check" :size="16" />{{ dec(row.item)?.moving ? t('inbox.movingNow') : t('inbox.sorted') }}</span>
+                    <span class="ok"><Icon name="check" :size="16" />{{ dec(row.item)?.moving ? t('inbox.movingNow') : dec(row.item)?.trashId ? t('inbox.deleted') : t('inbox.sorted') }}</span>
                     <span v-if="!dec(row.item)?.moving" class="reason">{{ dec(row.item)?.label }}</span>
                   </template>
                   <template v-else-if="row.item.suggestion">
@@ -387,6 +500,16 @@ onBeforeUnmount(() => {
                       </button>
                       <button type="button" class="btn" :disabled="busy.has(inboxKey(row.item))" @click="picking = row.item">
                         {{ row.item.suggestion ? t('inbox.elsewhere') : t('inbox.chooseFolder') }}
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        :disabled="busy.has(inboxKey(row.item))"
+                        :aria-label="t('inbox.delete', { name: row.item.node.name })"
+                        :title="t('inbox.deleteHint')"
+                        @click="trashClicked(row.item)"
+                      >
+                        <Icon name="trash" :size="18" />
                       </button>
                     </template>
                     <button
@@ -439,6 +562,10 @@ onBeforeUnmount(() => {
     <ConflictDialog v-if="conflict" :name="conflict.name" :remaining="conflict.remaining" @answer="(choice, all) => conflict?.resolve({ choice, all })" />
 
     <SortingRulesDialog v-if="showRules" @close="showRules = false" @changed="load" />
+    <ConfirmDialog v-if="confirmDelete" :title="t('inbox.deleteTitle', { count: deletable.length })" :confirm="t('inbox.deleteConfirm')" :action="trashShown" @close="confirmDelete = false">
+      <p class="warn">{{ t('inbox.deleteWarn') }}</p>
+    </ConfirmDialog>
+    <SortOneByOne v-if="oneByOne" :items="oneByOne" @close="closeOneByOne" />
     <MoveToSpaceDialog
       v-if="picking"
       :space-id="picking.space_id"
@@ -494,6 +621,41 @@ onBeforeUnmount(() => {
   color: var(--color-accent-text);
   font-size: 11px;
   font-weight: 600;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px 12px;
+}
+.chip {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-ctl);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: inherit;
+  font-size: 13px;
+}
+.count {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+.link {
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-accent-text);
+  font-size: 13px;
+  text-decoration: underline;
+}
+.danger {
+  color: var(--color-danger);
+}
+.warn {
+  margin: 0;
+  font-size: 14px;
 }
 .cell {
   display: flex;

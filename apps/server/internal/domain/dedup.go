@@ -46,10 +46,15 @@ type ContentHashStore interface {
 	SetFileHash(ctx context.Context, c FileCandidate, hash []byte) (bool, error)
 	// FileHash returns the fresh hash of a node, or nil when it has none.
 	FileHash(ctx context.Context, nodeUUID string) ([]byte, error)
-	// PruneContentHashes drops the rows whose node is gone.
+	// PruneContentHashes drops the rows whose node is gone, and forgets the deleted contents that a live file has again.
 	PruneContentHashes(ctx context.Context) error
 	// PresentHashes returns the subset of hashes that belong to a live file with a fresh row.
 	PresentHashes(ctx context.Context, hashes [][]byte) ([][]byte, error)
+	// DeleteTrashed deletes the node of an entry that went to the trash, with its subtree, and remembers the content of
+	// its files, except the ones that another live file still has.
+	DeleteTrashed(ctx context.Context, nodeID int64, at time.Time) error
+	// DeletedHashes returns the subset of hashes that DeleteTrashed remembers.
+	DeletedHashes(ctx context.Context, hashes [][]byte) ([][]byte, error)
 }
 
 // DedupStore is what the duplicates feature reads from the per-space database. Every listing only covers visible files:

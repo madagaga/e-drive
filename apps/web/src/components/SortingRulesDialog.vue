@@ -79,7 +79,8 @@ const spaceName = (id: string): string => spaces.value.find((s) => s.id === id)?
 function open(r: SortingRule): void {
   error.value = null
   preview.value = null
-  const split = splitTarget(r.target)
+  // Only the form of a simple rule has the menu that holds the date part of the target.
+  const split = r.mode === 'pattern' ? { folder: r.target, layout: 'custom' as const } : splitTarget(r.target)
   folder.value = split.folder
   layout.value = split.layout
   draft.value = { ...r }

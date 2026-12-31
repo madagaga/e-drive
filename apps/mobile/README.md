@@ -45,7 +45,7 @@ How it works (`lib/core/backup/`):
   `hashlib`, in an isolate), asks `POST /api/uploads/check` which hashes the server already holds, and uploads the
   others with tus (8 MiB chunks). Everything is written to a local SQLite database as it goes (`sqflite`): the hash
   of each file (reused while its size and modification time do not change), and for each upload its URL and offset,
-  so a run killed at any point resumes after the last chunk (`HEAD` gives the offset the server holds).
+  so a run killed at any point resumes after the last chunk (`HEAD` gives the offset the server holds). The check also lists the contents you deleted on the instance: those files are not sent again (unless they change on the phone) and are shown apart, not as backed up.
 - **Media**: `photo_manager`; the originals are read in place (no re-encoding, same file name) with
   `ACCESS_MEDIA_LOCATION`, so GPS tags are kept. "Selected photos only" access (Android 14) works but shows a warning.
 - **Other folders** (`FileFolders`): any folder of the shared storage the user adds (Downloads, documents...), read

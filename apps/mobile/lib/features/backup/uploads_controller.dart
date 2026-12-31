@@ -79,6 +79,9 @@ class UploadsController extends ChangeNotifier {
   List<BackupEntry> recent = const [];
   List<BackupEntry> recentDuplicates = const [];
 
+  /// The latest files not sent because the user deleted their content on the instance.
+  List<BackupEntry> recentDeleted = const [];
+
   /// The file being read and hashed right now.
   String? currentId;
   LastRun? lastRun;
@@ -101,6 +104,9 @@ class UploadsController extends ChangeNotifier {
   int get uploaded => _n(FileStatus.done);
   int get alreadyPresent => _n(FileStatus.duplicate);
   int get backedUp => uploaded + alreadyPresent;
+
+  /// Deleted on the instance: neither backed up nor waiting.
+  int get deletedOnInstance => _n(FileStatus.deleted);
   int _n(FileStatus s) => counts[s] ?? 0;
 
   /// Polls while [active]; one refresh right away.
@@ -144,6 +150,9 @@ class UploadsController extends ChangeNotifier {
     final dups = await _services.store.recent({
       FileStatus.duplicate,
     }, _recentLimit);
+    final del = await _services.store.recent({
+      FileStatus.deleted,
+    }, _recentLimit);
     final cur = await _services.store.getKv(BackupEngine.currentKey);
     final scheduled = await _services.scheduler.isWaiting();
     final last = _parseLastRun(
@@ -158,6 +167,7 @@ class UploadsController extends ChangeNotifier {
     queue = q;
     recent = rec;
     recentDuplicates = dups;
+    recentDeleted = del;
     currentId = cur;
     lastRun = last;
     conditions = now;

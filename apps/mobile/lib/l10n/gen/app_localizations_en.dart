@@ -438,6 +438,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uploadsFileDuplicate => 'Already on your instance';
 
   @override
+  String get uploadsFileDeleted => 'Deleted on your instance, not sent again';
+
+  @override
+  String get uploadsDeletedSection => 'Deleted on your instance';
+
+  @override
+  String uploadsDeletedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count deleted on the instance',
+      one: '1 deleted on the instance',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get uploadsRecent => 'Recent';
 
   @override
