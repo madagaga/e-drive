@@ -5,6 +5,7 @@ import '../../core/backup/backup_engine.dart';
 import '../../core/backup/backup_models.dart';
 import '../../core/backup/backup_services.dart';
 import '../../core/backup/backup_worker.dart';
+import '../../core/backup/file_folders.dart';
 import '../../core/share/share_services.dart';
 import '../../core/share/share_worker.dart';
 import '../share/share_tiles.dart';
@@ -91,6 +92,7 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
       case UploadsState.problem:
         return switch (_c.lastRun?.problem) {
           RunProblem.noAccess => l10n.uploadsProblemNoAccess,
+          RunProblem.noFilesAccess => l10n.uploadsProblemNoFilesAccess,
           RunProblem.toSortClosed => l10n.uploadsProblemToSortClosed,
           _ => l10n.uploadsProblemNoDestination,
         };
@@ -309,6 +311,8 @@ class _QueueTile extends StatelessWidget {
             ? Icons.cloud_done_outlined
             : entry.isVideo
             ? Icons.videocam_outlined
+            : isFileAsset(entry.assetId)
+            ? Icons.insert_drive_file_outlined
             : Icons.image_outlined,
         color: failed ? scheme.error : scheme.onSurfaceVariant,
       ),

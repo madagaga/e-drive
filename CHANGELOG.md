@@ -5,6 +5,15 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Android app: the backup also takes other folders of the phone, such as Downloads or the documents of WhatsApp, with
+  every kind of file. Add them in the backup settings, each with its own destination if you want. Subfolders are kept.
+  Android asks for the access to all files when you add the first one; the app reads the folders you add and nothing
+  else, and never changes or deletes a file on the phone.
+
 ## [0.4.2] - 2026-12-30
 
 No change to the database or to the settings. The binary-only update from Settings > System is enough; the Android app

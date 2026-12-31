@@ -335,25 +335,25 @@ abstract class AppLocalizations {
   /// No description provided for @accountBackup.
   ///
   /// In en, this message translates to:
-  /// **'Photo backup'**
+  /// **'Phone backup'**
   String get accountBackup;
 
   /// No description provided for @backupTitle.
   ///
   /// In en, this message translates to:
-  /// **'Photo backup'**
+  /// **'Phone backup'**
   String get backupTitle;
 
   /// No description provided for @backupSwitch.
   ///
   /// In en, this message translates to:
-  /// **'Back up photos and videos'**
+  /// **'Back up this phone'**
   String get backupSwitch;
 
   /// No description provided for @backupSwitchSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Copies the new pictures and videos of the selected folders to your instance.'**
+  /// **'Copies the new files of the selected folders to your instance.'**
   String get backupSwitchSubtitle;
 
   /// No description provided for @backupPermissionDenied.
@@ -419,7 +419,7 @@ abstract class AppLocalizations {
   /// No description provided for @backupFoldersSection.
   ///
   /// In en, this message translates to:
-  /// **'Folders on this phone'**
+  /// **'Photos and videos'**
   String get backupFoldersSection;
 
   /// No description provided for @backupNoFolders.
@@ -488,6 +488,72 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get backupSave;
 
+  /// No description provided for @backupFileFoldersSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Other folders'**
+  String get backupFileFoldersSection;
+
+  /// No description provided for @backupFileFoldersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Documents, downloads, music: every file of the folders you add, subfolders included.'**
+  String get backupFileFoldersHint;
+
+  /// No description provided for @backupAddFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a folder'**
+  String get backupAddFolder;
+
+  /// No description provided for @backupRemoveFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from the list'**
+  String get backupRemoveFolder;
+
+  /// No description provided for @backupFileFolderTo.
+  ///
+  /// In en, this message translates to:
+  /// **'to {destination}'**
+  String backupFileFolderTo(String destination);
+
+  /// No description provided for @backupFolderOverlap.
+  ///
+  /// In en, this message translates to:
+  /// **'{folder} was not added: it overlaps {other}, which is already in the list.'**
+  String backupFolderOverlap(String folder, String other);
+
+  /// No description provided for @backupPhoneStorage.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone storage'**
+  String get backupPhoneStorage;
+
+  /// No description provided for @backupNoSubfolders.
+  ///
+  /// In en, this message translates to:
+  /// **'No folder inside.'**
+  String get backupNoSubfolders;
+
+  /// No description provided for @backupFilesAccessTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Access to your files'**
+  String get backupFilesAccessTitle;
+
+  /// No description provided for @backupFilesAccessBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Android only opens folders such as Downloads to apps allowed to access all files. e-drive reads the folders you add and nothing else, and never changes or deletes a file.'**
+  String get backupFilesAccessBody;
+
+  /// No description provided for @uploadsProblemNoFilesAccess.
+  ///
+  /// In en, this message translates to:
+  /// **'e-drive may not read your other folders. Allow the access to all files in the phone settings.'**
+  String get uploadsProblemNoFilesAccess;
+
   /// No description provided for @backupConditionsSection.
   ///
   /// In en, this message translates to:
@@ -539,13 +605,13 @@ abstract class AppLocalizations {
   /// No description provided for @backupChannelName.
   ///
   /// In en, this message translates to:
-  /// **'Photo backup'**
+  /// **'Phone backup'**
   String get backupChannelName;
 
   /// No description provided for @backupNotificationTitle.
   ///
   /// In en, this message translates to:
-  /// **'Backing up photos'**
+  /// **'Backing up this phone'**
   String get backupNotificationTitle;
 
   /// No description provided for @backupNotificationStarting.

@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/backup/backup_remote.dart';
 import '../../core/backup/backup_services.dart';
+import '../../core/backup/backup_settings.dart';
 import '../../core/backup/backup_worker.dart';
+import '../../core/backup/file_folders.dart';
 import '../../core/backup/media_source.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../theme/tokens.dart';
 import 'backup_settings_controller.dart';
+import 'folder_browser.dart';
 
 /// Backup settings: master switch, folders (each with an optional destination of its own), conditions and the
 /// battery warning.
@@ -104,6 +108,45 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
     }
   }
 
+  Future<void> _addFileFolder() async {
+    final l10n = AppLocalizations.of(context);
+    if (!_c.filesAccess) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(l10n.backupFilesAccessTitle),
+          content: Text(l10n.backupFilesAccessBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(l10n.pairCancel),
+            ),
+            TextButton(
+              key: const Key('files-access-continue'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(l10n.backupOpenSettings),
+            ),
+          ],
+        ),
+      );
+      if (go != true || !await _c.askFilesAccess()) return;
+    }
+    if (!mounted) return;
+    final path = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => FolderBrowser(media: widget.services.media),
+      ),
+    );
+    if (path == null) return;
+    final other = await _c.addFileFolder(path);
+    if (other == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.backupFolderOverlap(p.basename(path), other)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -180,7 +223,10 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
         value: s.enabled,
         onChanged: _c.setEnabled,
       ),
-      if (_c.permissionDenied || (s.enabled && _c.access == MediaAccess.none))
+      if (_c.permissionDenied ||
+          (s.enabled &&
+              _c.access == MediaAccess.none &&
+              s.enabledBuckets.any((e) => !isFileFolder(e.key))))
         banner(
           l10n.backupPermissionDenied,
           icon: Icons.lock_outline,
@@ -246,6 +292,31 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
           ),
         ),
       for (final b in _c.buckets) _bucketTile(l10n, b),
+      section(l10n.backupFileFoldersSection),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Text(
+          l10n.backupFileFoldersHint,
+          style: TextStyle(color: scheme.onSurfaceVariant),
+        ),
+      ),
+      if (!_c.filesAccess && s.fileFolders.any((e) => e.value.enabled))
+        banner(
+          l10n.uploadsProblemNoFilesAccess,
+          icon: Icons.lock_outline,
+          action: TextButton(
+            key: const Key('files-access'),
+            onPressed: _c.askFilesAccess,
+            child: Text(l10n.backupOpenSettings),
+          ),
+        ),
+      for (final e in s.fileFolders) _fileFolderTile(l10n, e.key, e.value),
+      ListTile(
+        key: const Key('add-file-folder'),
+        leading: const Icon(Icons.create_new_folder_outlined),
+        title: Text(l10n.backupAddFolder),
+        onTap: _addFileFolder,
+      ),
       section(l10n.backupConditionsSection),
       SwitchListTile(
         key: const Key('wifi-only'),
@@ -272,6 +343,41 @@ class _BackupSettingsScreenState extends State<BackupSettingsScreen> {
 
   bool get _hasDestinations =>
       _c.spaces.isNotEmpty || (_c.toSortReady ?? false);
+
+  Widget _fileFolderTile(AppLocalizations l10n, String id, BucketSetting cfg) {
+    final dest = _c.settings.destinationFor(id);
+    final target = dest == null
+        ? l10n.backupChooseSpace
+        : l10n.backupFileFolderTo(
+            dest.isToSort
+                ? l10n.collInbox
+                : '${_c.spaceName(dest.spaceId) ?? ''}${dest.path}',
+          );
+    final where = p.relative(
+      fileFolderPath(id),
+      from: widget.services.media.storageRoot,
+    );
+    return SwitchListTile(
+      key: Key('bucket-$id'),
+      title: Text(cfg.name),
+      subtitle: Text(where == cfg.name ? target : '$where\n$target'),
+      secondary: PopupMenuButton<bool>(
+        key: Key('folder-menu-$id'),
+        onSelected: (edit) =>
+            edit ? _editDestination(id, cfg.name) : _c.removeFileFolder(id),
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: true,
+            enabled: _hasDestinations,
+            child: Text(l10n.backupEditDestination),
+          ),
+          PopupMenuItem(value: false, child: Text(l10n.backupRemoveFolder)),
+        ],
+      ),
+      value: cfg.enabled,
+      onChanged: (v) => _c.setBucketEnabled(id, v),
+    );
+  }
 
   Widget _bucketTile(AppLocalizations l10n, MediaBucket b) {
     final s = _c.settings;
