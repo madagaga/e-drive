@@ -6,6 +6,8 @@ import * as spacesApi from '../api/spaces'
 import type { FsNode, InboxItem, InboxResult, ReceivingFolder, Space } from '../api/types'
 import { loadReceiving } from '../composables/useReceiving'
 import { loadSpaces } from '../composables/useSpaces'
+import { dismissToast, useToasts } from '../composables/useToasts'
+import { navigate } from '../router/useRoute'
 import InboxView from './InboxView.vue'
 
 beforeAll(() => {
@@ -60,6 +62,7 @@ afterEach(() => {
   listInbox.mockReset()
   acceptApi.mockReset()
   getJob.mockReset()
+  navigate('/inbox')
   document.body.innerHTML = ''
 })
 
@@ -147,6 +150,67 @@ describe('InboxView', () => {
     expect(sort).toHaveBeenCalledWith(['id-a.pdf', 'id-b.pdf'])
     expect(acceptApi).not.toHaveBeenCalled()
     expect(w.findAll('tbody .ok')).toHaveLength(2)
+    w.unmount()
+  })
+
+  it('filters the list, and only acts on what is shown', async () => {
+    const trash = vi.spyOn(spacesApi, 'trashNode').mockImplementation((_, p) => Promise.resolve({ id: `trash-${p}` } as never))
+    acceptApi.mockResolvedValue({ node: { path: '/Admin/Bank/x' } as FsNode, job: null })
+    const sug = { suggestion: suggestion('s1', 'Docs') }
+    const w = await mountView(true, result([entry('bill 1.pdf', 'file', sug), entry('bill 2.pdf', 'file'), entry('bill.jpg', 'file', sug), entry('other.pdf', 'file', sug), entry('Bills', 'folder')]))
+    const names = () => w.findAll('tbody tr').map((r) => r.find('.name').text())
+    const button = (text: string) => w.findAll('button').find((b) => b.text().includes(text))
+    expect(button('Delete the')).toBeUndefined()
+    navigate('/inbox?q=bill')
+    await flushPromises()
+    expect(names()).toEqual(['bill 1.pdf', 'bill 2.pdf', 'bill.jpg', 'Bills'])
+    await w.find('#inbox-kind').setValue('documents')
+    expect(names()).toEqual(['bill 1.pdf', 'bill 2.pdf'])
+    expect(w.text()).toContain('2 of 5 shown')
+    await button('Accept the 1 shown')!.trigger('click')
+    await flushPromises()
+    expect(acceptApi.mock.calls.map((c) => c[1])).toEqual(['id-bill 1.pdf'])
+    // The one just sorted is no longer to delete.
+    await button('Delete the 1 shown')!.trigger('click')
+    expect(trash).not.toHaveBeenCalled()
+    await w.findAll('dialog button').find((b) => b.text() === 'Delete')!.trigger('click')
+    await flushPromises()
+    expect(trash.mock.calls).toEqual([['s1', '/To sort/bill 2.pdf']])
+    await button('Show everything')!.trigger('click')
+    await flushPromises()
+    expect(names()).toHaveLength(5)
+    await w.find('#inbox-suggestion').setValue('without')
+    expect(names()).toEqual(['bill 2.pdf', 'Bills'])
+    w.unmount()
+  })
+
+  it('counts a series of accepted files in one notification, which undoes them all', async () => {
+    const { toasts } = useToasts()
+    for (const x of [...toasts.value]) dismissToast(x.id)
+    acceptApi.mockResolvedValue({ node: { path: '/Admin/Bank/x' } as FsNode, job: null })
+    const undo = vi.spyOn(spacesApi, 'undoInboxItem').mockResolvedValue({} as never)
+    const w = await mountView(true, result(['a', 'b', 'c', 'd'].map((n) => entry(`${n}.pdf`, 'file', { suggestion: suggestion('s1', 'Docs') }))))
+    for (let i = 0; i < 4; i++) {
+      await w.find('tbody .btn-primary').trigger('click')
+      await flushPromises()
+    }
+    expect(toasts.value.map((x) => x.message)).toEqual(['Sorted 4 items'])
+    await toasts.value[0]!.action!.run()
+    expect(undo.mock.calls.map((c) => c[1]).sort()).toEqual(['id-a.pdf', 'id-b.pdf', 'id-c.pdf', 'id-d.pdf'])
+    expect(listInbox).toHaveBeenCalledTimes(2)
+    w.unmount()
+  })
+
+  it('deletes one entry, and takes it out of the trash again', async () => {
+    vi.spyOn(spacesApi, 'trashNode').mockResolvedValue({ id: 'trash-1' } as never)
+    const restore = vi.spyOn(spacesApi, 'restoreTrashItem').mockResolvedValue({} as never)
+    const w = await mountView(true, result([entry('a.pdf', 'file')]))
+    await w.find('[aria-label="Delete a.pdf"]').trigger('click')
+    await flushPromises()
+    expect(w.find('tbody').text()).toContain('In the trash')
+    await w.findAll('tbody button').find((b) => b.text().includes('Undo'))!.trigger('click')
+    await flushPromises()
+    expect(restore).toHaveBeenCalledWith('s1', 'trash-1')
     w.unmount()
   })
 

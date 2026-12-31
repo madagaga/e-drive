@@ -3,6 +3,8 @@
 import type { InboxItem } from '../api/types'
 import { formatDateStyle } from '../i18n'
 import { t } from '../i18n/inbox'
+import { fileKind } from './fileTypes'
+import { matchesText } from './search'
 
 /** Stable key of an item across spaces. */
 export function inboxKey(item: Pick<InboxItem, 'space_id' | 'node'>): string {
@@ -54,6 +56,46 @@ export function relativeToFolder(nodePath: string, folder: string): string {
 /** The items "Accept all suggestions" would move: those with a suggestion that are still waiting, in a writable space. */
 export function acceptable(items: readonly InboxItem[], decided: ReadonlySet<string>): InboxItem[] {
   return items.filter((i) => i.suggestion !== null && !i.read_only && !decided.has(inboxKey(i)))
+}
+
+export const INBOX_KINDS = ['all', 'images', 'videos', 'documents', 'audio', 'archives', 'other', 'folders'] as const
+export type InboxKind = (typeof INBOX_KINDS)[number]
+export const INBOX_SUGGESTIONS = ['all', 'with', 'without'] as const
+
+export interface InboxFilter {
+  /** Words found anywhere in the name or in the suggested folder. */
+  text: string
+  kind: InboxKind
+  suggestion: (typeof INBOX_SUGGESTIONS)[number]
+}
+
+function kindOfItem(item: Pick<InboxItem, 'node'>): InboxKind {
+  if (isUnit(item)) return 'folders'
+  switch (fileKind(item.node.name).category) {
+    case 'image':
+    case 'vector':
+      return 'images'
+    case 'video':
+      return 'videos'
+    case 'audio':
+      return 'audio'
+    case 'archive':
+      return 'archives'
+    case 'unknown':
+      return 'other'
+    default:
+      return 'documents'
+  }
+}
+
+/** The items the filters keep. */
+export function filterInbox(items: readonly InboxItem[], f: InboxFilter): InboxItem[] {
+  return items.filter(
+    (i) =>
+      (f.kind === 'all' || kindOfItem(i) === f.kind) &&
+      (f.suggestion === 'all' || (i.suggestion !== null) === (f.suggestion === 'with')) &&
+      matchesText(f.text, i.node.name, i.suggestion?.path ?? ''),
+  )
 }
 
 /** Whether an upload into `parentPath` of `spaceId` lands in the receiving folder or one of its subfolders. */

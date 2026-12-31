@@ -10,7 +10,7 @@ describe('scopeFromLocation', () => {
   })
 
   it('searches everything from the all spaces root and from views without a scope of their own', () => {
-    for (const p of ['/drive', '/', '/inbox', '/settings/account', '/import']) expect(scopeFromLocation(p, '')).toEqual({ kind: 'global' })
+    for (const p of ['/drive', '/', '/settings/account', '/import']) expect(scopeFromLocation(p, '')).toEqual({ kind: 'global' })
   })
 
   it('keeps the scope of the results page, and drops it once widened', () => {
@@ -28,6 +28,7 @@ describe('scopeFromLocation', () => {
     expect(scopeFromLocation('/favorites', '')).toEqual({ kind: 'list', view: 'favorites' })
     expect(scopeFromLocation('/links', '')).toEqual({ kind: 'list', view: 'links' })
     expect(scopeFromLocation('/duplicates', '')).toEqual({ kind: 'list', view: 'duplicates' })
+    expect(scopeFromLocation('/inbox', '')).toEqual({ kind: 'list', view: 'inbox' })
   })
 })
 
@@ -72,7 +73,7 @@ describe('targetUrl', () => {
 
   it('searches everything from the other pages', () => {
     expect(targetUrl('/drive', '', 'a b')).toBe('/search?q=a%20b')
-    expect(targetUrl('/inbox', '', 'x')).toBe('/search?q=x')
+    expect(targetUrl('/settings', '', 'x')).toBe('/search?q=x')
   })
 
   it('filters Photos, Trash and the lists in place and keeps their other parameters', () => {
