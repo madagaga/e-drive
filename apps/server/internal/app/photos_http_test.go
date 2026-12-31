@@ -89,6 +89,25 @@ func TestPhotosEndpoints(t *testing.T) {
 	}
 }
 
+func TestPhotosTextSearch(t *testing.T) {
+	m := newMediaEnv(t, &fakeThumbs{}, 1)
+	exif := &mediatest.EXIF{Taken: time.Date(2022, 3, 4, 5, 6, 7, 0, time.UTC), Make: "Canon", Model: "EOS R"}
+	m.write("IMG20260715.jpg", mediatest.JPEG(32, 16, 1, exif))
+	m.write("beach.jpg", mediatest.JPEG(16, 16, 2, nil))
+	m.scan()
+	m.waitStatus("IMG20260715.jpg", "done")
+	m.waitStatus("beach.jpg", "done")
+	for q, want := range map[string]int{"0715": 1, "each": 1, "be": 1, "ea": 0, "0715 eos": 1, "each eos": 0} {
+		var s struct {
+			Total int `json:"total"`
+		}
+		rec := m.get("/api/photos/summary?q=" + url.QueryEscape(q))
+		if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil || rec.Code != 200 || s.Total != want {
+			t.Errorf("q=%q: %d %s; want %d", q, rec.Code, rec.Body.String(), want)
+		}
+	}
+}
+
 func TestPhotosFiltersAndExclusionsEndpoints(t *testing.T) {
 	m := newMediaEnv(t, &fakeThumbs{}, 1)
 	t1 := time.Date(2022, 3, 4, 5, 6, 7, 0, time.UTC)

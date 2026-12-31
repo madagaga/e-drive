@@ -108,6 +108,66 @@ func TestSearchPrefixDiacriticsAndSeparators(t *testing.T) {
 	expectFound(t, core, "._-")
 }
 
+func TestSearchInsideWords(t *testing.T) {
+	ctx := context.Background()
+	e, core, s, root := searchEnv(t)
+	for _, f := range []string{"IMG20260715.jpg", "MonRapportAnnuel.xlsx", "PreReport.txt", "dossierRe\u0301sume\u0301.txt"} {
+		writeFile(t, root, f, "x")
+	}
+	root2 := filepath.Join(e.data, "other")
+	writeFile(t, root2, "report.txt", "x")
+	s2, err := core.Spaces.Create(ctx, "other", root2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{s.ID, s2.ID} {
+		mustScan(t, core, id, domain.ScanRequest{Recursive: true})
+	}
+
+	expectFound(t, core, "20260715", "docs:IMG20260715.jpg")
+	expectFound(t, core, "annuel rapport", "docs:MonRapportAnnuel.xlsx")
+	expectFound(t, core, "ANNUÉL", "docs:MonRapportAnnuel.xlsx")
+	// Accents written as separate marks (names coming from a Mac) are folded too.
+	expectFound(t, core, "resume", "docs:Résumé_final-v2.docx", "docs:dossierRe\u0301sume\u0301.txt")
+	// A short word is the beginning of a word, alone or next to a longer one.
+	expectFound(t, core, "nu")
+	expectFound(t, core, "annuel xl", "docs:MonRapportAnnuel.xlsx")
+	expectFound(t, core, "annuel nu")
+
+	// Last, whatever the space, and once.
+	got := found(t, core, "report")
+	if len(got) != 4 || got[3] != "docs:PreReport.txt" {
+		t.Fatalf("order: %v", got)
+	}
+	// With a kind and a folder.
+	folder := "projects"
+	for _, c := range []struct {
+		req  search.Request
+		want int
+	}{
+		{search.Request{Query: "0715", Kind: domain.KindFilterImages}, 1},
+		{search.Request{Query: "0715", Kind: domain.KindFilterDocuments}, 0},
+		{search.Request{Query: "udget", SpaceID: s.ID, Folder: &folder}, 1},
+		{search.Request{Query: "0715", SpaceID: s.ID, Folder: &folder}, 0},
+	} {
+		if res, err := core.Search.Search(ctx, c.req); err != nil || len(res.Hits) != c.want {
+			t.Fatalf("%+v: %d hits, %v; want %d", c.req, len(res.Hits), err, c.want)
+		}
+	}
+
+	// The index follows a rename and a deletion.
+	if _, err := core.Spaces.Move(ctx, s.ID, space.MoveRequest{Path: "/MonRapportAnnuel.xlsx", Name: sp("MonBilanAnnuel.xlsx")}); err != nil {
+		t.Fatal(err)
+	}
+	expectFound(t, core, "apport")
+	expectFound(t, core, "ilan", "docs:MonBilanAnnuel.xlsx")
+	if err := os.Remove(osPath(root, "MonBilanAnnuel.xlsx")); err != nil {
+		t.Fatal(err)
+	}
+	mustScan(t, core, s.ID, domain.ScanRequest{Recursive: true, Force: true})
+	expectFound(t, core, "ilan")
+}
+
 func TestSearchSanitizesTheQuery(t *testing.T) {
 	_, core, _, _ := searchEnv(t)
 	for _, q := range []string{

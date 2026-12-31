@@ -32,6 +32,23 @@ func nameSearchSQL(kind string, scoped bool) string {
 	        ORDER BY bm25(nodes_fts), n.name, n.id LIMIT ? OFFSET ?`
 }
 
+// insideRank puts the names that only hold the text somewhere after those with a word that starts with it, whose
+// bm25 is negative. Across spaces too: the hits are merged by rank.
+const insideRank = "1.0"
+
+// insideSearchSQL finds the text anywhere in the names. Its arguments are an expression for nodes_tri, then twice one
+// for nodes_fts ("" when there is none): the words too short for the first are still beginnings of words.
+func insideSearchSQL(kind string, scoped bool) string {
+	return withScope(scoped) + ` SELECT ` + nodeColumnsN + `, ` + insideRank + `, '',
+	          EXISTS (SELECT 1 FROM favorites f WHERE f.node_uuid = n.uuid)
+	        FROM nodes n
+	        WHERE n.id IN (SELECT rowid FROM nodes_tri WHERE nodes_tri MATCH ?)
+	          AND (? = '' OR n.id IN (SELECT rowid FROM nodes_fts WHERE nodes_fts MATCH ?))
+	          AND n.missing_since IS NULL AND n.masked_at IS NULL
+	          AND n.parent_id NOT IN (SELECT id FROM masked_tree) ` + kind + `
+	        ORDER BY n.name, n.id LIMIT ? OFFSET ?`
+}
+
 // withScope is the WITH clause of a search statement: the masked folders, and the scope when scoped.
 func withScope(scoped bool) string {
 	if scoped {
@@ -77,16 +94,19 @@ func allClassExtensions() []string {
 const scopedSuffix = "@scope"
 
 var (
-	searchSQLNames = map[string]string{}
-	searchSQLTexts = map[string]string{}
+	searchSQLNames  = map[string]string{}
+	searchSQLTexts  = map[string]string{}
+	searchSQLInside = map[string]string{}
 )
 
 func init() {
 	for k, c := range kindConds {
 		searchSQLNames[k] = nameSearchSQL(c, false)
 		searchSQLTexts[k] = contentSearchSQL(c, false)
+		searchSQLInside[k] = insideSearchSQL(c, false)
 		searchSQLNames[k+scopedSuffix] = nameSearchSQL(c+scopeCond, true)
 		searchSQLTexts[k+scopedSuffix] = contentSearchSQL(c+scopeCond, true)
+		searchSQLInside[k+scopedSuffix] = insideSearchSQL(c+scopeCond, true)
 	}
 }
 
@@ -127,18 +147,42 @@ func searchWords(q string) []string {
 // unicode61 tokenizer sees names), and every word becomes a quoted prefix term;
 // all must match. Quoting neutralises FTS syntax (NEAR, AND, OR, NOT, column
 // filters, parentheses, "-", "*", ...). It returns "" when there is no word.
-func ftsQuery(q string) string {
-	words := searchWords(q)
-	var b strings.Builder
+func ftsQuery(q string) string { return prefixExpr(searchWords(q)) }
+
+func prefixExpr(words []string) string {
+	terms := make([]string, len(words))
 	for i, w := range words {
-		if i > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteByte('"')
-		b.WriteString(w) // a word cannot contain a quote
-		b.WriteString(`"*`)
+		terms[i] = `"` + w + `"*` // a word cannot contain a quote
 	}
-	return b.String()
+	return strings.Join(terms, " ")
+}
+
+// trigramLen is the shortest text nodes_tri can find.
+const trigramLen = 3
+
+// longEnough reports whether nodes_tri can find a word. It ignores the combining marks, so they do not count.
+func longEnough(word string) bool {
+	n := 0
+	for _, r := range word {
+		if !unicode.IsMark(r) {
+			n++
+		}
+	}
+	return n >= trigramLen
+}
+
+// insideQuery is ftsQuery for insideSearchSQL: the words to find anywhere in a name, and the ones too short for that.
+// inside is "" when no word is long enough.
+func insideQuery(q string) (inside, short string) {
+	var long, rest []string
+	for _, w := range searchWords(q) {
+		if longEnough(w) {
+			long = append(long, `"`+w+`"`)
+		} else {
+			rest = append(rest, w)
+		}
+	}
+	return strings.Join(long, " "), prefixExpr(rest)
 }
 
 // extraScanner appends destinations to a row scan (columns selected after the node columns).
@@ -161,7 +205,8 @@ func (d *SpaceDB) SearchNodes(ctx context.Context, query string, limit int) ([]d
 	return d.Search(ctx, domain.SearchQuery{Text: query, Limit: limit})
 }
 
-// Search implements domain.SearchStore with SQLite FTS5: the names first, then the extracted text.
+// Search implements domain.SearchStore with SQLite FTS5: the names with a word that starts with the text, those that
+// hold it anywhere, then the extracted text.
 func (d *SpaceDB) Search(ctx context.Context, q domain.SearchQuery) ([]domain.Hit, error) {
 	expr := ftsQuery(q.Text)
 	if expr == "" || q.Limit <= 0 {
@@ -181,13 +226,20 @@ func (d *SpaceDB) Search(ctx context.Context, q domain.SearchQuery) ([]domain.Hi
 		pre = []any{id}
 	}
 	seen := map[string]struct{}{}
-	out, err := d.collectHits(ctx, searchSQLNames[key], pre, expr, q.Limit, domain.MatchName, seen)
+	out, err := d.collectHits(ctx, searchSQLNames[key], append(pre, expr), q.Limit, domain.MatchName, seen)
 	if err != nil {
 		return nil, err
 	}
+	if inside, short := insideQuery(q.Text); inside != "" && len(out) < q.Limit {
+		more, err := d.collectHits(ctx, searchSQLInside[key], append(pre, inside, short, short), q.Limit-len(out), domain.MatchName, seen)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
 	// Folders and pictures have no text: only documents (or everything) are looked up in it.
 	if q.Content && len(out) < q.Limit && (q.Kind == "" || q.Kind == domain.KindFilterDocuments) {
-		more, err := d.collectHits(ctx, searchSQLTexts[key], pre, expr, q.Limit-len(out), domain.MatchContent, seen)
+		more, err := d.collectHits(ctx, searchSQLTexts[key], append(pre, expr), q.Limit-len(out), domain.MatchContent, seen)
 		if err != nil {
 			return nil, err
 		}
@@ -199,11 +251,11 @@ func (d *SpaceDB) Search(ctx context.Context, q domain.SearchQuery) ([]domain.Hi
 // collectHits runs a search statement page after page until limit visible hits that are not in seen
 // are found. A node below a tombstoned folder is not tombstoned itself, so candidates are checked in
 // Go (pathOf).
-func (d *SpaceDB) collectHits(ctx context.Context, stmt string, pre []any, expr string, limit int, match string, seen map[string]struct{}) ([]domain.Hit, error) {
+func (d *SpaceDB) collectHits(ctx context.Context, stmt string, args []any, limit int, match string, seen map[string]struct{}) ([]domain.Hit, error) {
 	pageSize := max(limit*2, 20)
 	var out []domain.Hit
 	for page := 0; page < 20 && len(out) < limit; page++ {
-		cands, err := d.searchPage(ctx, stmt, pre, expr, pageSize, page*pageSize)
+		cands, err := d.searchPage(ctx, stmt, args, pageSize, page*pageSize)
 		if err != nil {
 			return nil, err
 		}
@@ -231,8 +283,8 @@ func (d *SpaceDB) collectHits(ctx context.Context, stmt string, pre []any, expr 
 	return out, nil
 }
 
-func (d *SpaceDB) searchPage(ctx context.Context, stmt string, pre []any, expr string, limit, offset int) ([]candidate, error) {
-	rows, err := d.reader.QueryContext(ctx, stmt, append(append([]any(nil), pre...), expr, limit, offset)...)
+func (d *SpaceDB) searchPage(ctx context.Context, stmt string, args []any, limit, offset int) ([]candidate, error) {
+	rows, err := d.reader.QueryContext(ctx, stmt, append(append([]any(nil), args...), limit, offset)...)
 	if err != nil {
 		return nil, fmt.Errorf("search nodes: %w", err)
 	}

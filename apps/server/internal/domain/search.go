@@ -10,7 +10,8 @@ type Hit struct {
 	Node Node
 	// Path is the logical path of the node in its space, without leading slash ("a/b/c.txt").
 	Path string
-	// Rank is the relevance (lower is better; SQLite bm25). 0 for favourites.
+	// Rank is the relevance (lower is better): SQLite bm25, which is negative, or a positive constant when the text is
+	// only found inside a word of the name. 0 for favourites.
 	Rank float64
 	// Favorite reports whether the node is a favourite.
 	Favorite bool
@@ -83,7 +84,7 @@ type SearchStore interface {
 	// SearchNodes returns up to limit visible nodes (not tombstoned, not below a
 	// tombstone) whose name matches the free-text query, best first. The query is
 	// plain user text: it is sanitised by the store, never interpreted as syntax.
-	// Every word is a prefix match and all words must match. A query without any
+	// Every word is a prefix match, or for names a match anywhere when it is not too short, and all words must match. A query without any
 	// searchable word returns nothing.
 	SearchNodes(ctx context.Context, query string, limit int) ([]Hit, error)
 }
