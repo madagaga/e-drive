@@ -5,7 +5,13 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.2] - 2026-12-31
+
+Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update
+from Settings > System is enough for the server, but keeps offering the older app.
+
+The first start builds a search index of the names, which can take a moment on a large library. To go back to 0.4.1,
+restore the database copy taken before the update (see `docs/upgrading.md`).
 
 ### Added
 
@@ -13,20 +19,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   every kind of file. Add them in the backup settings, each with its own destination if you want. Subfolders are kept.
   Android asks for the access to all files when you add the first one; the app reads the folders you add and nothing
   else, and never changes or deletes a file on the phone.
-
-### Changed
-
-- The search finds a text anywhere in a name, not only at the beginning of a word: `20260715` finds
-  `IMG20260715.jpg`, `annual` finds `MyAnnualReport.pdf`. It needs three characters or more, and these results come
-  after the others. The search in Photos does the same. The index is built once, at the first start.
-
-## [0.4.2] - 2026-12-30
-
-No change to the database or to the settings. The binary-only update from Settings > System is enough; the Android app
-has no new feature in this version.
-
-### Added
-
 - "To sort" has sorting rules (button Rules). A rule takes some files, by kind and by a text of their name, or with a
   regular expression, and suggests a folder made from their date: `Photos/<year>/<year>-<month>-<day>`. The named groups
   of an expression can be used in the folder: `^Bill_(?<client>[^_]+)_(?<year>\d{4})` with `Bills/<client>/<year>`. The
@@ -37,6 +29,9 @@ has no new feature in this version.
 
 ### Changed
 
+- The search finds a text anywhere in a name, not only at the beginning of a word: `20260715` finds
+  `IMG20260715.jpg`, `annual` finds `MyAnnualReport.pdf`. It needs three characters or more, and these results come
+  after the others. The search in Photos does the same.
 - Accepting all the suggestions is now one background task when there are more than 30, or when files go to another
   space. It goes on when you close the page.
 - The Duplicates page fills up while the files are being analysed, without reloading it, and says that the analysis is
