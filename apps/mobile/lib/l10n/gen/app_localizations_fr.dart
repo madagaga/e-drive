@@ -142,17 +142,17 @@ class AppLocalizationsFr extends AppLocalizations {
   String get unpairAnyway => 'Dissocier quand même';
 
   @override
-  String get accountBackup => 'Sauvegarde des photos';
+  String get accountBackup => 'Sauvegarde du téléphone';
 
   @override
-  String get backupTitle => 'Sauvegarde des photos';
+  String get backupTitle => 'Sauvegarde du téléphone';
 
   @override
-  String get backupSwitch => 'Sauvegarder les photos et vidéos';
+  String get backupSwitch => 'Sauvegarder ce téléphone';
 
   @override
   String get backupSwitchSubtitle =>
-      'Copie les nouvelles photos et vidéos des dossiers choisis vers votre instance.';
+      'Copie les nouveaux fichiers des dossiers choisis vers votre instance.';
 
   @override
   String get backupPermissionDenied =>
@@ -192,7 +192,7 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get backupFoldersSection => 'Dossiers du téléphone';
+  String get backupFoldersSection => 'Photos et vidéos';
 
   @override
   String get backupNoFolders => 'Aucune photo ni vidéo trouvée.';
@@ -255,6 +255,46 @@ class AppLocalizationsFr extends AppLocalizations {
   String get backupSave => 'Enregistrer';
 
   @override
+  String get backupFileFoldersSection => 'Autres dossiers';
+
+  @override
+  String get backupFileFoldersHint =>
+      'Documents, téléchargements, musique : tous les fichiers des dossiers que vous ajoutez, sous-dossiers compris.';
+
+  @override
+  String get backupAddFolder => 'Ajouter un dossier';
+
+  @override
+  String get backupRemoveFolder => 'Retirer de la liste';
+
+  @override
+  String backupFileFolderTo(String destination) {
+    return 'vers $destination';
+  }
+
+  @override
+  String backupFolderOverlap(String folder, String other) {
+    return '$folder n\'a pas été ajouté : il recoupe $other, déjà dans la liste.';
+  }
+
+  @override
+  String get backupPhoneStorage => 'Stockage du téléphone';
+
+  @override
+  String get backupNoSubfolders => 'Aucun dossier à l\'intérieur.';
+
+  @override
+  String get backupFilesAccessTitle => 'Accès à vos fichiers';
+
+  @override
+  String get backupFilesAccessBody =>
+      'Android n\'ouvre les dossiers comme Téléchargements qu\'aux applications autorisées à accéder à tous les fichiers. e-drive ne lit que les dossiers que vous ajoutez, et ne modifie ni ne supprime jamais un fichier.';
+
+  @override
+  String get uploadsProblemNoFilesAccess =>
+      'e-drive ne peut pas lire vos autres dossiers. Autorisez l\'accès à tous les fichiers dans les réglages du téléphone.';
+
+  @override
   String get backupConditionsSection => 'Conditions';
 
   @override
@@ -281,10 +321,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get backupBatteryAllow => 'Autoriser l\'activité en arrière-plan';
 
   @override
-  String get backupChannelName => 'Sauvegarde des photos';
+  String get backupChannelName => 'Sauvegarde du téléphone';
 
   @override
-  String get backupNotificationTitle => 'Sauvegarde des photos';
+  String get backupNotificationTitle => 'Sauvegarde du téléphone';
 
   @override
   String get backupNotificationStarting => 'Démarrage…';

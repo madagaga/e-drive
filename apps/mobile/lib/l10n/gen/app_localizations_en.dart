@@ -142,17 +142,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unpairAnyway => 'Unpair anyway';
 
   @override
-  String get accountBackup => 'Photo backup';
+  String get accountBackup => 'Phone backup';
 
   @override
-  String get backupTitle => 'Photo backup';
+  String get backupTitle => 'Phone backup';
 
   @override
-  String get backupSwitch => 'Back up photos and videos';
+  String get backupSwitch => 'Back up this phone';
 
   @override
   String get backupSwitchSubtitle =>
-      'Copies the new pictures and videos of the selected folders to your instance.';
+      'Copies the new files of the selected folders to your instance.';
 
   @override
   String get backupPermissionDenied =>
@@ -192,7 +192,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get backupFoldersSection => 'Folders on this phone';
+  String get backupFoldersSection => 'Photos and videos';
 
   @override
   String get backupNoFolders => 'No pictures or videos found.';
@@ -255,6 +255,46 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupSave => 'Save';
 
   @override
+  String get backupFileFoldersSection => 'Other folders';
+
+  @override
+  String get backupFileFoldersHint =>
+      'Documents, downloads, music: every file of the folders you add, subfolders included.';
+
+  @override
+  String get backupAddFolder => 'Add a folder';
+
+  @override
+  String get backupRemoveFolder => 'Remove from the list';
+
+  @override
+  String backupFileFolderTo(String destination) {
+    return 'to $destination';
+  }
+
+  @override
+  String backupFolderOverlap(String folder, String other) {
+    return '$folder was not added: it overlaps $other, which is already in the list.';
+  }
+
+  @override
+  String get backupPhoneStorage => 'Phone storage';
+
+  @override
+  String get backupNoSubfolders => 'No folder inside.';
+
+  @override
+  String get backupFilesAccessTitle => 'Access to your files';
+
+  @override
+  String get backupFilesAccessBody =>
+      'Android only opens folders such as Downloads to apps allowed to access all files. e-drive reads the folders you add and nothing else, and never changes or deletes a file.';
+
+  @override
+  String get uploadsProblemNoFilesAccess =>
+      'e-drive may not read your other folders. Allow the access to all files in the phone settings.';
+
+  @override
   String get backupConditionsSection => 'Conditions';
 
   @override
@@ -281,10 +321,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupBatteryAllow => 'Allow background activity';
 
   @override
-  String get backupChannelName => 'Photo backup';
+  String get backupChannelName => 'Phone backup';
 
   @override
-  String get backupNotificationTitle => 'Backing up photos';
+  String get backupNotificationTitle => 'Backing up this phone';
 
   @override
   String get backupNotificationStarting => 'Starting…';

@@ -2,8 +2,8 @@
 
 Flutter companion app of a self-hosted e-drive instance. This first version pairs the phone with an instance (by QR
 code, or by typing the address and the code), keeps the device token in the Android Keystore, and has four tabs: Home and Photos
-to browse the instance (see "Browsing"), Uploads and Account. It also backs up the phone's pictures and videos in the
-background (see "Photo backup"). Android only for now.
+to browse the instance (see "Browsing"), Uploads and Account. It also backs up the phone's pictures, videos and chosen
+folders in the background (see "Phone backup"). Android only for now.
 
 - Package id `io.github.madagaga.edrive`, min SDK 26 (Android 8.0).
 - Material 3 with the e-drive design tokens (`lib/theme/tokens.dart` mirrors `apps/web/src/styles/tokens.css`).
@@ -29,7 +29,7 @@ cleartext traffic by default, so `res/xml/network_security_config.xml` permits i
 a LAN needs. The bearer token travels in the clear on such a connection: use https as soon as the instance is reachable
 from outside your network.
 
-## Photo backup
+## Phone backup
 
 Settings (Uploads tab, or Account): a master switch, the phone's media folders (Android buckets) each with an
 on/off switch and an optional destination (space and folder), and the conditions (Wi-Fi only, charging only, videos).
@@ -48,6 +48,11 @@ How it works (`lib/core/backup/`):
   so a run killed at any point resumes after the last chunk (`HEAD` gives the offset the server holds).
 - **Media**: `photo_manager`; the originals are read in place (no re-encoding, same file name) with
   `ACCESS_MEDIA_LOCATION`, so GPS tags are kept. "Selected photos only" access (Android 14) works but shows a warning.
+- **Other folders** (`FileFolders`): any folder of the shared storage the user adds (Downloads, documents...), read
+  directly, subfolders included and kept in the destination. Hidden and temporary files (`.crdownload`, `.part`...)
+  are left out, and a file changed in the last 30 seconds waits for a later run. Android 11+ requires the all files access
+  (`MANAGE_EXTERNAL_STORAGE`), asked only when the first folder is added; the photo backup works without it, and the
+  reverse. The app only reads. `Android/data` and `Android/obb` are closed by Android itself.
 - **Revocation**: a `401` stops the engine; the app goes back to pairing the next time it is opened.
 
 The server does not take a modification time with an upload, so uploaded files get the upload time as mtime.
@@ -89,7 +94,7 @@ Read-only: nothing is deleted, moved, renamed, shared or marked as favourite fro
 
 ## Account and app lock
 
-The Account tab groups the instance and its connection state, the photo backup, the destination of shared files,
+The Account tab groups the instance and its connection state, the phone backup, the destination of shared files,
 appearance (same as the phone, light, dark), the thumbnail cache (size and "Clear"), the system notification settings,
 the app lock, the version, updates, open-source licences and unpairing.
 
@@ -226,7 +231,7 @@ lib/
   core/                        ApiClient (bearer, timeouts, 401), credentials storage, Session, deep links, device name
   core/library/                browsing: API mapping, pagination, day index, thumbnail cache, downloads
   core/share/                  files shared to the app: queue, upload engine, destination, name sanitizing, scheduling
-  core/backup/                 photo backup: engine, tus client, media access, SQLite store, settings, WorkManager worker
+  core/backup/                 phone backup: engine, tus client, media and file access, SQLite store, settings, WorkManager worker
   features/pairing/            link parsing, PairingFlow (state machine), PairController, pair and manual entry screens
   features/backup/             backup settings screen, Uploads tab
   features/browse/             Home, category, folder, photos, search, viewer and download screens

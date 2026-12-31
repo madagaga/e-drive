@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Android app: the backup also takes other folders of the phone, such as Downloads or the documents of WhatsApp, with
+  every kind of file. Add them in the backup settings, each with its own destination if you want. Subfolders are kept.
+  Android asks for the access to all files when you add the first one; the app reads the folders you add and nothing
+  else, and never changes or deletes a file on the phone.
+
 ### Changed
 
 - The search finds a text anywhere in a name, not only at the beginning of a word: `20260715` finds
