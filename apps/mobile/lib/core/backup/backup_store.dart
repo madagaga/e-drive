@@ -28,6 +28,9 @@ abstract interface class BackupStore {
   /// Failed rows go back to the queue with a fresh attempt count (the "Retry" button).
   Future<void> retryFailed();
 
+  /// Forget the files of a folder that were not sent (the folder was taken off the list).
+  Future<void> forgetUnsent(String bucketId);
+
   /// Forget every file (the phone was unpaired): settings are kept.
   Future<void> clearEntries();
 }
@@ -189,6 +192,13 @@ CREATE TABLE files (
       );
 
   @override
+  Future<void> forgetUnsent(String bucketId) => _db.delete(
+    'files',
+    where: "bucket_id = ? AND status NOT IN ('done','duplicate')",
+    whereArgs: [bucketId],
+  );
+
+  @override
   Future<void> clearEntries() => _db.delete('files');
 }
 
@@ -269,6 +279,14 @@ class MemoryBackupStore implements BackupStore {
       );
     }
   }
+
+  @override
+  Future<void> forgetUnsent(String bucketId) async => files.removeWhere(
+    (_, e) =>
+        e.bucketId == bucketId &&
+        e.status != FileStatus.done &&
+        e.status != FileStatus.duplicate,
+  );
 
   @override
   Future<void> clearEntries() async => files.clear();

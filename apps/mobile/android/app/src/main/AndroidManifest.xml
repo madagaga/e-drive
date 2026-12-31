@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- The camera is only needed to scan the pairing QR code; pairing by typing works without it. -->
@@ -11,6 +12,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
+    <!-- Backup of folders of any files (Downloads, documents...): Android 11+ gives them to nothing narrower. Asked only
+         when the user adds such a folder. Before 11, the legacy storage permission above is enough. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
     <!-- Progress notification of a running backup, and the foreground service that keeps long transfers alive
          (WorkManager's; the dataSync type comes from workmanager.enableDataSyncForegroundService in gradle.properties). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -27,6 +31,7 @@
         android:name=".EDriveApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config">

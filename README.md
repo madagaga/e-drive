@@ -17,7 +17,7 @@ A self-hosted alternative to Google Drive and Google Photos, for one person, bui
 - **Import wizard:** bring files in from a public link, from the import folder or from a USB drive plugged into the
   server, with a dry run first. A Google Takeout (Photos and Drive) keeps its dates, places and albums.
 - **Notifications:** a bell in the web UI for backup failures, available updates and new duplicate groups.
-- **Android app:** installed from your own instance, paired by QR code; photo backup, browsing, and sending files from
+- **Android app:** installed from your own instance, paired by QR code; photo and file backup, browsing, and sending files from
   the share menu.
 - **Security:** single account, mandatory two-factor authentication (TOTP), audit log.
 - **Backups:** nightly consistent copies of the databases, and an optional rsync backup in dated snapshots to

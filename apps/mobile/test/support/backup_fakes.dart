@@ -7,6 +7,7 @@ import 'package:edrive/core/backup/backup_scheduler.dart';
 import 'package:edrive/core/backup/backup_services.dart';
 import 'package:edrive/core/backup/backup_settings.dart';
 import 'package:edrive/core/backup/backup_store.dart';
+import 'package:edrive/core/backup/file_folders.dart';
 import 'package:edrive/core/backup/file_hasher.dart';
 import 'package:edrive/core/backup/media_source.dart';
 
@@ -73,6 +74,34 @@ class FakeMedia implements MediaSource {
     return accessState;
   }
 
+  bool filesAllowed = false;
+  bool filesAllowedAfterAsk = true;
+
+  /// Its storage: real files in a temporary folder.
+  late final Directory storage = Directory('${dir.path}/storage')..createSync();
+  late final FileFolders fileFolders = FileFolders(
+    root: storage.path,
+    settleTime: Duration.zero,
+  );
+
+  @override
+  Future<bool> filesAccess({bool ask = false}) async =>
+      ask ? filesAllowed = filesAllowedAfterAsk : filesAllowed;
+
+  @override
+  String get storageRoot => fileFolders.root;
+
+  /// Folders by parent, instead of the real ones: widget tests cannot wait for the disk.
+  Map<String, List<String>>? tree;
+
+  @override
+  Future<List<String>> folders(String path) async =>
+      tree == null ? await fileFolders.folders(path) : tree![path] ?? const [];
+
+  @override
+  Future<List<String>> suggestedFolders() async =>
+      tree == null ? await fileFolders.suggestions() : const [];
+
   @override
   Future<void> openSystemSettings() async => settingsOpened = true;
 
@@ -93,6 +122,13 @@ class FakeMedia implements MediaSource {
     String bucketId, {
     required bool includeVideos,
   }) async* {
+    if (isFileFolder(bucketId)) {
+      yield* fileFolders.files(
+        fileFolderPath(bucketId),
+        includeVideos: includeVideos,
+      );
+      return;
+    }
     for (final a in [...?assetsByBucket[bucketId]]) {
       if (includeVideos || !a.isVideo) yield a;
     }
@@ -100,6 +136,7 @@ class FakeMedia implements MediaSource {
 
   @override
   Future<File?> file(String assetId, {String? localPath}) async {
+    if (isFileAsset(assetId)) return fileFolders.file(assetId);
     final f = files[assetId];
     return f != null && f.existsSync() ? f : null;
   }

@@ -9,6 +9,7 @@ import 'backup_remote.dart';
 import 'backup_scanner.dart';
 import 'backup_settings.dart';
 import 'backup_store.dart';
+import 'file_folders.dart';
 import 'file_hasher.dart';
 import 'media_source.dart';
 import 'tus_transfer.dart';
@@ -20,6 +21,9 @@ enum RunProblem {
 
   /// The media permission is missing.
   noAccess,
+
+  /// The access to all files is missing, and a folder of files is selected.
+  noFilesAccess,
 
   /// A folder is enabled but no space is chosen for it.
   noDestination,
@@ -126,6 +130,9 @@ class BackupEngine {
   /// The instance refused a file for the receiving folder: no other one is tried in this run.
   bool _toSortClosed = false;
 
+  /// What cannot be read in this run: its files wait (they would pass for gone).
+  bool _noAccess = false, _noFilesAccess = false;
+
   /// Whether a run is in progress (in any isolate), judged by its lease.
   static Future<bool> isRunning(BackupStore store, DateTime now) async {
     final raw = await store.getKv(leaseKey);
@@ -153,12 +160,7 @@ class BackupEngine {
     RunProblem? problem;
     var incomplete = false;
     try {
-      final access = await media.access();
-      if (access == MediaAccess.none) {
-        problem = RunProblem.noAccess;
-      } else {
-        problem = await _pipeline();
-      }
+      problem = await _pipeline();
     } on _Revoked {
       problem = RunProblem.revoked;
     } on _Offline {
@@ -199,6 +201,10 @@ class BackupEngine {
       clock: _clock,
     ).scan(_settings, isCancelled: _cancelled);
     if (scan.noDestination) problem = RunProblem.noDestination;
+    if (scan.noFilesAccess) problem = RunProblem.noFilesAccess;
+    if (scan.noAccess) problem = RunProblem.noAccess;
+    _noAccess = scan.noAccess;
+    _noFilesAccess = scan.noFilesAccess;
 
     // What an earlier run left half-done first, then the new files in batches (hash, compare, upload), so uploads
     // start long before a big first scan is hashed.
@@ -230,6 +236,7 @@ class BackupEngine {
   bool _eligible(BackupEntry e) {
     final b = _settings.buckets[e.bucketId];
     if (b == null || !b.enabled) return false;
+    if (isFileFolder(e.bucketId) ? _noFilesAccess : _noAccess) return false;
     if (e.isVideo && !_settings.includeVideos) return false;
     final dest = _settings.destinationFor(e.bucketId);
     if (dest == null || (dest.isToSort && _toSortClosed)) return false;
@@ -372,7 +379,7 @@ class BackupEngine {
       _duplicates++;
       return;
     }
-    final dest = _settings.destinationFor(e.bucketId);
+    final dest = _settings.destinationOf(e);
     if (dest == null || (dest.isToSort && _toSortClosed)) return;
     final file = await _open(e);
     if (file == null) {

@@ -2,8 +2,9 @@ import 'dart:convert';
 
 import 'backup_models.dart';
 import 'backup_store.dart';
+import 'file_folders.dart';
 
-/// What the user chose for one phone folder (an Android media bucket).
+/// What the user chose for one phone folder (an Android media bucket, or a folder of files).
 class BucketSetting {
   const BucketSetting({
     required this.name,
@@ -88,8 +89,12 @@ class BackupSettings {
   /// Used in the default path, `Phone/<deviceName>/<folder>`.
   final String deviceName;
 
-  /// By Android bucket id.
+  /// By Android bucket id, or fileFolderId for a folder of files.
   final Map<String, BucketSetting> buckets;
+
+  /// The folders of files the user added, selected or not.
+  Iterable<MapEntry<String, BucketSetting>> get fileFolders =>
+      buckets.entries.where((e) => isFileFolder(e.key));
 
   Iterable<MapEntry<String, BucketSetting>> get enabledBuckets =>
       buckets.entries.where((e) => e.value.enabled);
@@ -128,6 +133,15 @@ class BackupSettings {
     final space = defaultSpaceId;
     if (space == null) return null;
     return Destination(space, defaultPathFor(b.name));
+  }
+
+  /// Where one file goes: the subfolders of a folder of files are kept (the receiving folder takes them all together).
+  Destination? destinationOf(BackupEntry e) {
+    final dest = destinationFor(e.bucketId);
+    if (dest == null || dest.isToSort || !isFileFolder(e.bucketId)) return dest;
+    final sub = subfolderOf(e.bucketId, e.localPath);
+    if (sub.isEmpty) return dest;
+    return Destination(dest.spaceId!, normalizeFolderPath('${dest.path}/$sub'));
   }
 
   /// Whether a selected folder goes to the receiving folder.

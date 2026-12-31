@@ -1,5 +1,7 @@
+import 'package:edrive/core/backup/backup_models.dart';
 import 'package:edrive/core/backup/backup_remote.dart';
 import 'package:edrive/core/backup/backup_settings.dart';
+import 'package:edrive/core/backup/file_folders.dart';
 import 'package:edrive/core/backup/media_source.dart';
 import 'package:edrive/features/backup/backup_settings_screen.dart';
 import 'package:edrive/l10n/gen/app_localizations.dart';
@@ -291,5 +293,128 @@ void main() {
       find.textContaining('only sees the photos you selected'),
       findsOneWidget,
     );
+  });
+
+  group('other folders', () {
+    late BackupRig rig;
+    late String root;
+
+    Future<void> open(WidgetTester tester) async {
+      tall(tester);
+      await tester.pumpWidget(host(rig));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(WidgetTester tester, Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    Finder key(String k) => find.byKey(Key(k));
+
+    setUp(() async {
+      rig = rigWithFolders();
+      root = rig.media.storageRoot;
+      rig.media.tree = {
+        root: ['$root/Documents', '$root/Download'],
+        '$root/Download': ['$root/Download/Bills'],
+      };
+      await rig.saveSettings(
+        const BackupSettings(enabled: true, defaultSpaceId: 'sp1'),
+      );
+    });
+
+    testWidgets('one is added after the access is explained and given', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(rig.media.filesAllowed, isFalse);
+      await tap(tester, key('add-file-folder'));
+      expect(find.text('Access to your files'), findsOneWidget);
+      await tap(tester, key('files-access-continue'));
+      expect(rig.media.filesAllowed, isTrue);
+
+      // The storage as a whole cannot be chosen.
+      expect(
+        tester.widget<FilledButton>(key('choose-folder')).onPressed,
+        isNull,
+      );
+      await tap(tester, key('folder-Download'));
+      expect(find.text('Bills'), findsOneWidget);
+      await tap(tester, key('choose-folder'));
+
+      final s = await rig.services.settings.load();
+      final added = s.fileFolders.single;
+      expect(added.key, fileFolderId('$root/Download'));
+      expect(added.value.enabled, isTrue);
+      expect(find.textContaining('/Phone/Pixel 8/Download'), findsOneWidget);
+      expect(rig.scheduler.runNowCalls, 1);
+    });
+
+    testWidgets('a refused access adds nothing', (tester) async {
+      rig.media.filesAllowedAfterAsk = false;
+      await open(tester);
+      await tap(tester, key('add-file-folder'));
+      await tap(tester, key('files-access-continue'));
+      expect(key('choose-folder'), findsNothing);
+      expect((await rig.services.settings.load()).fileFolders, isEmpty);
+    });
+
+    testWidgets('one inside another is refused, and one can be removed', (
+      tester,
+    ) async {
+      rig.media.filesAllowed = true;
+      final id = fileFolderId('$root/Download');
+      await rig.saveSettings(
+        BackupSettings(
+          enabled: true,
+          defaultSpaceId: 'sp1',
+          buckets: {id: const BucketSetting(name: 'Download', enabled: true)},
+        ),
+      );
+      BackupEntry entry(String name, FileStatus status) => BackupEntry(
+        assetId: 'file:$root/Download/$name',
+        bucketId: id,
+        bucketName: 'Download',
+        title: name,
+        isVideo: false,
+        mtime: 1,
+        status: status,
+      );
+      await rig.store.put(entry('sent.pdf', FileStatus.done));
+      await rig.store.put(entry('waiting.pdf', FileStatus.queued));
+      await open(tester);
+
+      await tap(tester, key('add-file-folder'));
+      await tap(tester, key('folder-Download'));
+      await tap(tester, key('folder-Bills'));
+      await tap(tester, key('choose-folder'));
+      expect(find.textContaining('Bills was not added'), findsOneWidget);
+      expect((await rig.services.settings.load()).fileFolders, hasLength(1));
+
+      await tap(tester, key('folder-menu-$id'));
+      await tap(tester, find.text('Remove from the list'));
+      expect((await rig.services.settings.load()).fileFolders, isEmpty);
+      expect(rig.store.files.values.map((e) => e.title), ['sent.pdf']);
+    });
+
+    testWidgets('a lost access is said', (tester) async {
+      await rig.saveSettings(
+        BackupSettings(
+          enabled: true,
+          defaultSpaceId: 'sp1',
+          buckets: {
+            fileFolderId('$root/Download'): const BucketSetting(
+              name: 'Download',
+              enabled: true,
+            ),
+          },
+        ),
+      );
+      await open(tester);
+      expect(find.textContaining('may not read your other'), findsOneWidget);
+      await tap(tester, key('files-access'));
+      expect(find.textContaining('may not read your other'), findsNothing);
+    });
   });
 }

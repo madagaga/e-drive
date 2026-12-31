@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/backup/backup_remote.dart';
 import '../../core/backup/backup_scheduler.dart';
 import '../../core/backup/backup_services.dart';
 import '../../core/backup/backup_settings.dart';
+import '../../core/backup/file_folders.dart';
 import '../../core/backup/media_source.dart';
 
 /// State and actions of the backup settings screen. Every change is saved at once and re-applied to the schedule.
@@ -22,6 +24,9 @@ class BackupSettingsController extends ChangeNotifier {
   List<MediaBucket> buckets = const [];
   List<RemoteSpace> spaces = const [];
   MediaAccess access = MediaAccess.none;
+
+  /// Whether the folders of files may be read.
+  bool filesAccess = false;
   bool loading = true;
   bool spacesFailed = false;
 
@@ -48,6 +53,7 @@ class BackupSettingsController extends ChangeNotifier {
     notificationsAllowed = await _services.platform.notificationsAllowed();
     batteryUnrestricted = await _services.platform.batteryUnrestricted();
     access = await _services.media.access();
+    filesAccess = await _services.media.filesAccess();
     await _loadBuckets();
     await _loadSpaces();
     loading = false;
@@ -116,7 +122,10 @@ class BackupSettingsController extends ChangeNotifier {
       return;
     }
     access = await _services.media.access(ask: true);
-    if (access == MediaAccess.none) {
+    // Without the pictures, the folders of files can still be backed up.
+    final filesOnly =
+        filesAccess && settings.fileFolders.any((e) => e.value.enabled);
+    if (access == MediaAccess.none && !filesOnly) {
       permissionDenied = true;
       notifyListeners();
       return;
@@ -150,6 +159,37 @@ class BackupSettingsController extends ChangeNotifier {
     _withBucket(settings, id, (b) => b.copyWith(enabled: on)),
     runNow: on,
   );
+
+  Future<bool> askFilesAccess() async {
+    filesAccess = await _services.media.filesAccess(ask: true);
+    notifyListeners();
+    return filesAccess;
+  }
+
+  /// Adds a folder of files, selected. Returns the folder of the list it overlaps, in which case nothing is added.
+  Future<String?> addFileFolder(String path) async {
+    final other = overlappingFolder(path, [
+      for (final e in settings.fileFolders) fileFolderPath(e.key),
+    ]);
+    if (other != null) return p.basename(other);
+    await _commit(
+      _withBucket(
+        settings,
+        fileFolderId(path),
+        (_) => BucketSetting(name: p.basename(path), enabled: true),
+      ),
+      runNow: true,
+    );
+    return null;
+  }
+
+  /// Takes a folder of files off the list. What was sent stays on the instance.
+  Future<void> removeFileFolder(String id) async {
+    await _commit(
+      settings.copyWith(buckets: {...settings.buckets}..remove(id)),
+    );
+    await _services.store.forgetUnsent(id);
+  }
 
   /// A destination of its own for a folder; [spaceId] null puts it back to the default one.
   Future<void> setBucketDestination(
