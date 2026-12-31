@@ -5,7 +5,13 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-31
+
+Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update
+from Settings > System is enough for the server, but keeps offering the older app, which may send deleted files again.
+
+The database gains a small table. To go back to 0.4.2, restore the database copy taken before the update (see
+`docs/upgrading.md`).
 
 ### Added
 
