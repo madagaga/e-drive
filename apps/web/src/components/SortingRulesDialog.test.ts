@@ -97,6 +97,25 @@ describe('SortingRulesDialog', () => {
     w.unmount()
   })
 
+  it.each([
+    ['pattern', '<year>/<year>-<month>-<day>'],
+    ['pattern', 'Bills/<client>/<year>'],
+    ['pattern', 'Photos/<year>/<month>'],
+    ['simple', '<year>/<year>-<month>-<day>'],
+    ['simple', 'Photos/<year>'],
+  ] as const)('keeps the target of a %s rule that is edited: %s', async (mode, target) => {
+    vi.spyOn(sortingApi, 'previewSortingRule').mockResolvedValue(ok)
+    const { w, save } = await open([rule('1', { mode, target, pattern: mode === 'pattern' ? String.raw`^(?<client>\w+)` : '' })])
+    await w.find('[aria-label="Edit Rule 1"]').trigger('click')
+    if (mode === 'pattern') expect((w.find('#rule-folder').element as HTMLInputElement).value).toBe(target)
+    await w.find('#rule-name').setValue('Renamed')
+    await settle()
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(save.mock.lastCall![0]).toEqual([expect.objectContaining({ name: 'Renamed', mode, target })])
+    w.unmount()
+  })
+
   it('offers the groups of a pattern as variables, and refuses to save one that is wrong', async () => {
     const preview = vi.spyOn(sortingApi, 'previewSortingRule').mockResolvedValue({ ...ok, problem: { code: 'pattern', params: { detail: 'missing closing )' }, error: '' } })
     const { w } = await open([rule('1')])

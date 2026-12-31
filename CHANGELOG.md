@@ -5,6 +5,14 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Editing a sorting rule that uses a regular expression removed the date part of its folder (`<year>/<month>`...). Saving
+  it then sent the files to the wrong folder, or to the root of the space. Check the folder of the rules you edited with
+  0.4.2.
+
 ## [0.4.2] - 2026-12-31
 
 Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update
