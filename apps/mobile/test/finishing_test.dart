@@ -1,3 +1,4 @@
+import 'package:edrive/core/backup/backup_models.dart';
 import 'package:edrive/core/backup/backup_scheduler.dart';
 import 'package:edrive/core/backup/backup_services.dart';
 import 'package:edrive/core/backup/backup_settings.dart';
@@ -105,6 +106,42 @@ void main() {
       expect(find.text('Waiting for Wi-Fi'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  testWidgets('the Uploads tab labels what was deleted on the instance', (
+    tester,
+  ) async {
+    final rig = BackupRig();
+    await rig.store.put(
+      const BackupEntry(
+        assetId: 'cam/a.jpg',
+        bucketId: 'cam',
+        bucketName: 'cam',
+        title: 'a.jpg',
+        isVideo: false,
+        mtime: 1,
+        status: FileStatus.deleted,
+      ),
+    );
+    await tester.pumpWidget(
+      localised(
+        Scaffold(
+          body: UploadsPage(
+            services: rig.services,
+            deviceName: () async => 'Pixel',
+            active: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 deleted on the instance'), findsOneWidget);
+    expect(
+      find.text('Deleted on your instance, not sent again'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   group('capacity', () {

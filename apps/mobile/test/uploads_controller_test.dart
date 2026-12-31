@@ -81,4 +81,16 @@ void main() {
       expect(c.queue.map((e) => e.title), ['b.jpg']);
     },
   );
+
+  test('files deleted on the instance are counted nowhere else', () async {
+    await rig.saveSettings(on);
+    final c = UploadsController(rig.services);
+    await c.refresh();
+    final a = rig.store.files['cam/a.jpg']!;
+    await rig.store.put(a.copyWith(status: FileStatus.deleted, hash: 'h'));
+    await c.refresh();
+    expect(c.deletedOnInstance, 1);
+    expect(c.recentDeleted.map((e) => e.title), ['a.jpg']);
+    expect((c.backedUp, c.alreadyPresent, c.pending), (0, 0, 1));
+  });
 }

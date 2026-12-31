@@ -1975,10 +1975,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Which content hashes are already stored
+         * Which content hashes are already stored, or were deleted
          * @description For the mobile backup: given up to 1000 content hashes (lowercase or uppercase hex, 64 characters,
          *     BLAKE3 as used by the duplicates feature), returns those already stored in any active space, in request
-         *     order.
+         *     order. `deleted` are the other ones that the user deleted in e-drive (even if the trash was emptied since): the
+         *     backup must not send them again. The server forgets them when a file with that content is stored again.
          *
          *     The server keeps the BLAKE3 hash of every live file: it is computed while a file is uploaded, and in the
          *     background (one file at a time, at low priority) for files added or changed on disk and for the files that
@@ -9345,6 +9346,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         present: string[];
+                        /** @description Contents deleted by the user that no active space holds any more. */
+                        deleted: string[];
                         /** @description Number of live files, in the active spaces, whose hash is not known yet. */
                         pending: number;
                         /** @description Whether an absent hash means that no such file is stored. */

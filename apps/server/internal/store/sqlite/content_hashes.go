@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"e-drive/internal/domain"
 )
@@ -29,6 +30,21 @@ const (
 	      ON CONFLICT (node_uuid) DO UPDATE SET size = excluded.size, mtime = excluded.mtime, hash = excluded.hash`
 	qChGet   = `SELECT h.hash FROM content_hashes h JOIN nodes n ON n.uuid = h.node_uuid AND ` + chFresh + ` WHERE h.node_uuid = ?`
 	qChPrune = `DELETE FROM content_hashes WHERE NOT EXISTS (SELECT 1 FROM nodes n WHERE n.uuid = content_hashes.node_uuid)`
+
+	// The live files that have the content of a row of deleted_hashes.
+	chLive = `SELECT 1 FROM content_hashes h JOIN nodes n ON n.uuid = h.node_uuid AND ` + chFresh + `
+	      WHERE n.kind = 'file' AND n.missing_since IS NULL AND h.hash = `
+	qChSubtree = `WITH RECURSIVE sub(id) AS (
+	        SELECT ?
+	        UNION ALL
+	        SELECT c.id FROM nodes c JOIN sub s ON c.parent_id = s.id)
+	      SELECT DISTINCT h.hash FROM sub JOIN nodes n ON n.id = sub.id
+	      JOIN content_hashes h ON h.node_uuid = n.uuid AND ` + chFresh + `
+	      WHERE n.kind = 'file' AND n.missing_since IS NULL`
+	// ?1 is used twice: another copy that is still there means that the content was not deleted.
+	qChDeleted = `INSERT INTO deleted_hashes (hash, deleted_at) SELECT ?1, ?2 WHERE NOT EXISTS (` + chLive + `?1)
+	      ON CONFLICT (hash) DO UPDATE SET deleted_at = excluded.deleted_at`
+	qChPruneDeleted = `DELETE FROM deleted_hashes WHERE EXISTS (` + chLive + `deleted_hashes.hash)`
 )
 
 // ListUnhashed implements domain.ContentHashStore.
@@ -91,13 +107,46 @@ func (d *SpaceDB) FileHash(ctx context.Context, uuid string) ([]byte, error) {
 // PruneContentHashes implements domain.ContentHashStore.
 func (d *SpaceDB) PruneContentHashes(ctx context.Context) error {
 	return d.inTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, qChPrune)
+		if _, err := tx.ExecContext(ctx, qChPrune); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, qChPruneDeleted)
 		return err
+	})
+}
+
+// DeleteTrashed implements domain.ContentHashStore.
+func (d *SpaceDB) DeleteTrashed(ctx context.Context, nodeID int64, at time.Time) error {
+	return d.inTx(ctx, func(tx *sql.Tx) error {
+		hashes, err := queryHashes(ctx, tx, qChSubtree, nodeID)
+		if err != nil {
+			return fmt.Errorf("list the deleted contents: %w", err)
+		}
+		if err := deleteTx(ctx, tx, []int64{nodeID}); err != nil {
+			return err
+		}
+		for _, h := range hashes {
+			if _, err := tx.ExecContext(ctx, qChDeleted, h, at.Unix()); err != nil {
+				return fmt.Errorf("remember a deleted content: %w", err)
+			}
+		}
+		return nil
 	})
 }
 
 // PresentHashes implements domain.ContentHashStore: the given hashes that belong to a live file with a fresh row.
 func (d *SpaceDB) PresentHashes(ctx context.Context, hashes [][]byte) ([][]byte, error) {
+	return d.lookUpHashes(ctx, `SELECT DISTINCT h.hash FROM content_hashes h JOIN nodes n ON n.uuid = h.node_uuid AND `+chFresh+
+		` WHERE n.kind = 'file' AND n.missing_since IS NULL AND h.hash IN `, hashes)
+}
+
+// DeletedHashes implements domain.ContentHashStore.
+func (d *SpaceDB) DeletedHashes(ctx context.Context, hashes [][]byte) ([][]byte, error) {
+	return d.lookUpHashes(ctx, `SELECT hash FROM deleted_hashes WHERE hash IN `, hashes)
+}
+
+// lookUpHashes runs query, which ends with "IN ", on the hashes, a batch at a time.
+func (d *SpaceDB) lookUpHashes(ctx context.Context, query string, hashes [][]byte) ([][]byte, error) {
 	const batch = 400
 	var out [][]byte
 	for start := 0; start < len(hashes); start += batch {
@@ -106,25 +155,32 @@ func (d *SpaceDB) PresentHashes(ctx context.Context, hashes [][]byte) ([][]byte,
 		for i, h := range chunk {
 			args[i] = h
 		}
-		q := `SELECT DISTINCT h.hash FROM content_hashes h JOIN nodes n ON n.uuid = h.node_uuid AND ` + chFresh +
-			` WHERE n.kind = 'file' AND n.missing_since IS NULL AND h.hash IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
-		rows, err := d.reader.QueryContext(ctx, q, args...)
+		found, err := queryHashes(ctx, d.reader, query+`(?`+strings.Repeat(",?", len(chunk)-1)+`)`, args...)
 		if err != nil {
 			return nil, fmt.Errorf("look up content hashes: %w", err)
 		}
-		for rows.Next() {
-			var h []byte
-			if err := rows.Scan(&h); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("scan content hash: %w", err)
-			}
-			out = append(out, h)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
+		out = append(out, found...)
 	}
 	return out, nil
+}
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func queryHashes(ctx context.Context, db queryer, query string, args ...any) ([][]byte, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]byte
+	for rows.Next() {
+		var h []byte
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }

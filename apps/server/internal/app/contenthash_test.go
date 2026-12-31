@@ -33,6 +33,7 @@ func blake3Hex(s string) string {
 
 type checkAnswer struct {
 	Present  []string `json:"present"`
+	Deleted  []string `json:"deleted"`
 	Pending  int      `json:"pending"`
 	Complete bool     `json:"complete"`
 }
@@ -466,6 +467,61 @@ func TestHashingStopsWhileWaitingWhenTheServerStops(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("still waiting after the end of its context")
 	}
+}
+
+func TestDeletedContentsAreRememberedForTheBackup(t *testing.T) {
+	d := newDedupEnv(t)
+	a := d.space("a", map[string]string{"one.txt": "one", "twice.txt": "twice", "copy.txt": "twice", "dir/sub/deep.txt": "deep", "both.txt": "both"})
+	d.space("b", map[string]string{"both.txt": "both"})
+	srv, h := d.server(), d.hasher(noPause)
+	h.HashAll(d.ctx)
+	trash := func(p string) domain.TrashItem {
+		t.Helper()
+		it, err := d.core.Spaces.Trash(d.ctx, a.ID, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	expect := func(when, content, want string) {
+		t.Helper()
+		got := checkHashes(t, srv, blake3Hex(content))
+		state := map[[2]int]string{{1, 0}: "present", {0, 1}: "deleted", {0, 0}: "unknown"}[[2]int{len(got.Present), len(got.Deleted)}]
+		if state != want {
+			t.Errorf("%s: %q is %q, want %q", when, content, state, want)
+		}
+	}
+	one := trash("one.txt")
+	trash("dir")
+	trash("twice.txt")
+	trash("both.txt")
+	expect("trashed", "one", "deleted")
+	expect("in a trashed folder", "deep", "deleted")
+	expect("a copy is left", "twice", "present")
+	expect("a copy is left in another space", "both", "present")
+	expect("never seen", "new", "unknown")
+
+	if _, err := d.core.Spaces.Restore(d.ctx, a.ID, one.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.HashAll(d.ctx) // the next passes forget what is there again
+	h.HashAll(d.ctx)
+	expect("restored", "one", "present")
+	if err := os.Remove(filepath.Join(a.Root, "one.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.core.Spaces.Scan(d.ctx, a.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	expect("removed from the disk without e-drive", "one", "unknown")
+
+	trash("copy.txt")
+	if _, err := d.core.Spaces.EmptyTrash(d.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.HashAll(d.ctx)
+	expect("the trash was emptied", "deep", "deleted")
+	expect("the last copy was deleted", "twice", "deleted")
 }
 
 func TestTrashingIsAMutation(t *testing.T) {

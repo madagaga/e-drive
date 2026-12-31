@@ -175,6 +175,12 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
                       key: const Key('uploads-summary'),
                       style: TextStyle(color: scheme.onSurfaceVariant),
                     ),
+                    if (_c.deletedOnInstance > 0)
+                      Text(
+                        l10n.uploadsDeletedCount(_c.deletedOnInstance),
+                        key: const Key('uploads-deleted'),
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
                     Text(
                       last == null
                           ? l10n.uploadsNeverRun
@@ -261,6 +267,14 @@ class _UploadsPageState extends State<UploadsPage> with WidgetsBindingObserver {
               ),
               for (final e in _c.recentDuplicates) _QueueTile(entry: e),
             ],
+            if (_c.recentDeleted.isNotEmpty) ...[
+              const SizedBox(height: EDriveTokens.space4),
+              Text(
+                l10n.uploadsDeletedSection,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              for (final e in _c.recentDeleted) _QueueTile(entry: e),
+            ],
             if (_c.recent.isNotEmpty) ...[
               const SizedBox(height: EDriveTokens.space4),
               Text(
@@ -299,6 +313,7 @@ class _QueueTile extends StatelessWidget {
       FileStatus.uploading => l10n.uploadsFilePercent((fraction * 100).floor()),
       FileStatus.done => l10n.uploadsFileDone,
       FileStatus.duplicate => l10n.uploadsFileDuplicate,
+      FileStatus.deleted => l10n.uploadsFileDeleted,
       FileStatus.hashed => l10n.uploadsFileHashing,
       FileStatus.queued => l10n.uploadsFileQueued,
       _ => preparing ? l10n.uploadsFilePreparing : l10n.uploadsFileWaiting,
@@ -309,6 +324,8 @@ class _QueueTile extends StatelessWidget {
       leading: Icon(
         duplicate
             ? Icons.cloud_done_outlined
+            : entry.status == FileStatus.deleted
+            ? Icons.delete_outline
             : entry.isVideo
             ? Icons.videocam_outlined
             : isFileAsset(entry.assetId)

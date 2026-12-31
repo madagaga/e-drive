@@ -96,7 +96,7 @@ func (s *Service) Trash(ctx context.Context, id, p string) (domain.TrashItem, er
 		return domain.TrashItem{}, fmt.Errorf("move %q to the trash: %w", logical, err)
 	}
 	if lookupErr == nil {
-		if err := ns.DeleteMany(ctx, []int64{node.ID}); err != nil {
+		if err := ns.DeleteTrashed(ctx, node.ID, now); err != nil {
 			// The data is in the trash and the index is a cache: the next scan drops the node.
 			s.cfg.Log.Warn("removing trashed node from the index failed; a scan will fix it", "space_id", sp.ID, "path", logical, "err", err)
 		}

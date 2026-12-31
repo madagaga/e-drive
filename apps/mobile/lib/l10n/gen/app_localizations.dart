@@ -794,6 +794,24 @@ abstract class AppLocalizations {
   /// **'Already on your instance'**
   String get uploadsFileDuplicate;
 
+  /// No description provided for @uploadsFileDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted on your instance, not sent again'**
+  String get uploadsFileDeleted;
+
+  /// No description provided for @uploadsDeletedSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted on your instance'**
+  String get uploadsDeletedSection;
+
+  /// No description provided for @uploadsDeletedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 deleted on the instance} other{{count} deleted on the instance}}'**
+  String uploadsDeletedCount(int count);
+
   /// No description provided for @uploadsRecent.
   ///
   /// In en, this message translates to:

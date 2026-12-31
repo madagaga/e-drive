@@ -18,6 +18,9 @@ enum FileStatus {
   /// The server already holds the same content (or an earlier file of this phone had it): nothing was sent.
   duplicate,
 
+  /// The user deleted this content on the instance: it is not sent again.
+  deleted,
+
   /// Not backed up on purpose (empty file, file gone before it could be read).
   skipped,
 

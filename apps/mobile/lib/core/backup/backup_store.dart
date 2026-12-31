@@ -194,7 +194,7 @@ CREATE TABLE files (
   @override
   Future<void> forgetUnsent(String bucketId) => _db.delete(
     'files',
-    where: "bucket_id = ? AND status NOT IN ('done','duplicate')",
+    where: "bucket_id = ? AND status NOT IN ('done','duplicate','deleted')",
     whereArgs: [bucketId],
   );
 
@@ -285,7 +285,8 @@ class MemoryBackupStore implements BackupStore {
     (_, e) =>
         e.bucketId == bucketId &&
         e.status != FileStatus.done &&
-        e.status != FileStatus.duplicate,
+        e.status != FileStatus.duplicate &&
+        e.status != FileStatus.deleted,
   );
 
   @override
