@@ -112,6 +112,10 @@ class BackupEngine {
   final DateTime Function() _clock;
 
   static const leaseKey = 'lease';
+
+  /// When the files already handled were last all compared with the server again.
+  static const recheckKey = 'rechecked_at';
+  static const recheckEvery = Duration(hours: 24);
   static const lastRunKey = 'last_run';
 
   /// Asset id of the file being read and hashed right now (for the Uploads tab).
@@ -161,6 +165,7 @@ class BackupEngine {
     var incomplete = false;
     try {
       problem = await _pipeline();
+      if (problem != RunProblem.offline) await _recheck();
     } on _Revoked {
       problem = RunProblem.revoked;
     } on _Offline {
@@ -233,6 +238,56 @@ class BackupEngine {
     return _toSortClosed ? RunProblem.toSortClosed : problem;
   }
 
+  /// Once a day, asks about the files already handled: the user may have deleted or restored their content on the
+  /// instance. Nothing is queued or uploaded from here. A failed call leaves the pass to a later run.
+  Future<void> _recheck() async {
+    final last = int.tryParse(await store.getKv(recheckKey) ?? '');
+    // A time in the future (the clock was set back) does not hold the pass off.
+    if (last != null &&
+        _now >= last &&
+        _now - last < recheckEvery.inMilliseconds) {
+      return;
+    }
+    var after = '';
+    while (true) {
+      _checkCancelled();
+      final page = await store.hashedPage(
+        {FileStatus.done, FileStatus.duplicate, FileStatus.deleted},
+        after: after,
+        limit: 1000,
+      );
+      if (page.isEmpty) break;
+      after = page.last.assetId;
+      final CheckResult res;
+      try {
+        res = await remote.check([for (final e in page) e.hash!]);
+      } on ApiFailure catch (f) {
+        if (f.kind == ApiFailureKind.unauthorized) throw _Revoked();
+        return;
+      }
+      for (final e in page) {
+        final hash = e.hash!.toLowerCase();
+        final FileStatus status;
+        if (res.deleted.contains(hash)) {
+          status = FileStatus.deleted;
+        } else if (e.status == FileStatus.deleted &&
+            res.present.contains(hash)) {
+          status = FileStatus.duplicate;
+        } else {
+          continue;
+        }
+        if (status == e.status) continue;
+        // The scan of the other isolate may have changed the row while the server answered.
+        final cur = await store.entry(e.assetId);
+        if (cur == null || cur.status != e.status || cur.hash != e.hash) {
+          continue;
+        }
+        await store.put(_stamped(cur, status));
+      }
+    }
+    await store.setKv(recheckKey, '$_now');
+  }
+
   bool _eligible(BackupEntry e) {
     final b = _settings.buckets[e.bucketId];
     if (b == null || !b.enabled) return false;
@@ -258,7 +313,8 @@ class BackupEngine {
         // Discovered, or failed before it could be hashed.
         final hashed = await _hash(e);
         if (hashed != null) toCheck.add(hashed);
-      } else if (e.status == FileStatus.hashed) {
+      } else if (e.uploadUrl == null) {
+        // Nothing was sent yet: the content may have reached the instance, or been deleted there, since.
         toCheck.add(e);
       } else {
         ready.add(e);

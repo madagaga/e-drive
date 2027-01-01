@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:edrive/core/api_client.dart';
+import 'package:edrive/core/inbox/inbox_api.dart';
 import 'package:edrive/core/library/device_files.dart';
 import 'package:edrive/core/library/downloads.dart';
 import 'package:edrive/core/library/library_api.dart';
@@ -196,8 +197,10 @@ BrowseServices fakeServices(
   FakeLibrary library, {
   FakeDeviceFiles? files,
   ThumbnailSource thumbnails = const NoThumbnails(),
+  InboxApi? inbox,
 }) => BrowseServices(
   api: library,
+  inbox: inbox,
   thumbnails: thumbnails,
   downloads: DownloadManager(library, files ?? FakeDeviceFiles()),
   clock: () => now,

@@ -17,6 +17,14 @@ abstract interface class BackupStore {
   /// Entries in one of [statuses], least recently updated first.
   Future<List<BackupEntry>> byStatus(Set<FileStatus> statuses, {int? limit});
 
+  /// Entries with a content hash in one of [statuses], by asset id, from the one after [after]: pages through all of
+  /// them even when their status changes on the way.
+  Future<List<BackupEntry>> hashedPage(
+    Set<FileStatus> statuses, {
+    String after = '',
+    required int limit,
+  });
+
   /// The latest entries in one of [statuses], most recently updated first.
   Future<List<BackupEntry>> recent(Set<FileStatus> statuses, int limit);
 
@@ -151,6 +159,23 @@ CREATE TABLE files (
   }
 
   @override
+  Future<List<BackupEntry>> hashedPage(
+    Set<FileStatus> statuses, {
+    String after = '',
+    required int limit,
+  }) async {
+    final marks = List.filled(statuses.length, '?').join(',');
+    final rows = await _db.query(
+      'files',
+      where: 'asset_id > ? AND status IN ($marks) AND hash IS NOT NULL',
+      whereArgs: [after, for (final s in statuses) s.name],
+      orderBy: 'asset_id ASC',
+      limit: limit,
+    );
+    return [for (final r in rows) BackupEntry.fromRow(r)];
+  }
+
+  @override
   Future<Map<FileStatus, int>> counts() async {
     final rows = await _db.rawQuery(
       'SELECT status, COUNT(*) AS n FROM files GROUP BY status',
@@ -245,6 +270,25 @@ class MemoryBackupStore implements BackupStore {
         final c = b.updatedAt.compareTo(a.updatedAt);
         return c != 0 ? c : b.assetId.compareTo(a.assetId);
       });
+    return list.take(limit).toList();
+  }
+
+  @override
+  Future<List<BackupEntry>> hashedPage(
+    Set<FileStatus> statuses, {
+    String after = '',
+    required int limit,
+  }) async {
+    final list =
+        files.values
+            .where(
+              (e) =>
+                  e.assetId.compareTo(after) > 0 &&
+                  statuses.contains(e.status) &&
+                  e.hash != null,
+            )
+            .toList()
+          ..sort((a, b) => a.assetId.compareTo(b.assetId));
     return list.take(limit).toList();
   }
 

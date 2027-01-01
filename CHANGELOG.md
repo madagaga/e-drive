@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Android app: **Sort one by one**, from To sort. Each entry is shown large, with the suggested folder: accept it, choose
+  another one, leave the file there or delete it. The last decision can be undone. It needs an instance of this version.
+
+### Changed
+
+- A paired phone may now sort what waits in the receiving folder: file it, leave it, move it to the trash, and undo that.
+  It still cannot move or delete anything else, overwrite a file or empty the trash.
+- Android app: once a day, the backup asks the instance about the files already sent. Those you deleted there are shown as
+  deleted rather than backed up, and are not sent again; a restored file counts as backed up again.
+- The page of a public link is in French or in English, as the browser of the visitor asks.
+- The result of the test of a backup destination is translated.
+
 ### Security
 
 - The Docker image is based on Alpine 3.25, which gets security fixes until November 2028: 3.20 no longer did. It brings

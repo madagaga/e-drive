@@ -516,4 +516,219 @@ void main() {
       expect(rig.remote.creates, hasLength(1));
     },
   );
+
+  group('what the instance deleted since', () {
+    var time = DateTime(2026, 6, 1);
+
+    setUp(() => time = DateTime(2026, 6, 1));
+
+    BackupEngine later() => BackupEngine(
+      store: rig.store,
+      media: rig.media,
+      remote: rig.remote,
+      hasher: hasher.call,
+      clock: () => time,
+    );
+
+    void nextDay() => time = time.add(const Duration(hours: 25));
+
+    Future<BackupEntry> row(String name) async =>
+        (await rig.store.entry('cam/$name'))!;
+
+    /// One file backed up, and its pass over what is known done.
+    Future<String> backedUp() async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', [1, 2, 3]);
+      await later().run();
+      expect(await rig.store.getKv(BackupEngine.recheckKey), isNotNull);
+      return (await row('a.jpg')).hash!;
+    }
+
+    test('is asked about once a day', () async {
+      await backedUp();
+      final checks = rig.remote.checks;
+      time = time.add(const Duration(hours: 23));
+      await later().run();
+      expect(rig.remote.checks, checks);
+      time = time.add(const Duration(hours: 2));
+      await later().run();
+      expect(rig.remote.checks, checks + 1);
+    });
+
+    test('is marked deleted, and back when restored', () async {
+      final hash = await backedUp();
+      final before = (await row('a.jpg')).updatedAt;
+
+      // Neither present nor deleted: left alone, not even stamped.
+      nextDay();
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.done);
+      expect((await row('a.jpg')).updatedAt, before);
+
+      rig.remote.deletedHashes.add(hash);
+      nextDay();
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.deleted);
+
+      // Still neither: stays deleted and is never sent again.
+      rig.remote.deletedHashes.clear();
+      nextDay();
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.deleted);
+
+      rig.remote.presentHashes.add(hash);
+      nextDay();
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.duplicate);
+      expect(rig.remote.creates, hasLength(1));
+    });
+
+    test('a network failure leaves the pass for the next run', () async {
+      await backedUp();
+      nextDay();
+      final last = await rig.store.getKv(BackupEngine.recheckKey);
+      rig.remote.checkFailure = const ApiFailure(ApiFailureKind.network);
+      final s = await later().run();
+      expect((s.problem, s.incomplete), (null, false));
+      expect(await rig.store.getKv(BackupEngine.recheckKey), last);
+
+      rig.remote.checkFailure = null;
+      final checks = rig.remote.checks;
+      await later().run();
+      expect(rig.remote.checks, checks + 1);
+    });
+
+    test('a revoked phone is told, and a cancelled pass waits', () async {
+      await backedUp();
+      nextDay();
+      final last = await rig.store.getKv(BackupEngine.recheckKey);
+      final checks = rig.remote.checks;
+      // The scan asks first: cancel only once the pass starts.
+      var calls = 0;
+      await later().run(isCancelled: () => ++calls > 2);
+      expect(rig.remote.checks, checks);
+      expect(await rig.store.getKv(BackupEngine.recheckKey), last);
+
+      rig.remote.checkFailure = const ApiFailure(
+        ApiFailureKind.unauthorized,
+        statusCode: 401,
+      );
+      expect((await later().run()).problem, RunProblem.revoked);
+    });
+
+    test('goes through everything, a thousand at a time', () async {
+      await rig.saveSettings(settingsFor(rig));
+      for (var i = 0; i < 2500; i++) {
+        await rig.store.put(
+          BackupEntry(
+            assetId: 'old/${'$i'.padLeft(4, '0')}',
+            bucketId: 'old',
+            bucketName: 'old',
+            title: '$i.jpg',
+            isVideo: false,
+            mtime: 1,
+            hash: 'h$i',
+            status: FileStatus.done,
+          ),
+        );
+      }
+      rig.remote.deletedHashes.addAll(['h0', 'h2499']);
+      await later().run();
+      expect(rig.remote.checks, 3);
+      expect((await rig.store.counts())[FileStatus.deleted], 2);
+    });
+
+    test('a queued file is compared again before it is sent', () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', [1]);
+      rig.media.add('cam', 'b.jpg', [2]);
+      rig.remote.createFailure = const ApiFailure(ApiFailureKind.network);
+      await later().run();
+      final waiting = await rig.store.byStatus({FileStatus.queued});
+      expect(waiting, hasLength(2));
+      rig.remote.createFailure = null;
+      rig.remote.deletedHashes.add((await row('a.jpg')).hash!);
+      rig.remote.presentHashes.add((await row('b.jpg')).hash!);
+
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.deleted);
+      expect((await row('b.jpg')).status, FileStatus.duplicate);
+      expect(rig.remote.creates, isEmpty);
+    });
+
+    test('so is a failed one', () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', [1]);
+      rig.remote.createFailure = const ApiFailure(
+        ApiFailureKind.server,
+        statusCode: 409,
+      );
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.failed);
+      rig.remote.createFailure = null;
+      rig.remote.deletedHashes.add((await row('a.jpg')).hash!);
+      await later().run();
+      expect((await row('a.jpg')).status, FileStatus.deleted);
+      expect(rig.remote.creates, isEmpty);
+    });
+
+    test('an upload in progress is resumed without asking', () async {
+      await rig.saveSettings(settingsFor(rig));
+      rig.media.add('cam', 'a.jpg', List.generate(10, (i) => i));
+      rig.remote.failPatchNumber = 2;
+      await engine().run();
+      expect((await row('a.jpg')).uploadUrl, isNotNull);
+      rig.remote.deletedHashes.add((await row('a.jpg')).hash!);
+      // No pass over the known files here.
+      await rig.store.setKv(
+        BackupEngine.recheckKey,
+        '${DateTime.now().millisecondsSinceEpoch}',
+      );
+      final checks = rig.remote.checks;
+      expect((await engine().run()).uploaded, 1);
+      expect(rig.remote.checks, checks);
+      expect(rig.remote.creates, hasLength(1));
+    });
+
+    test('a new copy of a deleted file is still checked', () async {
+      final hash = await backedUp();
+      rig.remote.deletedHashes.add(hash);
+      nextDay();
+      await later().run();
+      expect(
+        await rig.store.hasHashStored(hash, exceptAssetId: 'cam/b.jpg'),
+        isFalse,
+      );
+      rig.media.add('cam', 'b.jpg', [1, 2, 3]);
+      final checks = rig.remote.checks;
+      await later().run();
+      expect(rig.remote.checks, checks + 1);
+      expect((await row('b.jpg')).status, FileStatus.deleted);
+    });
+
+    test('pages by asset id, only rows with a hash', () async {
+      for (final (id, hash) in [('c', 'h'), ('a', 'h'), ('b', null)]) {
+        await rig.store.put(
+          BackupEntry(
+            assetId: id,
+            bucketId: 'cam',
+            bucketName: 'cam',
+            title: id,
+            isVideo: false,
+            mtime: 1,
+            hash: hash,
+            status: FileStatus.done,
+          ),
+        );
+      }
+      final first = await rig.store.hashedPage({FileStatus.done}, limit: 1);
+      expect(first.map((e) => e.assetId), ['a']);
+      final rest = await rig.store.hashedPage(
+        {FileStatus.done},
+        after: 'a',
+        limit: 10,
+      );
+      expect(rest.map((e) => e.assetId), ['c']);
+    });
+  });
 }

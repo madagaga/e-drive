@@ -1024,4 +1024,180 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get tooOldCheckAgain => 'Vérifier à nouveau';
+
+  @override
+  String get uploadsStateIdleDeleted =>
+      'Sauvegardé, sauf ce que vous avez supprimé sur l\'instance';
+
+  @override
+  String get sortOneByOne => 'Trier un par un';
+
+  @override
+  String sortPosition(int index, int total) {
+    return '$index sur $total';
+  }
+
+  @override
+  String get sortLeave => 'Quitter';
+
+  @override
+  String get sortRecent => 'Envoyer dans :';
+
+  @override
+  String get sortKeep => 'Laisser ici';
+
+  @override
+  String get sortDelete => 'Supprimer';
+
+  @override
+  String get sortAccept => 'Accepter';
+
+  @override
+  String get sortElsewhere => 'Ailleurs…';
+
+  @override
+  String get sortChooseFolder => 'Choisir un dossier';
+
+  @override
+  String get sortPrevious => 'Précédent';
+
+  @override
+  String get sortSkip => 'Passer';
+
+  @override
+  String get sortNext => 'Suivant';
+
+  @override
+  String get sortUndo => 'Annuler';
+
+  @override
+  String get sortUndoLast => 'Annuler le dernier';
+
+  @override
+  String sortSortedTo(String path) {
+    return 'Trié : $path';
+  }
+
+  @override
+  String sortMovingTo(String space) {
+    return 'Déplacement vers $space…';
+  }
+
+  @override
+  String get sortStays => 'Reste où il est';
+
+  @override
+  String get sortInTrash => 'Dans la corbeille';
+
+  @override
+  String sortFailed(String name, String error) {
+    return '« $name » : $error';
+  }
+
+  @override
+  String get sortNothing => 'Rien à ranger';
+
+  @override
+  String get sortNoSuggestion => 'Aucune suggestion';
+
+  @override
+  String get sortNewFolder => 'nouveau dossier';
+
+  @override
+  String sortDestinationIn(String path, String space) {
+    return '$path · $space';
+  }
+
+  @override
+  String sortUnit(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Dossier · $count éléments',
+      one: 'Dossier · $count élément',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sortReadOnly =>
+      'Cet espace est en lecture seule : ses fichiers ne peuvent pas être déplacés.';
+
+  @override
+  String get sortUpdateInstance =>
+      'Mettez votre instance à jour pour trier depuis le téléphone.';
+
+  @override
+  String get sortDoneTitle => 'Vous avez tout passé en revue';
+
+  @override
+  String sortCountSorted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count triés',
+      one: '$count trié',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sortCountDeleted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count supprimés',
+      one: '$count supprimé',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sortCountLeft(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count laissés ici',
+      one: '$count laissé ici',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sortCountSkipped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count passés',
+      one: '$count passé',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sortAgain => 'Revoir ceux que j\'ai passés';
+
+  @override
+  String get sortFinish => 'Retour à la liste';
+
+  @override
+  String sortReasonJournal(int count, String path) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count fichiers similaires ont été déplacés vers $path',
+      one: '$count fichier similaire a été déplacé vers $path',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sortReasonRule(String rule) {
+    return 'Règle « $rule »';
+  }
+
+  @override
+  String sortReasonFolderName(String folder) {
+    return 'Le nom du fichier correspond au dossier « $folder »';
+  }
 }
