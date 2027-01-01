@@ -252,7 +252,11 @@ func (d Deps) testBackup(w nethttp.ResponseWriter, r *nethttp.Request) {
 	if res.HostKey != nil {
 		hk = map[string]string{"type": res.HostKey.Type, "fingerprint": res.HostKey.Fingerprint, "state": string(res.HostKey.State)}
 	}
-	writeJSON(w, nethttp.StatusOK, map[string]any{"ok": res.OK, "message": res.Message, "host_key": hk})
+	params := res.Params
+	if params == nil {
+		params = map[string]any{}
+	}
+	writeJSON(w, nethttp.StatusOK, map[string]any{"ok": res.OK, "message": res.Message, "code": res.Code, "params": params, "host_key": hk})
 }
 
 func (d Deps) acceptHostKey(w nethttp.ResponseWriter, r *nethttp.Request) {

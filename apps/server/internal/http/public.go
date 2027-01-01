@@ -30,7 +30,15 @@ var pagesHTML string
 //go:embed public/public.css
 var publicCSS []byte
 
-var pageTemplates = template.Must(template.New("pages").Parse(pagesHTML))
+// pageTemplates holds the pages in each language: their texts go through the function t.
+var pageTemplates = func() map[pageLang]*template.Template {
+	out := map[pageLang]*template.Template{}
+	for _, l := range []pageLang{langEN, langFR} {
+		funcs := template.FuncMap{"t": l.text, "lang": func() string { return string(l) }}
+		out[l] = template.Must(template.New("pages").Funcs(funcs).Parse(pagesHTML))
+	}
+	return out
+}()
 
 // linkCookie carries the proof that a visitor entered the password of a link. It is scoped to /p/<token>,
 // so a cookie obtained for one link is never sent to another.
@@ -71,7 +79,7 @@ type pubPage struct {
 // render writes a page. Public pages are never cached: they follow the state of the link.
 func (d Deps) render(w nethttp.ResponseWriter, r *nethttp.Request, status int, name string, p pubPage) {
 	var buf bytes.Buffer
-	if err := pageTemplates.ExecuteTemplate(&buf, name, p); err != nil {
+	if err := pageTemplates[visitorLang(r)].ExecuteTemplate(&buf, name, p); err != nil {
 		d.Logger.ErrorContext(r.Context(), "render public page", "page", name, "err", err, "request_id", RequestID(r.Context()))
 		nethttp.Error(w, "internal error", nethttp.StatusInternalServerError)
 		return
@@ -79,13 +87,16 @@ func (d Deps) render(w nethttp.ResponseWriter, r *nethttp.Request, status int, n
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
+	h.Add("Vary", "Accept-Language")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }
 
+func visitorLang(r *nethttp.Request) pageLang { return pageLangOf(r.Header.Get("Accept-Language")) }
+
 // gone answers for every link that cannot be used, whatever the reason: one page, one status.
 func (d Deps) gone(w nethttp.ResponseWriter, r *nethttp.Request) {
-	d.render(w, r, nethttp.StatusNotFound, "gone", pubPage{Title: "Link not available"})
+	d.render(w, r, nethttp.StatusNotFound, "gone", pubPage{Title: visitorLang(r).text("Link not available")})
 }
 
 // openLink resolves the token of the request; it answers by itself (and returns false) when the link is unusable.
@@ -99,7 +110,7 @@ func (d Deps) openLink(w nethttp.ResponseWriter, r *nethttp.Request) (*links.Acc
 		return nil, false
 	}
 	d.Logger.ErrorContext(r.Context(), "open link", "err", err, "request_id", RequestID(r.Context()))
-	d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: "Error"})
+	d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: visitorLang(r).text("Error")})
 	return nil, false
 }
 
@@ -133,14 +144,6 @@ func humanSize(n int64) string {
 	exp := int(math.Log(float64(n)) / math.Log(unit))
 	exp = min(exp, 4)
 	return fmt.Sprintf("%.1f %ciB", float64(n)/math.Pow(unit, float64(exp)), "KMGT"[exp-1])
-}
-
-func quotaText(l domain.Link) string {
-	if l.MaxDownloads <= 0 || !l.AllowDownload {
-		return ""
-	}
-	left := max(l.MaxDownloads-l.Downloads, 0)
-	return fmt.Sprintf("%d of %d downloads left.", left, l.MaxDownloads)
 }
 
 // contentURL builds /p/<token>/<route>?path=<rel>&...
@@ -198,7 +201,7 @@ func (d Deps) publicPage(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	base := "/p/" + r.PathValue("token")
 	if !d.unlocked(r, a) {
-		d.render(w, r, nethttp.StatusOK, "locked", pubPage{Title: "Protected link", Base: base})
+		d.render(w, r, nethttp.StatusOK, "locked", pubPage{Title: visitorLang(r).text("Protected link"), Base: base})
 		return
 	}
 	rel := r.URL.Query().Get("path")
@@ -209,11 +212,11 @@ func (d Deps) publicPage(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	d.Links.Touch(r.Context(), a)
 	d.Audit.Record(r.Context(), d.visitor(r, a, "link.access", e.Rel, domain.ResultOK, nil))
-	allow := a.Link.AllowDownload
+	allow, lang := a.Link.AllowDownload, visitorLang(r)
 	if e.Node.Kind == domain.KindFile {
 		p := pubPage{
-			Title: e.Node.Name, Base: base, Name: e.Node.Name, Size: humanSize(e.Node.Size),
-			Modified: e.Node.Mtime.UTC().Format("2006-01-02"), Quota: quotaText(a.Link),
+			Title: e.Node.Name, Base: base, Name: e.Node.Name, Size: lang.size(e.Node.Size),
+			Modified: lang.date(e.Node.Mtime), Quota: lang.quota(a.Link),
 		}
 		if allow {
 			p.Download = contentURL(base, "content", e.Rel)
@@ -243,7 +246,7 @@ func (d Deps) publicPage(w nethttp.ResponseWriter, r *nethttp.Request) {
 		d.fail(w, r, err)
 		return
 	}
-	p := pubPage{Title: e.Node.Name, Base: base, Name: e.Node.Name, Quota: quotaText(a.Link)}
+	p := pubPage{Title: e.Node.Name, Base: base, Name: e.Node.Name, Quota: lang.quota(a.Link)}
 	p.Crumbs = []crumb{{Name: a.Node.Name, URL: base}}
 	if e.Rel != "" {
 		segs := strings.Split(e.Rel, "/")
@@ -257,8 +260,8 @@ func (d Deps) publicPage(w nethttp.ResponseWriter, r *nethttp.Request) {
 	for _, k := range kids {
 		ev := entryView{Name: k.Node.Name, IsDir: k.Node.Kind == domain.KindFolder, Open: pageURL(base, k.Rel)}
 		if !ev.IsDir {
-			ev.Size = humanSize(k.Node.Size)
-			ev.Modified = k.Node.Mtime.UTC().Format("2006-01-02")
+			ev.Size = lang.size(k.Node.Size)
+			ev.Modified = lang.date(k.Node.Mtime)
 			if allow {
 				ev.Download = contentURL(base, "content", k.Rel)
 			}
@@ -291,7 +294,7 @@ func (d Deps) publicUnlock(w nethttp.ResponseWriter, r *nethttp.Request) {
 	}
 	r.Body = nethttp.MaxBytesReader(w, r.Body, 4096)
 	if err := r.ParseForm(); err != nil {
-		d.render(w, r, nethttp.StatusBadRequest, "locked", pubPage{Title: "Protected link", Base: base, Error: "The form could not be read."})
+		d.render(w, r, nethttp.StatusBadRequest, "locked", pubPage{Title: visitorLang(r).text("Protected link"), Base: base, Error: visitorLang(r).text("The form could not be read.")})
 		return
 	}
 	err := d.Links.Unlock(r.Context(), a, d.clientIP(r), r.PostForm.Get("password"))
@@ -310,14 +313,14 @@ func (d Deps) publicUnlock(w nethttp.ResponseWriter, r *nethttp.Request) {
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		d.Audit.Record(r.Context(), d.visitor(r, a, "link.password_failure", "", domain.ResultDenied, map[string]any{"locked": true}))
 		d.render(w, r, nethttp.StatusTooManyRequests, "locked", pubPage{
-			Title: "Protected link", Base: base, Error: "Too many wrong passwords. Try again later.",
+			Title: visitorLang(r).text("Protected link"), Base: base, Error: visitorLang(r).text("Too many wrong passwords. Try again later."),
 		})
 	case errors.Is(err, links.ErrBadPassword):
 		d.Audit.Record(r.Context(), d.visitor(r, a, "link.password_failure", "", domain.ResultDenied, nil))
-		d.render(w, r, nethttp.StatusUnauthorized, "locked", pubPage{Title: "Protected link", Base: base, Error: "Wrong password."})
+		d.render(w, r, nethttp.StatusUnauthorized, "locked", pubPage{Title: visitorLang(r).text("Protected link"), Base: base, Error: visitorLang(r).text("Wrong password.")})
 	default:
 		d.Logger.ErrorContext(r.Context(), "link unlock", "err", err, "request_id", RequestID(r.Context()))
-		d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: "Error"})
+		d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: visitorLang(r).text("Error")})
 	}
 }
 
@@ -361,7 +364,7 @@ func (d Deps) publicContent(w nethttp.ResponseWriter, r *nethttp.Request) {
 			return
 		}
 		d.Logger.ErrorContext(r.Context(), "open shared file", "err", err, "request_id", RequestID(r.Context()))
-		d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: "Error"})
+		d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: visitorLang(r).text("Error")})
 		return
 	}
 	if !inline && r.Method == nethttp.MethodGet {
@@ -372,7 +375,7 @@ func (d Deps) publicContent(w nethttp.ResponseWriter, r *nethttp.Request) {
 				return
 			}
 			d.Logger.ErrorContext(r.Context(), "claim download", "err", err, "request_id", RequestID(r.Context()))
-			d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: "Error"})
+			d.render(w, r, nethttp.StatusInternalServerError, "error", pubPage{Title: visitorLang(r).text("Error")})
 			return
 		}
 		d.Audit.Record(r.Context(), d.visitor(r, a, "link.download", e.Rel, domain.ResultOK, map[string]any{"name": e.Node.Name, "size": fc.Size}))

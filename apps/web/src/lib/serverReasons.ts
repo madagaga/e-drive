@@ -44,6 +44,11 @@ export function backupRunNote(r: { error: string | null; error_code?: string | n
   return r.error_code ? translateServer(`backupNote.${r.error_code}`, r.error_params, r.error) : r.error
 }
 
+/** The outcome of the test of a backup destination. */
+export function backupTestText(r: { message: string; code?: string; params?: unknown }): string {
+  return r.code ? translateServer(`backupTest.${r.code}`, r.params, r.message) : r.message
+}
+
 /** Why a copy from another e-drive failed or partly failed ('' when there is nothing to say). */
 export function copyErrorText(j: { error?: string; error_code?: string; error_params?: CopyJob['error_params'] }): string {
   if (!j.error) return ''

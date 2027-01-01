@@ -131,7 +131,7 @@ func TestTestConnectionLocalAndSSH(t *testing.T) {
 	c := DefaultConfig()
 	c.Dest, c.Path = DestLocal, e.dest
 	res, err := e.svc.TestConnection(ctx, c)
-	if err != nil || !res.OK {
+	if err != nil || !res.OK || res.Code != "folder.ok" {
 		t.Fatalf("local = %+v %v", res, err)
 	}
 	if _, err := os.Stat(filepath.Join(e.instanceRoot(), ".edrive-write-test")); err == nil {
@@ -146,7 +146,7 @@ func TestTestConnectionLocalAndSSH(t *testing.T) {
 	c = DefaultConfig()
 	c.Dest, c.Host, c.User, c.Port, c.Path = DestSSH, host, "bk", port, "/srv/b"
 	res, err = e.svc.TestConnection(ctx, c)
-	if err != nil || res.OK || res.HostKey == nil || res.HostKey.State != HostUnknown {
+	if err != nil || res.OK || res.HostKey == nil || res.HostKey.State != HostUnknown || res.Code != "host.unknown" {
 		t.Fatalf("first test = %+v %v", res, err)
 	}
 	if err := e.svc.AcceptHostKey(ctx, host, port, res.HostKey.Fingerprint); err != nil {
@@ -155,7 +155,7 @@ func TestTestConnectionLocalAndSSH(t *testing.T) {
 	e.run.fail = nil
 	// the fake ssh answers nothing: the remote check must report that rsync was not confirmed
 	res, err = e.svc.TestConnection(ctx, c)
-	if err != nil || res.OK || res.HostKey == nil || res.HostKey.State != HostTrusted {
+	if err != nil || res.OK || res.HostKey == nil || res.HostKey.State != HostTrusted || res.Code != "remote.rsync.missing" {
 		t.Fatalf("second test = %+v %v", res, err)
 	}
 	var ssh []string
