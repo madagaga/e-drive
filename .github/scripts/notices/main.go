@@ -582,12 +582,12 @@ func render(goComps, webComps, sysComps []component) string {
 		"Development tools (Vite, Vitest, TypeScript...) are not shipped.", webComps)
 
 	w("## Docker image packages\n\n")
-	w("The official image (`deploy/app/Dockerfile`, Alpine 3.20) installs the packages below. They are **separate programs**\n")
+	w("The official image (`deploy/app/Dockerfile`, Alpine Linux) installs the packages below. They are **separate programs**\n")
 	w("(`vipsthumbnail`, `ffmpeg`, `pdftotext`, `rsync`, `ssh`...) that e-drive starts as child processes and talks to through\n")
 	w("command-line arguments and pipes: they are not linked into the `edrive` binary, which is also published on its own. Shipping\n")
 	w("them next to it in one image is mere aggregation and does not extend their licences (GPL or LGPL included) to e-drive.\n")
 	w("The corresponding sources of each package are those of the Alpine Linux package (<https://pkgs.alpinelinux.org>) and of the\n")
-	w("upstream project listed here. Versions follow the Alpine 3.20 repository and are not repeated.\n\n")
+	w("upstream project listed here. Versions follow the Alpine repository and are not repeated.\n\n")
 	var copyleft []string
 	for _, c := range sysComps {
 		if strings.Contains(c.License, "GPL") {

@@ -17,12 +17,12 @@ HOST_ROOT="${HOST_ROOT:-$(pwd -W 2>/dev/null || pwd)}"   # the repository path a
 
 BUN_IMAGE=oven/bun:1-alpine        # as in deploy/app/Dockerfile
 GO_IMAGE=golang:1.26-alpine        # as in deploy/app/Dockerfile
-ALPINE_IMAGE=alpine:3.20           # as in deploy/app/Dockerfile
+ALPINE_IMAGE="$(sed -n 's/^FROM \(alpine:[0-9.]*\)$/\1/p' deploy/app/Dockerfile)"
 
 # The packages installed by the Dockerfile (single source of truth).
 PACKAGES="$(sed -n 's/^.*apk add --no-cache \([^\\&]*\).*$/\1/p' deploy/app/Dockerfile | head -1)"
-if [ -z "$PACKAGES" ]; then
-  echo "cannot find the 'apk add' line of deploy/app/Dockerfile" >&2
+if [ -z "$PACKAGES" ] || [ -z "$ALPINE_IMAGE" ]; then
+  echo "cannot find the 'FROM alpine' or the 'apk add' line of deploy/app/Dockerfile" >&2
   exit 1
 fi
 

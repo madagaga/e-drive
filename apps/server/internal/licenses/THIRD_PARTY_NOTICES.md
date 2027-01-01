@@ -87,32 +87,34 @@ Production dependencies of `apps/web` (the full closure of `dependencies`), bund
 
 ## Docker image packages
 
-The official image (`deploy/app/Dockerfile`, Alpine 3.20) installs the packages below. They are **separate programs**
+The official image (`deploy/app/Dockerfile`, Alpine Linux) installs the packages below. They are **separate programs**
 (`vipsthumbnail`, `ffmpeg`, `pdftotext`, `rsync`, `ssh`...) that e-drive starts as child processes and talks to through
 command-line arguments and pipes: they are not linked into the `edrive` binary, which is also published on its own. Shipping
 them next to it in one image is mere aggregation and does not extend their licences (GPL or LGPL included) to e-drive.
 The corresponding sources of each package are those of the Alpine Linux package (<https://pkgs.alpinelinux.org>) and of the
-upstream project listed here. Versions follow the Alpine 3.20 repository and are not repeated.
+upstream project listed here. Versions follow the Alpine repository and are not repeated.
 
-73 packages carry a GPL-family licence (GPL, LGPL or AGPL): alpine-baselayout, alpine-baselayout-data, alsa-lib, apk-tools, busybox, busybox-binsh, cairo, cairo-gobject, dbus-libs, ffmpeg, ffmpeg-libavcodec, ffmpeg-libavdevice, ffmpeg-libavfilter, ffmpeg-libavformat, ffmpeg-libavutil, ffmpeg-libpostproc, ffmpeg-libswresample, ffmpeg-libswscale, fftw-double-libs, freetype, fribidi, gdk-pixbuf, glib, graphite2, hwdata-pci, lame-libs, libacl, libasyncns, libblkid, libbluray, libde265, libexif, libflac, libgcc, libgomp, libheif, libidn2, libimagequant, libintl, libltdl, libmount, libplacebo, libpulse, librsvg, libsndfile, libssh, libstdc++, libunistring, lz4-libs, mbedtls, mpg123-libs, musl-utils, numactl, pango, poppler, poppler-utils, rsync, scanelf, shared-mime-info, soxr, ssl_client, tdb-libs, v4l-utils-libs, vidstab, vips, vips-heif, vips-jxl, vips-tools, x264-libs, x265-libs, xvidcore, xz-libs, zstd-libs.
+93 packages carry a GPL-family licence (GPL, LGPL or AGPL): acl-libs, alpine-baselayout, alpine-baselayout-data, alsa-lib, apk-tools, bubblewrap, busybox, busybox-binsh, cairo, dbus-libs, ffmpeg, ffmpeg-libavcodec, ffmpeg-libavdevice, ffmpeg-libavfilter, ffmpeg-libavformat, ffmpeg-libavutil, ffmpeg-libswresample, ffmpeg-libswscale, fftw-double-libs, freetype, fribidi, gdk-pixbuf, glib, glslang-libs, glycin-image-rs, glycin-svg, graphite2, hwdata-pci, lame-libs, libapk, libasyncns, libblkid, libbluray, libcap2, libde265, libdvdcss, libdvdnav, libdvdread, libexif, libflac, libgcc, libglycin, libgomp, libheif, libheif-aom, libheif-dav1d, libheif-ffmpeg, libheif-jpeg, libheif-libde265, libheif-openjpeg, libheif-rav1e, libheif-svtenc, libheif-x264, libheif-x265, libidn2, libimagequant, libintl, libltdl, libmount, libplacebo, libpulse, librsvg, libseccomp, libsndfile, libssh, libstdc++, libudfread, libunistring, lz4-libs, mbedtls3, mpg123-libs, musl-utils, numactl, pango, poppler, poppler-utils, rsync, scanelf, shared-mime-info, soxr, ssl_client, tdb-libs, v4l-utils-libs, vidstab, vips, vips-heif, vips-jxl, vips-tools, x264-libs, x265-libs, xvidcore, xz-libs, zstd-libs.
 
 | Package | Licence | URL |
 |---|---|---|
-| alpine-baselayout | GPL-2.0-only | https://git.alpinelinux.org/cgit/aports/tree/main/alpine-baselayout |
-| alpine-baselayout-data | GPL-2.0-only | https://git.alpinelinux.org/cgit/aports/tree/main/alpine-baselayout |
+| acl-libs | LGPL-2.1-or-later AND GPL-2.0-or-later | https://savannah.nongnu.org/projects/acl |
+| alpine-baselayout | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout |
+| alpine-baselayout-data | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout |
 | alpine-keys | MIT | https://alpinelinux.org |
+| alpine-release | MIT | https://alpinelinux.org |
 | alsa-lib | LGPL-2.1-or-later | https://alsa-project.org/ |
 | aom-libs | BSD-2-Clause AND custom | https://aomedia.org/ |
 | apk-tools | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/apk-tools |
 | brotli-libs | MIT | https://github.com/google/brotli |
+| bubblewrap | LGPL-2.1-or-later | https://github.com/containers/bubblewrap |
 | busybox | GPL-2.0-only | https://busybox.net/ |
 | busybox-binsh | GPL-2.0-only | https://busybox.net/ |
 | c-ares | MIT | https://c-ares.org/ |
 | ca-certificates | MPL-2.0 AND MIT | https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/ |
 | ca-certificates-bundle | MPL-2.0 AND MIT | https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/ |
 | cairo | LGPL-2.1-or-later OR MPL-1.1 | https://cairographics.org/ |
-| cairo-gobject | LGPL-2.1-or-later OR MPL-1.1 | https://cairographics.org/ |
-| cfitsio | NASA-1.3 | https://heasarc.gsfc.nasa.gov/fitsio/ |
+| cfitsio | CFITSIO | https://heasarc.gsfc.nasa.gov/fitsio/ |
 | cgif | MIT | https://github.com/dloebl/cgif |
 | cjson | MIT | https://github.com/DaveGamble/cJSON |
 | dbus-libs | AFL-2.1 OR GPL-2.0-or-later | https://www.freedesktop.org/Software/dbus |
@@ -122,37 +124,44 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | ffmpeg-libavfilter | GPL-2.0-or-later AND LGPL-2.1-or-later | https://ffmpeg.org/ |
 | ffmpeg-libavformat | GPL-2.0-or-later AND LGPL-2.1-or-later | https://ffmpeg.org/ |
 | ffmpeg-libavutil | GPL-2.0-or-later AND LGPL-2.1-or-later | https://ffmpeg.org/ |
-| ffmpeg-libpostproc | GPL-2.0-or-later AND LGPL-2.1-or-later | https://ffmpeg.org/ |
 | ffmpeg-libswresample | GPL-2.0-or-later AND LGPL-2.1-or-later | https://ffmpeg.org/ |
 | ffmpeg-libswscale | GPL-2.0-or-later AND LGPL-2.1-or-later | https://ffmpeg.org/ |
 | fftw-double-libs | GPL-2.0-or-later | http://www.fftw.org/ |
 | fontconfig | MIT | https://www.freedesktop.org/wiki/Software/fontconfig |
 | freetype | FTL OR GPL-2.0-or-later | https://www.freetype.org/ |
 | fribidi | LGPL-2.1-or-later | https://github.com/fribidi/fribidi |
-| gdk-pixbuf | LGPL-2.1-or-later | https://wiki.gnome.org/Projects/GdkPixbuf |
-| giflib | MIT | https://sourceforge.net/projects/giflib/ |
+| gdk-pixbuf | LGPL-2.1-or-later | https://gitlab.gnome.org/GNOME/gdk-pixbuf |
 | glib | LGPL-2.1-or-later | https://developer.gnome.org/glib/ |
-| glslang-libs | BSD-3-Clause | https://github.com/KhronosGroup/glslang |
+| glslang-libs | BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 AND GPL-3.0-or-later | https://github.com/KhronosGroup/glslang |
+| glycin-image-rs | MPL-2.0 OR LGPL-2.0-or-later | https://gitlab.gnome.org/GNOME/glycin |
+| glycin-svg | MPL-2.0 OR LGPL-2.0-or-later | https://gitlab.gnome.org/GNOME/glycin |
 | graphite2 | LGPL-2.1-or-later OR MPL-1.1 | https://graphite.sil.org/ |
 | harfbuzz | MIT | https://harfbuzz.github.io/ |
 | hwdata-pci | GPL-2.0-or-later OR XFree86-1.1 | https://github.com/vcrhonek/hwdata |
 | imath | BSD-3-Clause | https://github.com/AcademySoftwareFoundation/Imath |
+| json-c | MIT | https://github.com/json-c/json-c/wiki |
 | lame-libs | LGPL-2.0-or-later | https://lame.sourceforge.net/ |
 | lcms2 | MIT | https://www.littlecms.com |
-| libSvtAv1Enc | BSD-3-Clause-Clear | https://gitlab.com/AOMediaCodec/SVT-AV1 |
-| libacl | LGPL-2.1-or-later AND GPL-2.0-or-later | https://savannah.nongnu.org/projects/acl |
+| libSvtAv1Enc | BSD-3-Clause-Clear | https://github.com/AOMediaCodec/SVT-AV1 |
+| libapk | GPL-2.0-only | https://gitlab.alpinelinux.org/alpine/apk-tools |
+| libarchive | BSD-2-Clause AND BSD-3-Clause AND Public-Domain | https://libarchive.org/ |
 | libass | ISC | https://github.com/libass/libass |
-| libasyncns | LGPL-2.0-or-later | http://0pointer.de/lennart/projects/libasyncns/ |
+| libasyncns | LGPL-2.0-or-later | https://0pointer.de/lennart/projects/libasyncns/ |
 | libblkid | LGPL-2.1-or-later | https://git.kernel.org/cgit/utils/util-linux/util-linux.git |
 | libbluray | LGPL-2.1-or-later | https://www.videolan.org/developers/libbluray.html |
 | libbsd | BSD-3-Clause | https://libbsd.freedesktop.org/ |
 | libbz2 | bzip2-1.0.6 | https://sourceware.org/bzip2/ |
+| libcap2 | BSD-3-Clause OR GPL-2.0-only | https://sites.google.com/site/fullycapable/ |
 | libcrypto3 | Apache-2.0 | https://www.openssl.org/ |
 | libcurl | curl | https://curl.se/ |
 | libdav1d | BSD-2-Clause | https://code.videolan.org/videolan/dav1d |
 | libde265 | LGPL-3.0-or-later | https://github.com/strukturag/libde265 |
+| libdeflate | MIT | https://github.com/ebiggers/libdeflate |
 | libdovi | MIT | https://github.com/quietvoid/dovi_tool |
 | libdrm | MIT | https://gitlab.freedesktop.org/mesa/drm |
+| libdvdcss | GPL-2.0-or-later | http://www.videolan.org/developers/libdvdcss.html |
+| libdvdnav | GPL-2.0-or-later | http://dvdnav.mplayerhq.hu/ |
+| libdvdread | GPL-2.0-or-later | http://dvdnav.mplayerhq.hu/ |
 | libeconf | MIT | https://github.com/openSUSE/libeconf |
 | libedit | BSD-3-Clause | https://www.thrysoee.dk/editline |
 | libexif | LGPL-2.0-or-later | https://sourceforge.net/projects/libexif/ |
@@ -160,15 +169,26 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | libffi | MIT | https://sourceware.org/libffi/ |
 | libflac | BSD-3-Clause AND GPL-2.0-or-later | https://xiph.org/flac/ |
 | libgcc | GPL-2.0-or-later AND LGPL-2.1-or-later | https://gcc.gnu.org |
+| libglycin | MPL-2.0 OR LGPL-2.0-or-later | https://gitlab.gnome.org/GNOME/glycin |
 | libgomp | GPL-2.0-or-later AND LGPL-2.1-or-later | https://gcc.gnu.org |
 | libheif | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-aom | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-dav1d | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-ffmpeg | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-jpeg | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-libde265 | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-openjpeg | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-rav1e | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-svtenc | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-x264 | LGPL-3.0-or-later | https://www.libde265.org/ |
+| libheif-x265 | LGPL-3.0-or-later | https://www.libde265.org/ |
 | libhwy | Apache-2.0 | https://github.com/google/highway |
 | libidn2 | GPL-2.0-or-later OR LGPL-3.0-or-later | https://www.gnu.org/software/libidn#libidn2 |
 | libimagequant | GPL-3.0-or-later | https://pngquant.org/lib/ |
 | libintl | LGPL-2.1-or-later | https://www.gnu.org/software/gettext/gettext.html |
 | libjpeg-turbo | BSD-3-Clause AND IJG AND Zlib | https://libjpeg-turbo.org/ |
 | libjxl | Apache-2.0 | https://jpeg.org/jpegxl/ |
-| libltdl | LGPL-2.0-or-later AND GPL-2.0-or-later | https://www.gnu.org/software/libtool |
+| libltdl | LGPL-2.0-or-later AND GPL-2.0-or-later | https://www.gnu.org/software/libtool/ |
 | libmd | BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain | https://www.hadrons.org/software/libmd/ |
 | libmount | LGPL-2.1-or-later | https://git.kernel.org/cgit/utils/util-linux/util-linux.git |
 | libncursesw | X11 | https://invisible-island.net/ncurses/ |
@@ -180,21 +200,23 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | libpsl | MIT | https://rockdaboot.github.io/libpsl |
 | libpulse | LGPL-2.1-or-later | https://www.freedesktop.org/wiki/Software/PulseAudio/ |
 | librist | BSD-2-Clause | https://www.rist.tv/ |
-| librsvg | LGPL-2.1-or-later | https://wiki.gnome.org/Projects/LibRsvg |
+| librsvg | LGPL-2.1-or-later | https://gitlab.gnome.org/GNOME/librsvg |
+| libseccomp | LGPL-2.1-or-later | https://github.com/seccomp/libseccomp |
 | libsharpyuv | BSD-3-Clause | https://developers.google.com/speed/webp |
 | libsndfile | LGPL-2.1-or-later | https://libsndfile.github.io/libsndfile/ |
 | libsodium | ISC | https://github.com/jedisct1/libsodium |
-| libspng | BSD-2-Clause | https://github.com/randy408/libspng |
 | libsrt | MPL-2.0 | https://www.srtalliance.org/ |
 | libssh | LGPL-2.1-or-later BSD-2-Clause | https://www.libssh.org/ |
 | libssl3 | Apache-2.0 | https://www.openssl.org/ |
 | libstdc++ | GPL-2.0-or-later AND LGPL-2.1-or-later | https://gcc.gnu.org |
 | libtheora | BSD-3-Clause | https://www.xiph.org |
+| libudfread | LGPL-2.1-or-later | https://code.videolan.org/videolan/libudfread |
 | libunibreak | Zlib | https://github.com/adah1972/libunibreak |
 | libunistring | GPL-2.0-or-later OR LGPL-3.0-or-later | https://www.gnu.org/software/libunistring/ |
 | libva | MIT | https://01.org/linuxmedia |
 | libvdpau | MIT | https://gitlab.freedesktop.org/vdpau/libvdpau |
 | libvorbis | BSD-3-Clause | https://xiph.org/vorbis |
+| libvpl | MIT | https://github.com/intel/libvpl |
 | libvpx | BSD-3-Clause | https://www.webmproject.org/ |
 | libwebp | BSD-3-Clause | https://developers.google.com/speed/webp |
 | libwebpdemux | BSD-3-Clause | https://developers.google.com/speed/webp |
@@ -211,9 +233,9 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | libxxhash | BSD-2-Clause | https://cyan4973.github.io/xxHash/ |
 | libzmq | MPL-2.0 | https://zeromq.org/ |
 | lilv-libs | ISC | https://drobilla.net/software/lilv |
-| lz4-libs | BSD-2-Clause AND GPL-2.0-only | https://github.com/lz4/lz4 |
-| mbedtls | Apache-2.0 OR GPL-2.0-or-later | https://www.trustedfirmware.org/projects/mbed-tls/ |
-| mpg123-libs | LGPL-2.1-only | https://www.mpg123.org |
+| lz4-libs | BSD-2-Clause AND GPL-2.0-or-later | https://github.com/lz4/lz4 |
+| mbedtls3 | Apache-2.0 OR GPL-2.0-or-later | https://www.trustedfirmware.org/projects/mbed-tls/ |
+| mpg123-libs | LGPL-2.1-only | https://www.mpg123.org/ |
 | musl | MIT | https://musl.libc.org/ |
 | musl-utils | MIT AND BSD-2-Clause AND GPL-2.0-or-later | https://musl.libc.org/ |
 | ncurses-terminfo-base | X11 | https://invisible-island.net/ncurses/ |
@@ -221,10 +243,10 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | nspr | MPL-2.0 | https://www.mozilla.org/projects/nspr/ |
 | nss | MPL-2.0 | https://developer.mozilla.org/docs/Mozilla/Projects/NSS |
 | numactl | LGPL-2.1-only | https://github.com/numactl/numactl |
-| onevpl-libs | MIT | https://github.com/oneapi-src/oneVPL |
 | openexr-libiex | BSD-3-Clause | https://www.openexr.com/ |
 | openexr-libilmthread | BSD-3-Clause | https://www.openexr.com/ |
 | openexr-libopenexr | BSD-3-Clause | https://www.openexr.com/ |
+| openexr-libopenexrcore | BSD-3-Clause | https://www.openexr.com/ |
 | openjpeg | BSD-2-Clause | https://www.openjpeg.org/ |
 | openssh-client-common | SSH-OpenSSH | https://www.openssh.com/portable.html |
 | openssh-client-default | SSH-OpenSSH | https://www.openssh.com/portable.html |
@@ -234,17 +256,17 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | pango | LGPL-2.1-or-later | https://www.pango.org/ |
 | pcre2 | BSD-3-Clause | https://pcre.org/ |
 | pixman | MIT | https://gitlab.freedesktop.org/pixman |
-| pkgconf | ISC | https://gitea.treehouse.systems/ariadne/pkgconf |
+| pkgconf | ISC | https://github.com/pkgconf/pkgconf |
 | poppler | GPL-2.0-or-later | https://poppler.freedesktop.org/ |
 | poppler-utils | GPL-2.0-or-later | https://poppler.freedesktop.org/ |
 | popt | MIT | https://github.com/rpm-software-management/popt |
 | rav1e-libs | BSD-2-Clause custom | https://github.com/xiph/rav1e |
 | rsync | GPL-3.0-or-later | https://rsync.samba.org/ |
 | scanelf | GPL-2.0-only | https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities |
-| sdl2 | Zlib | https://www.libsdl.org |
 | serd-libs | ISC | https://drobilla.net/software/serd |
 | shaderc | Apache-2.0 | https://github.com/google/shaderc |
-| shared-mime-info | GPL-2.0-or-later | https://freedesktop.org/Software/shared-mime-info |
+| shared-mime-info | GPL-2.0-or-later | https://www.freedesktop.org/Software/shared-mime-info |
+| sndio-libs | ISC | https://sndio.org/ |
 | sord-libs | ISC | https://drobilla.net/software/sord |
 | soxr | LGPL-2.1-or-later | https://sourceforge.net/projects/soxr/ |
 | speexdsp | BSD-3-Clause | https://www.speex.org/ |
@@ -258,10 +280,10 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | tzdata | Public-Domain | https://www.iana.org/time-zones |
 | v4l-utils-libs | LGPL-2.0-or-later | https://linuxtv.org/ |
 | vidstab | GPL-2.0-or-later | http://public.hronopik.de/vid.stab/ |
-| vips | LGPL-2.1-or-later | https://libvips.github.io/libvips/ |
-| vips-heif | LGPL-2.1-or-later | https://libvips.github.io/libvips/ |
-| vips-jxl | LGPL-2.1-or-later | https://libvips.github.io/libvips/ |
-| vips-tools | LGPL-2.1-or-later | https://libvips.github.io/libvips/ |
+| vips | LGPL-2.1-or-later | https://www.libvips.org/ |
+| vips-heif | LGPL-2.1-or-later | https://www.libvips.org/ |
+| vips-jxl | LGPL-2.1-or-later | https://www.libvips.org/ |
+| vips-tools | LGPL-2.1-or-later | https://www.libvips.org/ |
 | vulkan-loader | Apache-2.0 | https://www.khronos.org/vulkan |
 | wayland-libs-client | MIT | https://wayland.freedesktop.org |
 | x264-libs | GPL-2.0-or-later | https://www.videolan.org/developers/x264.html |
@@ -269,9 +291,9 @@ upstream project listed here. Versions follow the Alpine 3.20 repository and are
 | xvidcore | GPL-2.0-or-later | https://www.xvid.com/ |
 | xz-libs | GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later | https://tukaani.org/xz/ |
 | zimg | WTFPL | https://github.com/sekrit-twc/zimg |
-| zix-libs | ISC | http://drobilla.net/category/zix/ |
+| zix-libs | ISC | http://drobilla.net/category/zix |
 | zlib | Zlib | https://zlib.net/ |
-| zstd-libs | BSD-3-Clause OR GPL-2.0-or-later | https://www.zstd.net/ |
+| zstd-libs | BSD-3-Clause OR GPL-2.0-or-later | https://facebook.github.io/zstd/ |
 
 ## Licence texts
 
