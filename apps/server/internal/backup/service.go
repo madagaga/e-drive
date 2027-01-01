@@ -532,8 +532,29 @@ func (s *Service) destination(ctx context.Context, cfg Config) (destination, err
 type TestResult struct {
 	OK      bool
 	Message string
+	// Code and Params let a client translate Message.
+	Code   string
+	Params map[string]any
 	// HostKey is set for SSH when the host answered: the owner must accept an unknown key explicitly.
 	HostKey *HostKey
+}
+
+// testError is a failure of Dest.Check that has a text of its own.
+type testError struct {
+	code string
+	err  error
+}
+
+func (e *testError) Error() string { return e.err.Error() }
+func (e *testError) Unwrap() error { return e.err }
+
+// testFailed is the result of a check that failed.
+func testFailed(code string, err error) TestResult {
+	var te *testError
+	if errors.As(err, &te) {
+		code = te.code
+	}
+	return TestResult{Message: err.Error(), Code: code, Params: map[string]any{"error": err.Error()}}
 }
 
 // TestConnection checks a destination (not necessarily the saved one): a local folder is created and written to;
@@ -551,7 +572,7 @@ func (s *Service) TestConnection(ctx context.Context, cfg Config) (TestResult, e
 		tools[t.Name] = t.Found
 	}
 	if !tools["rsync"] {
-		return TestResult{Message: "rsync is not installed on this machine."}, nil
+		return TestResult{Code: "rsync.missing", Message: "rsync is not installed on this machine."}, nil
 	}
 	if cfg.Dest == DestLocal {
 		d, err := s.destination(ctx, cfg)
@@ -559,34 +580,36 @@ func (s *Service) TestConnection(ctx context.Context, cfg Config) (TestResult, e
 			return TestResult{}, err
 		}
 		if err := d.Check(ctx); err != nil {
-			return TestResult{Message: err.Error()}, nil
+			return testFailed("folder.failed", err), nil
 		}
-		return TestResult{OK: true, Message: "The folder can be written to."}, nil
+		return TestResult{OK: true, Code: "folder.ok", Message: "The folder can be written to."}, nil
 	}
 	if !tools["ssh"] {
-		return TestResult{Message: "ssh is not installed on this machine."}, nil
+		return TestResult{Code: "ssh.missing", Message: "ssh is not installed on this machine."}, nil
 	}
 	if _, err := s.EnsureKey(ctx); err != nil {
 		return TestResult{}, err
 	}
 	hk, err := s.ScanHostKey(ctx, cfg.Host, cfg.Port)
 	if err != nil {
-		return TestResult{Message: err.Error()}, nil
+		return testFailed("host.unreachable", err), nil
 	}
 	switch hk.State {
 	case HostUnknown:
-		return TestResult{HostKey: &hk, Message: "Check that this fingerprint is the one of your machine, then accept it."}, nil
+		return TestResult{HostKey: &hk, Code: "host.unknown", Message: "Check that this fingerprint is the one of your machine, then accept it."}, nil
 	case HostChanged:
-		return TestResult{HostKey: &hk, Message: "The key of this host is not the one you accepted before. Someone may be intercepting the connection, or the host was reinstalled: accept the new fingerprint only if you expect it."}, nil
+		return TestResult{HostKey: &hk, Code: "host.changed", Message: "The key of this host is not the one you accepted before. Someone may be intercepting the connection, or the host was reinstalled: accept the new fingerprint only if you expect it."}, nil
 	}
 	d, err := s.destination(ctx, cfg)
 	if err != nil {
 		return TestResult{}, err
 	}
 	if err := d.Check(ctx); err != nil {
-		return TestResult{HostKey: &hk, Message: err.Error()}, nil
+		res := testFailed("ssh.failed", err)
+		res.HostKey = &hk
+		return res, nil
 	}
-	return TestResult{OK: true, HostKey: &hk, Message: "Connected. The folder can be written to."}, nil
+	return TestResult{OK: true, HostKey: &hk, Code: "ssh.ok", Message: "Connected. The folder can be written to."}, nil
 }
 
 // lastRunFailed reports whether the latest recorded run of a kind ended in an error.

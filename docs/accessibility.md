@@ -71,7 +71,7 @@ When adding a screen, add it to `a11y.test.ts`; when adding a colour pair, add i
 - The 6-digit code field is six inputs; a screen reader announces "Digit 1" to "Digit 6" inside a labelled group. Paste
   fills all of them.
 - Server-rendered public link pages (`/p/`) are Go templates and are not covered by these tests.
-- Text sent by the server (notification bodies, API errors) is not translated and may be in English in the French UI.
+- The details of a technical error (an operating system or SSH message) come from the server in English.
 
 ## Testing by hand
 

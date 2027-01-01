@@ -309,7 +309,7 @@ func (d sshDest) Check(ctx context.Context) error {
 		return err
 	}
 	if !strings.Contains(out, "edrive-ok") {
-		return errors.New("rsync is not installed on the remote machine")
+		return &testError{"remote.rsync.missing", errors.New("rsync is not installed on the remote machine")}
 	}
 	return nil
 }

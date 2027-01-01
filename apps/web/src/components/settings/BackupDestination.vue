@@ -21,6 +21,7 @@ import {
   sameConfig,
   validateBackupConfig,
 } from '../../lib/backup'
+import { backupTestText } from '../../lib/serverReasons'
 import Icon from '../Icon.vue'
 import SettingsCard from './SettingsCard.vue'
 
@@ -252,7 +253,7 @@ async function accept(): Promise<void> {
       <div v-if="testResult" class="result" :class="testResult.ok ? 'ok' : 'bad'" role="status">
         <Icon :name="testResult.ok ? 'check' : 'alert'" :size="16" />
         <div>
-          <p>{{ testResult.message }}</p>
+          <p>{{ backupTestText(testResult) }}</p>
           <template v-if="hostKey && hostKey.state !== 'trusted'">
             <dl class="fp">
               <dt>{{ t('destination.fingerprint') }}</dt>

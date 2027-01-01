@@ -3,7 +3,7 @@ import { defineMessages, type Params } from '.'
 // Texts that the server produces: notifications ("notif.<code>.title" / ".body"), instance alerts ("alert.<code>"),
 // notes and reasons of an import report ("importNote.<code>", "importSkip.<code>", "importFailure.<code>", "importReason.<code>"), why an inbox
 // destination or a duplicate to keep is suggested ("inboxReason.<code>", "dupReason.<code>"), backup and copy notes
-// ("backupNote.<code>", "copyError.<code>"), API errors ("apiError.<code>") and
+// ("backupNote.<code>", "backupTest.<code>", "copyError.<code>"), API errors ("apiError.<code>") and
 // the helper programs ("tool.<name>.enables"). The server sends a stable `code` and `params` beside its English text;
 // `translateServer` uses the entry when it exists and the parameters are all there, else the English text of the
 // server (an older client, a newer server, a notification recorded before codes existed).
@@ -131,6 +131,19 @@ const en = {
   'backupNote.canceled': 'Canceled',
   'backupNote.warnings': 'Warnings: {details}',
   'backupNote.skipped': 'Skipped: {details}',
+
+  // The outcome of the test of a backup destination
+  'backupTest.rsync.missing': 'rsync is not installed on this machine.',
+  'backupTest.ssh.missing': 'ssh is not installed on this machine.',
+  'backupTest.folder.ok': 'The folder can be written to.',
+  'backupTest.folder.failed': 'This folder cannot be used: {error}',
+  'backupTest.host.unreachable': 'The machine cannot be reached: {error}',
+  'backupTest.host.unknown': 'Check that this fingerprint is the one of your machine, then accept it.',
+  'backupTest.host.changed':
+    'The key of this host is not the one you accepted before. Someone may be intercepting the connection, or the host was reinstalled: accept the new fingerprint only if you expect it.',
+  'backupTest.ssh.ok': 'Connected. The folder can be written to.',
+  'backupTest.ssh.failed': 'The machine answers but the backup cannot use it: {error}',
+  'backupTest.remote.rsync.missing': 'rsync is not installed on the remote machine.',
 
   // Why a copy from another e-drive failed
   'copyError.copy.interrupted': 'Interrupted by a restart and could not be resumed: {error}',
@@ -265,6 +278,18 @@ const fr: { [K in keyof typeof en]: string | { other: string; one?: string } } =
   'backupNote.canceled': 'Annulée',
   'backupNote.warnings': 'Avertissements : {details}',
   'backupNote.skipped': 'Ignorés : {details}',
+
+  'backupTest.rsync.missing': 'rsync n’est pas installé sur cette machine.',
+  'backupTest.ssh.missing': 'ssh n’est pas installé sur cette machine.',
+  'backupTest.folder.ok': 'Le dossier est accessible en écriture.',
+  'backupTest.folder.failed': 'Ce dossier ne peut pas être utilisé : {error}',
+  'backupTest.host.unreachable': 'La machine est injoignable : {error}',
+  'backupTest.host.unknown': 'Vérifiez que cette empreinte est bien celle de votre machine, puis acceptez-la.',
+  'backupTest.host.changed':
+    'La clé de cette machine n’est pas celle que vous aviez acceptée. Quelqu’un intercepte peut-être la connexion, ou la machine a été réinstallée : n’acceptez la nouvelle empreinte que si vous vous y attendez.',
+  'backupTest.ssh.ok': 'Connecté. Le dossier est accessible en écriture.',
+  'backupTest.ssh.failed': 'La machine répond, mais la sauvegarde ne peut pas l’utiliser : {error}',
+  'backupTest.remote.rsync.missing': 'rsync n’est pas installé sur la machine distante.',
 
   'copyError.copy.interrupted': 'Interrompue par un redémarrage et impossible à reprendre : {error}',
   'copyError.copy.someFailed': { one: '{count} fichier n’a pas pu être copié.', other: '{count} fichiers n’ont pas pu être copiés.' },

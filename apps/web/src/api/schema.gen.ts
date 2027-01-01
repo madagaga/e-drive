@@ -10410,7 +10410,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         ok: boolean;
+                        /** @description English text, for a client that does not know the `code`. */
                         message: string;
+                        /** @description Stable identifier of the message ("folder.ok", "host.unknown", "ssh.failed", ...). */
+                        code: string;
+                        params: components["schemas"]["MessageParams"];
                         host_key: components["schemas"]["BackupHostKey"] | null;
                     };
                 };

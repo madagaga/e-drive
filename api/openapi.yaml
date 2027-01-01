@@ -4417,12 +4417,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ok, message, host_key]
+                required: [ok, message, code, params, host_key]
                 properties:
                   ok:
                     type: boolean
                   message:
                     type: string
+                    description: English text, for a client that does not know the `code`.
+                  code:
+                    type: string
+                    description: Stable identifier of the message ("folder.ok", "host.unknown", "ssh.failed", ...).
+                  params:
+                    $ref: "#/components/schemas/MessageParams"
                   host_key:
                     oneOf:
                       - $ref: "#/components/schemas/BackupHostKey"

@@ -37,6 +37,9 @@ export type BackupHostKey = Schemas['BackupHostKey']
 export interface BackupTestResult {
   ok: boolean
   message: string
+  /** Absent from an older server. */
+  code?: string
+  params?: unknown
   host_key: BackupHostKey | null
 }
 
