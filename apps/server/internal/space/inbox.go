@@ -567,6 +567,16 @@ func (s *Service) DismissInbox(ctx context.Context, id, nodeUUID string) error {
 	return ns.UpdateInboxItem(ctx, domain.InboxItem{NodeUUID: nodeUUID, Status: domain.InboxDismissed, DecidedAt: &now})
 }
 
+// TrashInbox moves an entry of the receiving folder to the trash, from where it can be restored. It is Trash for the
+// entries of the inbox only: what a paired phone may delete.
+func (s *Service) TrashInbox(ctx context.Context, id, nodeUUID string) (domain.TrashItem, error) {
+	e, err := s.undecided(ctx, id, nodeUUID)
+	if err != nil {
+		return domain.TrashItem{}, err
+	}
+	return s.Trash(ctx, id, e.path)
+}
+
 // UndoInbox reverts a decision: an accepted file is moved back to the folder it came from (a taken name gets a
 // suffix) and a dismissed one returns to the inbox; both become pending again. domain.ErrConflict for a pending
 // entry. An entry accepted to another space cannot be undone (it is no longer in this space).

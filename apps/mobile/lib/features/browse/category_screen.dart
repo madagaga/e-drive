@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/library/loaders.dart';
 import '../../core/library/models.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../theme/tokens.dart';
+import '../inbox/sort_screen.dart';
 import 'search_screen.dart';
 import 'services.dart';
 import 'timeline_view.dart';
@@ -43,6 +45,9 @@ class _CategoryScreenState extends State<CategoryScreen> {
   final Map<String, PagedItems> _pages = {};
   List<SpaceInfo> _spaces = const [];
   bool _inbox = false;
+
+  /// Entries waiting in "To sort".
+  int _pending = 0;
   String _selected = 'all';
   late bool _grid =
       widget.category == null ||
@@ -52,7 +57,28 @@ class _CategoryScreenState extends State<CategoryScreen> {
   @override
   void initState() {
     super.initState();
-    if (!widget.inboxOnly) _loadSources();
+    widget.inboxOnly ? _loadPending() : _loadSources();
+  }
+
+  Future<void> _loadPending() async {
+    try {
+      final receiving = await widget.services.api.receiving();
+      if (mounted) {
+        setState(() => _pending = receiving.enabled ? receiving.pending : 0);
+      }
+    } catch (_) {
+      // Unreachable: the list says so.
+    }
+  }
+
+  Future<void> _sortOneByOne(PagedItems page) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SortScreen(services: widget.services),
+      ),
+    );
+    if (!mounted) return;
+    await Future.wait([page.refresh(), _loadPending()]);
   }
 
   /// The tabs are a convenience: without them (offline, error) the whole listing still works.
@@ -142,6 +168,20 @@ class _CategoryScreenState extends State<CategoryScreen> {
         grid: _grid,
         emptyText: l10n.emptyHere,
       ),
+      bottomNavigationBar:
+          widget.inboxOnly && _pending > 0 && widget.services.inbox != null
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(EDriveTokens.space3),
+                child: FilledButton.icon(
+                  key: const Key('sort-one-by-one'),
+                  onPressed: () => _sortOneByOne(page),
+                  icon: const Icon(Icons.style_outlined),
+                  label: Text(l10n.sortOneByOne, textAlign: TextAlign.center),
+                ),
+              ),
+            )
+          : null,
     );
   }
 }

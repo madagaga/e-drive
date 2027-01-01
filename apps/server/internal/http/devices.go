@@ -81,7 +81,8 @@ func (d Deps) device(r *nethttp.Request) (domain.Device, bool) {
 
 // deviceRoutes is everything a device token may call: what the mobile app needs to browse, download and back up.
 // A route that is not listed is refused, so a new one stays reserved to the owner's browser session until it is added
-// here. A lost phone can then neither delete, move or rename anything, nor share it, nor change a setting.
+// here. A lost phone can then neither share anything nor change a setting, and it can only move or trash what waits in
+// the receiving folder ("To sort"): nothing is overwritten, and it cannot empty the trash.
 var deviceRoutes = func() *nethttp.ServeMux {
 	mux := nethttp.NewServeMux()
 	for _, pattern := range []string{
@@ -104,6 +105,13 @@ var deviceRoutes = func() *nethttp.ServeMux {
 		"GET /api/albums/folders",
 		"GET /api/links",
 		"GET /api/receiving-folder",
+
+		"GET /api/inbox", // sorting the receiving folder, and undoing it
+		"POST /api/spaces/{id}/inbox/{nodeId}/accept",
+		"POST /api/spaces/{id}/inbox/{nodeId}/dismiss",
+		"POST /api/spaces/{id}/inbox/{nodeId}/undo",
+		"POST /api/spaces/{id}/inbox/{nodeId}/trash",
+		"POST /api/spaces/{id}/trash/{trashId}/restore",
 
 		"POST /api/spaces/{id}/folders", // the destination folders of the backup
 		UploadsPath,                     // tus, and POST check; see upload.KeepExisting

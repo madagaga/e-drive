@@ -20,15 +20,34 @@ class DestinationChoice {
   final ShareDestination? destination;
 }
 
-/// "To sort", or a folder of a writable space.
+/// A folder of a writable space; for shared files, "To sort" too.
 class DestinationPicker extends StatefulWidget {
-  const DestinationPicker({
+  /// Where shared files go.
+  DestinationPicker({
     super.key,
-    required this.services,
+    required ShareServices services,
     this.offerAutomatic = false,
-  });
+  }) : spaces = (() async =>
+           await services.remote()?.spaces() ?? const <RemoteSpace>[]),
+       folders = ((space, path) => services.library()!.folder(space, path)),
+       inbox = services.inboxAvailable,
+       excludes = null;
 
-  final ShareServices services;
+  /// A folder, without the ones [excludes] refuses.
+  const DestinationPicker.folders({
+    super.key,
+    required this.spaces,
+    required this.folders,
+    this.excludes,
+  }) : inbox = null,
+       offerAutomatic = false;
+
+  final Future<List<RemoteSpace>> Function() spaces;
+  final Future<List<FileItem>> Function(String spaceId, String path) folders;
+
+  /// Whether "To sort" is offered.
+  final Future<bool?> Function()? inbox;
+  final bool Function(String spaceId, String path)? excludes;
 
   /// Offers to forget the choice (the Account tab).
   final bool offerAutomatic;
@@ -51,12 +70,15 @@ class _DestinationPickerState extends State<DestinationPicker> {
   Future<void> _load() async {
     setState(() => _failed = false);
     try {
-      final inbox = await widget.services.inboxAvailable() ?? false;
-      final list = await widget.services.remote()?.spaces() ?? const [];
+      final inbox = await widget.inbox?.call() ?? false;
+      final list = await widget.spaces();
       if (!mounted) return;
       setState(() {
         _inbox = inbox;
-        _spaces = list.where((s) => s.writable).toList();
+        _spaces = [
+          for (final s in list)
+            if (s.writable && !(widget.excludes?.call(s.id, '/') ?? false)) s,
+        ];
       });
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -66,7 +88,11 @@ class _DestinationPickerState extends State<DestinationPicker> {
   Future<void> _openSpace(RemoteSpace space) async {
     final chosen = await Navigator.of(context).push<ShareDestination>(
       MaterialPageRoute(
-        builder: (_) => _FolderPicker(services: widget.services, space: space),
+        builder: (_) => _FolderPicker(
+          space: space,
+          folders: widget.folders,
+          excludes: widget.excludes,
+        ),
       ),
     );
     if (chosen != null && mounted) {
@@ -146,10 +172,15 @@ class _Failed extends StatelessWidget {
 
 /// The folders of one space; "Choose this folder" answers the one on screen.
 class _FolderPicker extends StatefulWidget {
-  const _FolderPicker({required this.services, required this.space});
+  const _FolderPicker({
+    required this.space,
+    required this.folders,
+    this.excludes,
+  });
 
-  final ShareServices services;
   final RemoteSpace space;
+  final Future<List<FileItem>> Function(String spaceId, String path) folders;
+  final bool Function(String spaceId, String path)? excludes;
 
   @override
   State<_FolderPicker> createState() => _FolderPickerState();
@@ -173,12 +204,16 @@ class _FolderPickerState extends State<_FolderPicker> {
       _failed = false;
     });
     try {
-      final items = await widget.services.library()!.folder(
-        widget.space.id,
-        path,
-      );
+      final items = await widget.folders(widget.space.id, path);
       if (!mounted || _path != path) return;
-      setState(() => _folders = items.where((i) => i.isFolder).toList());
+      setState(
+        () => _folders = [
+          for (final i in items)
+            if (i.isFolder &&
+                !(widget.excludes?.call(widget.space.id, i.path) ?? false))
+              i,
+        ],
+      );
     } catch (_) {
       if (mounted && _path == path) setState(() => _failed = true);
     }

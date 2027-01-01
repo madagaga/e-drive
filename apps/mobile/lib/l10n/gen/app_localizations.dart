@@ -1753,6 +1753,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check again'**
   String get tooOldCheckAgain;
+
+  /// No description provided for @uploadsStateIdleDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed up, except what you deleted on the instance'**
+  String get uploadsStateIdleDeleted;
+
+  /// No description provided for @sortOneByOne.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort one by one'**
+  String get sortOneByOne;
+
+  /// No description provided for @sortPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'{index} of {total}'**
+  String sortPosition(int index, int total);
+
+  /// No description provided for @sortLeave.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave'**
+  String get sortLeave;
+
+  /// No description provided for @sortRecent.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to:'**
+  String get sortRecent;
+
+  /// No description provided for @sortKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it here'**
+  String get sortKeep;
+
+  /// No description provided for @sortDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get sortDelete;
+
+  /// No description provided for @sortAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept'**
+  String get sortAccept;
+
+  /// No description provided for @sortElsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Elsewhere…'**
+  String get sortElsewhere;
+
+  /// No description provided for @sortChooseFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a folder'**
+  String get sortChooseFolder;
+
+  /// No description provided for @sortPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get sortPrevious;
+
+  /// No description provided for @sortSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get sortSkip;
+
+  /// No description provided for @sortNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get sortNext;
+
+  /// No description provided for @sortUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get sortUndo;
+
+  /// No description provided for @sortUndoLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo the last one'**
+  String get sortUndoLast;
+
+  /// No description provided for @sortSortedTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Sorted: {path}'**
+  String sortSortedTo(String path);
+
+  /// No description provided for @sortMovingTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Moving to {space}…'**
+  String sortMovingTo(String space);
+
+  /// No description provided for @sortStays.
+  ///
+  /// In en, this message translates to:
+  /// **'Stays where it is'**
+  String get sortStays;
+
+  /// No description provided for @sortInTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'In the trash'**
+  String get sortInTrash;
+
+  /// No description provided for @sortFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'“{name}”: {error}'**
+  String sortFailed(String name, String error);
+
+  /// No description provided for @sortNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to sort'**
+  String get sortNothing;
+
+  /// No description provided for @sortNoSuggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'No suggestion'**
+  String get sortNoSuggestion;
+
+  /// No description provided for @sortNewFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'new folder'**
+  String get sortNewFolder;
+
+  /// No description provided for @sortDestinationIn.
+  ///
+  /// In en, this message translates to:
+  /// **'{path} · {space}'**
+  String sortDestinationIn(String path, String space);
+
+  /// No description provided for @sortUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Folder · {count} item} other{Folder · {count} items}}'**
+  String sortUnit(int count);
+
+  /// No description provided for @sortReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This space is read-only: its files cannot be moved.'**
+  String get sortReadOnly;
+
+  /// No description provided for @sortUpdateInstance.
+  ///
+  /// In en, this message translates to:
+  /// **'Update your instance to sort from the phone.'**
+  String get sortUpdateInstance;
+
+  /// No description provided for @sortDoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'You went through everything'**
+  String get sortDoneTitle;
+
+  /// No description provided for @sortCountSorted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} sorted} other{{count} sorted}}'**
+  String sortCountSorted(int count);
+
+  /// No description provided for @sortCountDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} deleted} other{{count} deleted}}'**
+  String sortCountDeleted(int count);
+
+  /// No description provided for @sortCountLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} left where it is} other{{count} left where they are}}'**
+  String sortCountLeft(int count);
+
+  /// No description provided for @sortCountSkipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} skipped} other{{count} skipped}}'**
+  String sortCountSkipped(int count);
+
+  /// No description provided for @sortAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Go through the skipped ones'**
+  String get sortAgain;
+
+  /// No description provided for @sortFinish.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the list'**
+  String get sortFinish;
+
+  /// No description provided for @sortReasonJournal.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{{count} similar file was moved to {path}} other{{count} similar files were moved to {path}}}'**
+  String sortReasonJournal(int count, String path);
+
+  /// No description provided for @sortReasonRule.
+  ///
+  /// In en, this message translates to:
+  /// **'Rule “{rule}”'**
+  String sortReasonRule(String rule);
+
+  /// No description provided for @sortReasonFolderName.
+  ///
+  /// In en, this message translates to:
+  /// **'File name matches folder “{folder}”'**
+  String sortReasonFolderName(String folder);
 }
 
 class _AppLocalizationsDelegate

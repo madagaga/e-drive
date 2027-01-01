@@ -45,7 +45,13 @@ How it works (`lib/core/backup/`):
   `hashlib`, in an isolate), asks `POST /api/uploads/check` which hashes the server already holds, and uploads the
   others with tus (8 MiB chunks). Everything is written to a local SQLite database as it goes (`sqflite`): the hash
   of each file (reused while its size and modification time do not change), and for each upload its URL and offset,
-  so a run killed at any point resumes after the last chunk (`HEAD` gives the offset the server holds). The check also lists the contents you deleted on the instance: those files are not sent again (unless they change on the phone) and are shown apart, not as backed up.
+  so a run killed at any point resumes after the last chunk (`HEAD` gives the offset the server holds). The check also
+  lists the contents you deleted on the instance: those files are not sent again (unless they change on the phone) and
+  are shown apart, not as backed up.
+- **Kept current**: at most once a day, at the end of a run that was not interrupted, the files already handled are
+  compared again (1000 hashes per request): deleted on the instance since, they are marked so; restored, they count as
+  already present again; nothing is ever queued or sent by this pass. A file that was waiting or had failed, with no
+  upload in progress, is also compared again before being sent.
 - **Media**: `photo_manager`; the originals are read in place (no re-encoding, same file name) with
   `ACCESS_MEDIA_LOCATION`, so GPS tags are kept. "Selected photos only" access (Android 14) works but shows a warning.
 - **Other folders** (`FileFolders`): any folder of the shared storage the user adds (Downloads, documents...), read
@@ -78,7 +84,8 @@ How it works (`lib/core/share/`):
 
 ## Browsing
 
-Read-only: nothing is deleted, moved, renamed, shared or marked as favourite from the phone.
+Only "To sort" can be acted on (see "Sort one by one"). Everywhere else browsing is read-only: nothing is deleted,
+moved, renamed, shared or marked as favourite from the phone.
 
 - **Home**: search, recent folders, categories with their size, collections (favourites, "To sort", albums, public
   links) and spaces (number and size of files; a usage bar and "X free of Y" when the instance gives the capacity of
@@ -91,6 +98,17 @@ Read-only: nothing is deleted, moved, renamed, shared or marked as favourite fro
   tile scrolls away; kept in the app's cache directory (150 MB, least recently used first out), emptied on unpairing.
 - **Downloads**: streamed into the Downloads folder through MediaStore (Android 10+) or into a document the user picks
   (Android 8 and 9), so no storage permission. They run while the app is open; there is no background service.
+
+## Sort one by one
+
+The "To sort" screen has a "Sort one by one" button when something is waiting (`lib/features/inbox/`). The entries come
+one at a time with their picture or video, the suggested folder and its reason. Each can be filed in the suggestion or
+in another folder, moved to the trash, left where it is or skipped, with buttons only (no swipe).
+
+Decisions are sent in the background, one at a time, while the next entry is shown; a refused one makes its entry
+undecided again and is said. They can be undone, except a move to another space. Taps are ignored for 300 ms after the
+entry changed, and leaving waits for what is being sent. The calls are in `lib/core/inbox/inbox_api.dart` (raw JSON on
+the app's client). An instance that does not let a phone sort answers 403, and the app asks to update it.
 
 ## Account and app lock
 
@@ -231,9 +249,11 @@ lib/
   core/                        ApiClient (bearer, timeouts, 401), credentials storage, Session, deep links, device name
   core/library/                browsing: API mapping, pagination, day index, thumbnail cache, downloads
   core/share/                  files shared to the app: queue, upload engine, destination, name sanitizing, scheduling
+  core/inbox/                  the server calls of "Sort one by one"
   core/backup/                 phone backup: engine, tus client, media and file access, SQLite store, settings, WorkManager worker
   features/pairing/            link parsing, PairingFlow (state machine), PairController, pair and manual entry screens
   features/backup/             backup settings screen, Uploads tab
+  features/inbox/              "Sort one by one": controller and screen
   features/browse/             Home, category, folder, photos, search, viewer and download screens
   features/share/              confirmation screen, destination picker, rows of the Uploads tab
   features/shell/              bottom bar, Account (settings, unpair)

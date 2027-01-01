@@ -96,6 +96,20 @@ class _HomePageState extends State<HomePage> {
     context,
   ).push(MaterialPageRoute<void>(builder: (_) => screen));
 
+  /// "To sort" can be emptied from there: the figures are read again on the way back.
+  Future<void> _openInbox(String title) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CategoryScreen(
+          services: widget.services,
+          title: title,
+          inboxOnly: true,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -213,13 +227,7 @@ class _HomePageState extends State<HomePage> {
           icon: Icons.inbox_outlined,
           title: l10n.collInbox,
           badge: inbox.pending > 0 ? inbox.pending : null,
-          onTap: () => _push(
-            CategoryScreen(
-              services: services,
-              title: l10n.collInbox,
-              inboxOnly: true,
-            ),
-          ),
+          onTap: () => _openInbox(l10n.collInbox),
         ),
       _Card(
         key: const Key('albums'),

@@ -1,9 +1,12 @@
 import 'package:edrive/core/backup/backup_models.dart';
 import 'package:edrive/core/backup/backup_settings.dart';
 import 'package:edrive/features/backup/uploads_controller.dart';
+import 'package:edrive/features/backup/uploads_page.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/backup_fakes.dart';
+import 'support/library_fakes.dart';
 
 void main() {
   late BackupRig rig;
@@ -92,5 +95,52 @@ void main() {
     expect(c.deletedOnInstance, 1);
     expect(c.recentDeleted.map((e) => e.title), ['a.jpg']);
     expect((c.backedUp, c.alreadyPresent, c.pending), (0, 0, 1));
+  });
+
+  testWidgets('the headline does not claim that deleted files are backed up', (
+    tester,
+  ) async {
+    await rig.saveSettings(on);
+    for (final (id, status) in [
+      ('cam/a.jpg', FileStatus.done),
+      ('cam/b.jpg', FileStatus.deleted),
+    ]) {
+      await rig.store.put(
+        BackupEntry(
+          assetId: id,
+          bucketId: 'cam',
+          bucketName: 'cam',
+          title: id.substring(4),
+          isVideo: false,
+          mtime: 1000,
+          size: 1,
+          hash: id,
+          status: status,
+        ),
+      );
+    }
+    await rig.store.setKv(
+      'last_run',
+      '{"at":0,"uploaded":1,"duplicates":0,"failed":0,"problem":null}',
+    );
+    await tester.pumpWidget(
+      localised(
+        Scaffold(
+          body: UploadsPage(
+            services: rig.services,
+            deviceName: () async => 'Pixel 8',
+            active: true,
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Backed up, except what you deleted on the instance'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
   });
 }
