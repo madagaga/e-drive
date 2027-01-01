@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       -o /out/edrive ./cmd/edrive
 
 # ---- Stage 3: final image. ----
-FROM alpine:3.20
+FROM alpine:3.25
 # The version of the image: the entrypoint runs an updated binary of the state directory only when it is newer.
 ARG VERSION=dev
 # Pull security fixes newer than the base image (e.g. musl CVE-2026-107891).

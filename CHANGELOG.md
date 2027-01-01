@@ -5,6 +5,15 @@ All notable changes to e-drive are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- The Docker image is based on Alpine 3.25, which gets security fixes until November 2028: 3.20 no longer did. It brings
+  newer versions of the tools for the previews (ffmpeg 9.1, libvips 8.19), the text of PDF files and the backups.
+- A release image is scanned for known vulnerabilities, for both architectures, before it is published under its version
+  and `latest`.
+
 ## [0.5.0] - 2026-12-31
 
 Pull the new image (`docker compose pull && docker compose up -d`) to get the server and the app. The binary-only update

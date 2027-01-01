@@ -302,7 +302,9 @@ jobs:
           tags: |
             type=ref,event=tag
             type=raw,value=latest
-            type=sha
+      # Pushed under this tag only until the scan has passed: a version tag or "latest" never names an image it refused.
+      - name: Candidate tag
+        run: echo "CANDIDATE=${IMAGE}:sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
       # v1.2.3 -> 1.2.3 (the version the server compares).
       - name: Image version
         id: ver
@@ -322,13 +324,13 @@ jobs:
           file: deploy/app/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ${{ env.CANDIDATE }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Trivy scan (HIGH/CRITICAL blocking)
+      - name: Trivy scan, amd64 (HIGH/CRITICAL blocking)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0, pinned by commit
         with:
           image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
@@ -336,8 +338,31 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
         env:
+          TRIVY_PLATFORM: linux/amd64
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      - name: Trivy scan, arm64 (HIGH/CRITICAL blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0, pinned by commit
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+        env:
+          TRIVY_PLATFORM: linux/arm64
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+      # Adds the tags to the scanned image, without building it again.
+      - name: Publish under the version and latest
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          args=()
+          while read -r tag; do
+            if [ -n "$tag" ]; then args+=(--tag "$tag"); fi
+          done <<< "$TAGS"
+          docker buildx imagetools create "${args[@]}" "${IMAGE}@${DIGEST}"
       - name: SBOM (syft)
         uses: anchore/sbom-action@v0
         with:
