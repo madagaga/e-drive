@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+Pull the new image (`docker compose pull && docker compose up -d`): it brings the server, the app and the security fixes
+of the system below it. The binary-only update from Settings > System gives the server only.
+
+The database does not change: to go back to 0.5.0, run its image again.
+
 ### Added
 
 - Android app: **Sort one by one**, from To sort. Each entry is shown large, with the suggested folder: accept it, choose
