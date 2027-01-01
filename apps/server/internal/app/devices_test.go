@@ -367,6 +367,8 @@ var deviceMayCall = map[string]bool{
 	"GET /api/photos": true, "GET /api/photos/summary": true, "GET /api/favorites": true,
 	"GET /api/albums": true, "GET /api/albums/x": true, "GET /api/albums/folders": true, "GET /api/links": true, "GET /api/receiving-folder": true,
 	"POST /api/spaces/x/folders": true, "POST /api/uploads/check": true,
+	"GET /api/inbox": true, "POST /api/spaces/x/inbox/x/accept": true, "POST /api/spaces/x/inbox/x/dismiss": true,
+	"POST /api/spaces/x/inbox/x/undo": true, "POST /api/spaces/x/inbox/x/trash": true, "POST /api/spaces/x/trash/x/restore": true,
 }
 
 // TestDeviceIsConfinedToItsRoutes goes through every route of the server: a new one is refused to phones by default.
@@ -398,6 +400,39 @@ func TestDeviceIsConfinedToItsRoutes(t *testing.T) {
 		if rec := api.do("POST", p, "", "Authorization", "Bearer "+tok); rec.Code != 403 {
 			t.Errorf("POST %s: status %d, want 403", p, rec.Code)
 		}
+	}
+}
+
+// TestDeviceSortsTheReceivingFolderOnly: a phone trashes and restores what waits there, and nothing else.
+func TestDeviceSortsTheReceivingFolderOnly(t *testing.T) {
+	owner := newDeviceClient(t)
+	tok, _ := pairDevice(t, owner, "Pixel")
+	root := filepath.Join(owner.core.cfg.DataDir, "photos")
+	if err := os.MkdirAll(filepath.Join(root, toSort), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := owner.do("POST", "/api/spaces", `{"name":"photos","root":"`+filepath.ToSlash(root)+`"}`)
+	owner.status(rec, 201)
+	id := owner.json(rec)["id"].(string)
+	mustScan(t, owner.core, id, domain.ScanRequest{Recursive: true})
+	enableReceiving(t, owner.core, id, toSort, false)
+	waiting := mustIngest(t, owner.core, id, toSort, "a.txt", "x", "").Node.UUID
+	kept := mustIngest(t, owner.core, id, "", "b.txt", "y", "").Node.UUID
+
+	phone, bearer := owner.phone(), []string{"Authorization", "Bearer " + tok}
+	entry := "/api/spaces/" + id + "/inbox/"
+	phone.status(phone.do("POST", entry+kept+"/trash", "", bearer...), 404)
+	phone.status(phone.do("DELETE", "/api/spaces/"+id+"/nodes?path=/b.txt", "", bearer...), 403)
+	rec = phone.do("POST", entry+waiting+"/trash", "", bearer...)
+	phone.status(rec, 200)
+	trashed := phone.json(rec)["id"].(string)
+	phone.status(phone.do("DELETE", "/api/spaces/"+id+"/trash/"+trashed, "", bearer...), 403)
+	phone.status(phone.do("POST", "/api/spaces/"+id+"/trash/"+trashed+"/restore", "", bearer...), 200)
+	phone.status(phone.do("POST", entry+waiting+"/accept", `{"destination_path":"/"}`, bearer...), 200)
+	phone.status(phone.do("POST", entry+waiting+"/undo", "", bearer...), 200)
+	phone.status(phone.do("POST", entry+waiting+"/dismiss", "", bearer...), 204)
+	if !exists(root, "b.txt") || !exists(root, toSort+"/a.txt") {
+		t.Fatal("a file is missing")
 	}
 }
 

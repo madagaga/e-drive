@@ -75,6 +75,7 @@ type SpaceService interface {
 	PreviewRule(ctx context.Context, r inbox.Rule, sample string) (space.RulePreview, error)
 	DismissInbox(ctx context.Context, id, nodeID string) error
 	UndoInbox(ctx context.Context, id, nodeID string) (space.MoveResult, error)
+	TrashInbox(ctx context.Context, id, nodeID string) (domain.TrashItem, error)
 	// StartMove moves entries to another space in the background (a persisted job).
 	StartMove(ctx context.Context, srcID string, req space.CrossMoveRequest) (domain.MoveJob, error)
 	GetMoveJob(ctx context.Context, id string) (domain.MoveJob, error)

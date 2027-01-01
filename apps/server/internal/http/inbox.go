@@ -14,6 +14,7 @@ func (d Deps) registerInbox(mux *nethttp.ServeMux) {
 	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/accept", d.acceptInbox)
 	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/dismiss", d.dismissInbox)
 	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/undo", d.undoInbox)
+	mux.HandleFunc("POST /api/spaces/{id}/inbox/{nodeId}/trash", d.trashInbox)
 	d.registerSorting(mux)
 	mux.HandleFunc("GET /api/receiving-folder", d.getReceiving)
 	mux.HandleFunc("PUT /api/receiving-folder", d.putReceiving)
@@ -144,6 +145,15 @@ func (d Deps) dismissInbox(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	w.WriteHeader(nethttp.StatusNoContent)
+}
+
+func (d Deps) trashInbox(w nethttp.ResponseWriter, r *nethttp.Request) {
+	it, err := d.Spaces.TrashInbox(r.Context(), r.PathValue("id"), r.PathValue("nodeId"))
+	if err != nil {
+		d.fail(w, r, err)
+		return
+	}
+	writeJSON(w, nethttp.StatusOK, toTrashJSON(it))
 }
 
 func (d Deps) undoInbox(w nethttp.ResponseWriter, r *nethttp.Request) {

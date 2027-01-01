@@ -517,6 +517,52 @@ func TestInboxDismiss(t *testing.T) {
 	}
 }
 
+func TestInboxTrash(t *testing.T) {
+	ctx := context.Background()
+	_, core, s, root := scanned(t)
+	enableReceiving(t, core, s.ID, toSort, true)
+	mustMkdir(t, core, s.ID, "", "Docs")
+	out := mustIngest(t, core, s.ID, "Docs", "report.txt", "r", "")
+	up := mustIngest(t, core, s.ID, toSort, "blurry.txt", "x", "")
+	it, err := core.Spaces.TrashInbox(ctx, s.ID, up.Node.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := inboxCount(t, core); n != 0 || exists(root, toSort+"/blurry.txt") {
+		t.Fatalf("after trash: %v", inboxNames(t, core))
+	}
+	if _, err := core.Spaces.Restore(ctx, s.ID, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := inboxNames(t, core); len(got) != 1 || got[0] != "blurry.txt" {
+		t.Fatalf("after restore: %v", got)
+	}
+
+	// Nothing else than what waits in the receiving folder: not a file elsewhere, not one that was sorted or left.
+	docs := "Docs"
+	if _, err := accept(t, core, s.ID, up.Node.UUID, "", &docs); err != nil {
+		t.Fatal(err)
+	}
+	left := mustIngest(t, core, s.ID, toSort, "left.txt", "x", "")
+	if err := core.Spaces.DismissInbox(ctx, s.ID, left.Node.UUID); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		id   string
+		want error
+	}{
+		"elsewhere": {out.Node.UUID, domain.ErrNotFound}, "sorted": {up.Node.UUID, domain.ErrNotFound},
+		"left": {left.Node.UUID, domain.ErrConflict}, "the folder itself": {mustNode(t, core, s.ID, toSort).UUID, domain.ErrNotFound},
+	} {
+		if _, err := core.Spaces.TrashInbox(ctx, s.ID, c.id); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	if !exists(root, "Docs/report.txt") || !exists(root, "Docs/blurry.txt") || !exists(root, toSort+"/left.txt") {
+		t.Fatal("a file was deleted")
+	}
+}
+
 func TestInboxItemVanishes(t *testing.T) {
 	ctx := context.Background()
 	_, core, s, root := scanned(t)
